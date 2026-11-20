@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { DiscoveryView } from '@lobuddy/contracts';
+import type { BriefingPreferences, DiscoveryView } from '@lobuddy/contracts';
 import type {
   ActivityReview,
   BriefingCard,
@@ -50,6 +50,7 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
   const [discovery, setDiscovery] = useState<DiscoveryView | null>(null);
   const [watchItems, setWatchItems] = useState<WatchItem[]>([]);
   const [feedCards, setFeedCards] = useState<BriefingCard[]>([]);
+  const [feedPrefs, setFeedPrefs] = useState<BriefingPreferences>({ sources: [] });
   const [reviewDays, setReviewDays] = useState<1 | 7 | 30>(7);
   const [review, setReview] = useState<ActivityReview | null>(null);
   const [showWatchForm, setShowWatchForm] = useState(false);
@@ -63,13 +64,14 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
   const [busyId, setBusyId] = useState('');
 
   const loadAll = async (days = reviewDays) => {
-    const [n, c, d, disc, watches, cards, rev] = await Promise.all([
+    const [n, c, d, disc, watches, cards, prefs, rev] = await Promise.all([
       request('notification.list', {}),
       request('care.get', {}),
       request('delegation.list', {}),
       request('discovery.get', {}),
       request('watchlist.list', {}),
       request('briefing.feed.list', { status: 'all', limit: 12 }),
+      request('briefing.preferences.get', {}),
       request('activity.review', { window_days: days }),
     ]);
     setNotifications(n);
@@ -78,6 +80,7 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
     setDiscovery(disc);
     setWatchItems(watches);
     setFeedCards(cards);
+    setFeedPrefs(prefs);
     setReview(rev);
     setError('');
   };
@@ -155,10 +158,14 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
     setWatchNotice('');
     try {
       const res = await request('watchlist.refresh', {});
+      const extras: string[] = [];
+      if (res.deduplicated > 0) extras.push(`已去重 ${res.deduplicated} 条`);
+      if (res.muted_skipped > 0) extras.push(`静默冷却跳过 ${res.muted_skipped} 项`);
+      const extraText = extras.length ? `（${extras.join('，')}）` : '';
       setWatchNotice(
         res.errors.length
-          ? `已检查 ${res.refreshed} 项关注，新增 ${res.added} 条；${res.errors.length} 项暂不可达（${res.errors[0]!.reason}）。`
-          : `已检查 ${res.refreshed} 项关注，新增 ${res.added} 条动态。`,
+          ? `已检查 ${res.refreshed} 项关注，新增 ${res.added} 条${extraText}；${res.errors.length} 项暂不可达（${res.errors[0]!.reason}）。`
+          : `已检查 ${res.refreshed} 项关注，新增 ${res.added} 条动态${extraText}。`,
       );
       await loadAll(reviewDays);
     } catch (failure) {
@@ -168,13 +175,38 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
     }
   };
 
-  const cardAction = async (cardId: string, action: 'save' | 'dismiss' | 'unread') => {
+  const cardAction = async (cardId: string, action: 'open' | 'save' | 'dismiss' | 'unread') => {
     setBusyId(cardId);
     try {
       const updated = await request('briefing.feed.feedback', { card_id: cardId, action });
-      setFeedCards(items => action === 'dismiss'
-        ? items.filter(item => item.id !== cardId)
-        : items.map(item => (item.id === updated.id ? updated : item)));
+      if (action === 'dismiss') {
+        setFeedCards(items => items.filter(item => item.id !== cardId));
+      } else if (action !== 'open') {
+        setFeedCards(items => items.map(item => (item.id === updated.id ? updated : item)));
+      }
+      const nextPrefs = await request('briefing.preferences.get', {});
+      setFeedPrefs(nextPrefs);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const openCardExternal = (card: BriefingCard) => {
+    void request('briefing.feed.feedback', { card_id: card.id, action: 'open' })
+      .then(() => request('briefing.preferences.get', {}))
+      .then(setFeedPrefs)
+      .catch(() => undefined);
+    void window.lobuddy?.openExternal(card.url).catch(() => undefined);
+  };
+
+  const resetSourcePreference = async (key = '') => {
+    setBusyId(key || 'reset-all-prefs');
+    try {
+      const updated = await request('briefing.preferences.reset', { key });
+      setFeedPrefs(updated);
+      await loadAll(reviewDays);
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -374,6 +406,43 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
           </div>
         )}
 
+        {feedPrefs.sources.length > 0 && (() => {
+          const nowSec = Math.floor(Date.now() / 1000);
+          const muted = feedPrefs.sources.filter(item => item.muted_until && item.muted_until > nowSec);
+          const boosted = feedPrefs.sources.filter(item => item.score > 0 && (!item.muted_until || item.muted_until <= nowSec));
+          if (!muted.length && !boosted.length) return null;
+          return (
+            <div className="feed-prefs-strip" aria-label="推送偏好与防打扰状态">
+              <span className="feed-prefs-label">偏好与防打扰：</span>
+              {boosted.slice(0, 4).map(item => (
+                <span className="pref-pill pref-boost" key={item.key}>
+                  偏好 · {item.label} (+{item.score.toFixed(1)})
+                </span>
+              ))}
+              {muted.map(item => (
+                <span className="pref-pill pref-muted" key={item.key}>
+                  静默冷却 · {item.label}
+                  <button
+                    type="button"
+                    disabled={busyId === item.key}
+                    onClick={() => void resetSourcePreference(item.key)}
+                  >
+                    恢复
+                  </button>
+                </span>
+              ))}
+              <button
+                type="button"
+                className="ghost-link"
+                disabled={busyId === 'reset-all-prefs'}
+                onClick={() => void resetSourcePreference('')}
+              >
+                重置偏好
+              </button>
+            </div>
+          );
+        })()}
+
         {feedCards.length === 0 ? (
           <p className="quiet">
             {watchItems.length === 0
@@ -392,7 +461,7 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
                 </div>
                 <div className="feed-card-actions">
                   {card.url && (
-                    <button type="button" className="secondary-btn" onClick={() => void window.lobuddy?.openExternal(card.url).catch(() => undefined)}>原文</button>
+                    <button type="button" className="secondary-btn" onClick={() => openCardExternal(card)}>原文</button>
                   )}
                   <button
                     type="button"

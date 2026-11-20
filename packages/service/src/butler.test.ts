@@ -388,8 +388,204 @@ test('ApplicationService wires butler DSH tools (watchlist, activity review, med
     const mediaResult = JSON.parse(String(engine.toolResults.at(-1)!.value)) as { available: boolean; status: string };
     assert.equal(mediaResult.available, false);
     assert.equal(mediaResult.status, 'disabled');
+
+    // 4. One-sentence natural-language delegation creation (draft)
+    engine.nextTool = {
+      name: 'lobuddy_delegation_manage',
+      arguments: {
+        action: 'create',
+        goal: '提醒我喝水并拉伸一下',
+        delay_minutes: 30,
+        repeat_frequency: 'daily',
+      },
+    };
+    await call('turn.send', { session_id: session.id!, text: '30分钟后提醒我喝水并每天重复' });
+    await waitSettled();
+    assert.equal(engine.toolResults.at(-1)?.ok, true);
+    const createdDelegation = JSON.parse(String(engine.toolResults.at(-1)!.value)) as {
+      created: boolean;
+      confirmed: boolean;
+      delegation: { id: string; status: string; repeat: { frequency: string } };
+    };
+    assert.equal(createdDelegation.created, true);
+    assert.equal(createdDelegation.confirmed, false);
+    assert.equal(createdDelegation.delegation.status, 'draft');
+    assert.equal(createdDelegation.delegation.repeat.frequency, 'daily');
+
+    // 5. auto_confirm=true MUST go through HITL approval; denying keeps it as draft
+    engine.nextTool = {
+      name: 'lobuddy_delegation_manage',
+      arguments: {
+        action: 'create',
+        goal: '明早九点提醒我看周报',
+        local_time: '2026-11-21 09:00',
+        auto_confirm: true,
+        reason: '按用户明确时间启用提醒',
+      },
+    };
+    const denyPromise = call('turn.send', { session_id: session.id!, text: '明天上午9点提醒我看周报' });
+    let approvalId = '';
+    for (let i = 0; i < 80; i++) {
+      const pending = await call('approval.list', {});
+      if (pending.length) { approvalId = pending[0]!.approval_id; break; }
+      await delay(10);
+    }
+    assert.ok(approvalId, 'auto_confirm must request HITL approval');
+    await call('approval.resolve', { approval_id: approvalId, approved: false });
+    await denyPromise;
+    await waitSettled();
+    const deniedRes = JSON.parse(String(engine.toolResults.at(-1)!.value)) as { confirmed: boolean; delegation: { status: string } };
+    assert.equal(deniedRes.confirmed, false);
+    assert.equal(deniedRes.delegation.status, 'draft');
+
+    // 6. auto_confirm=true when approved transitions to scheduled, then pause/resume/cancel via chat tool
+    engine.nextTool = {
+      name: 'lobuddy_delegation_manage',
+      arguments: {
+        action: 'create',
+        goal: '晚上八点提醒我复盘',
+        local_time: '2026-11-21 20:00',
+        auto_confirm: true,
+      },
+    };
+    const approvePromise = call('turn.send', { session_id: session.id!, text: '明晚八点提醒我复盘' });
+    let approveId2 = '';
+    for (let i = 0; i < 80; i++) {
+      const pending = await call('approval.list', {});
+      if (pending.length) { approveId2 = pending[0]!.approval_id; break; }
+      await delay(10);
+    }
+    assert.ok(approveId2);
+    await call('approval.resolve', { approval_id: approveId2, approved: true });
+    await approvePromise;
+    await waitSettled();
+    const approvedRes = JSON.parse(String(engine.toolResults.at(-1)!.value)) as { confirmed: boolean; delegation: { id: string; status: string } };
+    assert.equal(approvedRes.confirmed, true);
+    assert.equal(approvedRes.delegation.status, 'scheduled');
+
+    // Pause -> Resume -> Cancel
+    engine.nextTool = { name: 'lobuddy_delegation_manage', arguments: { action: 'pause', delegation_id: approvedRes.delegation.id } };
+    await call('turn.send', { session_id: session.id!, text: '先暂停这个提醒' });
+    await waitSettled();
+    assert.equal(JSON.parse(String(engine.toolResults.at(-1)!.value)).delegation.status, 'paused');
+
+    engine.nextTool = { name: 'lobuddy_delegation_manage', arguments: { action: 'resume', delegation_id: approvedRes.delegation.id } };
+    await call('turn.send', { session_id: session.id!, text: '恢复那个提醒' });
+    await waitSettled();
+    assert.equal(JSON.parse(String(engine.toolResults.at(-1)!.value)).delegation.status, 'scheduled');
+
+    engine.nextTool = { name: 'lobuddy_delegation_manage', arguments: { action: 'cancel', delegation_id: approvedRes.delegation.id } };
+    await call('turn.send', { session_id: session.id!, text: '取消那个提醒' });
+    await waitSettled();
+    assert.equal(JSON.parse(String(engine.toolResults.at(-1)!.value)).delegation.status, 'cancelled');
+
+    // 7. Briefing preference RPCs exist and work cleanly
+    const prefs = await call('briefing.preferences.get', {});
+    assert.deepEqual(prefs.sources, []);
+    const resetPrefs = await call('briefing.preferences.reset', {});
+    assert.deepEqual(resetPrefs.sources, []);
   } finally {
     await service.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('WatchlistService performs cross-watch deduplication, parallel error isolation, feedback ranking and 3x auto-quiet cooldown', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'lobuddy-watchlist-p4-'));
+  const store = new Store(join(root, 'lobuddy.db'), { create: true });
+  try {
+    let now = 1763625600;
+    const service = new WatchlistService(store, {
+      clock: () => now,
+      fetcher: async url => {
+        if (url.includes('broken')) throw Error('上游 503 不可达');
+        if (url.includes('feed-a')) {
+          return {
+            url,
+            contentType: 'application/rss+xml',
+            text: `<rss version="2.0"><channel><title>源A</title>
+              <item><title>共同热点：新版桌面管家发布</title><link>https://example.com/post/1?utm_source=rss&amp;spm_id_from=333</link><description>摘要A</description><pubDate>Thu, 19 Nov 2026 10:00:00 GMT</pubDate></item>
+              <item><title>源A 独家深度评测</title><link>https://example.com/a-unique</link><description>独家内容</description><pubDate>Thu, 19 Nov 2026 08:00:00 GMT</pubDate></item>
+            </channel></rss>`,
+          };
+        }
+        return {
+          url,
+          contentType: 'application/rss+xml',
+          text: `<rss version="2.0"><channel><title>源B</title>
+            <item><title>共同热点：新版桌面管家发布</title><link>https://example.com/post/1?vd_source=xyz</link><description>重复推送</description><pubDate>Thu, 19 Nov 2026 11:00:00 GMT</pubDate></item>
+            <item><title>源B 噪声推送 1</title><link>https://example.com/b-1</link><description>噪声1</description><pubDate>Thu, 19 Nov 2026 11:30:00 GMT</pubDate></item>
+            <item><title>源B 噪声推送 2</title><link>https://example.com/b-2</link><description>噪声2</description><pubDate>Thu, 19 Nov 2026 11:20:00 GMT</pubDate></item>
+            <item><title>源B 噪声推送 3</title><link>https://example.com/b-3</link><description>噪声3</description><pubDate>Thu, 19 Nov 2026 11:10:00 GMT</pubDate></item>
+          </channel></rss>`,
+        };
+      },
+    });
+
+    service.save({
+      id: '',
+      title: '关注 A',
+      domain: '科技',
+      keywords: [],
+      sources: [{ kind: 'rss_atom', target: 'https://example.com/feed-a.xml', label: '源A' }],
+      enabled: true,
+    });
+    service.save({
+      id: '',
+      title: '关注 B',
+      domain: '综合',
+      keywords: [],
+      sources: [{ kind: 'rss_atom', target: 'https://example.com/feed-b.xml', label: '源B' }],
+      enabled: true,
+    });
+    service.save({
+      id: '',
+      title: '故障源 C',
+      domain: '测试',
+      keywords: [],
+      sources: [{ kind: 'rss_atom', target: 'https://example.com/broken.xml', label: '故障源' }],
+      enabled: true,
+    });
+
+    // Multi-interest parallel refresh isolates errors and deduplicates canonical URL across watches
+    const first = await service.refresh();
+    assert.equal(first.refreshed, 3);
+    assert.equal(first.errors.length, 1);
+    assert.match(first.errors[0]!.reason, /503/);
+    assert.equal(first.deduplicated, 1);
+    assert.equal(first.added, 5); // 2 from A + 3 unique from B (duplicate stripped!)
+
+    // Feedback: open + save on 源A boosts its older card above newer 源B cards
+    const cardsBefore = service.listCards('', 'all', 20);
+    const aUnique = cardsBefore.find(c => c.title === '源A 独家深度评测')!;
+    service.feedback(aUnique.id, 'open');
+    service.feedback(aUnique.id, 'save');
+    const cardsRanked = service.listCards('', 'all', 20);
+    assert.equal(cardsRanked[0]!.id, aUnique.id);
+    assert.ok(cardsRanked[0]!.relevance_score > cardsRanked[1]!.relevance_score);
+
+    // 3 consecutive dismissals on 源B trigger 24h auto-quiet cooldown
+    const bCards = cardsRanked.filter(c => c.source_label === '源B');
+    assert.equal(bCards.length, 3);
+    for (const card of bCards) service.feedback(card.id, 'dismiss');
+
+    const prefs = service.preferences();
+    const bPref = prefs.sources.find(s => s.label === '源B');
+    assert.ok(bPref);
+    assert.equal(bPref!.consecutive_dismissals, 3);
+    assert.ok(bPref!.muted_until && bPref!.muted_until > now);
+
+    // Subsequent refresh automatically skips muted 源B without fetching it
+    const second = await service.refresh();
+    assert.ok(second.muted_skipped >= 1);
+
+    // Resetting preference unmutes 源B cleanly
+    const afterReset = service.resetPreferences(bPref!.key);
+    assert.equal(afterReset.sources.some(s => s.key === bPref!.key), false);
+    const third = await service.refresh();
+    assert.equal(third.muted_skipped, 0);
+  } finally {
+    store.close();
     await rm(root, { recursive: true, force: true });
   }
 });

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { unicodeString } from './values.js';
 import { ConfigureArgumentsSchema, SettingsReadArgumentsSchema } from './configure.js';
-import { ActivityReviewRequestSchema, MediaInspectArgumentsSchema, WatchlistToolArgumentsSchema } from './butler.js';
+import { ActivityReviewRequestSchema, DelegationManageToolArgumentsSchema, MediaInspectArgumentsSchema, WatchlistToolArgumentsSchema } from './butler.js';
 const text = (max: number, min = 1) => unicodeString({ min, max });
 export const FileArgumentsSchema = z.strictObject({ path: text(4096), content: text(100000, 0).nullable().default(null) });
 export const SearchArgumentsSchema = z.strictObject({ query: text(200), scope: z.enum(['current_session','all_sessions']).default('current_session') });
@@ -19,7 +19,7 @@ export const ToolRequestSchema = z.discriminatedUnion('name', [
   request('lobuddy_web_search', SearchArgumentsSchema), request('lobuddy_organize', OrganizeArgumentsSchema), request('lobuddy_digest', DigestArgumentsSchema),
   request('lobuddy_settings_read', SettingsReadArgumentsSchema), request('lobuddy_configure', ConfigureArgumentsSchema),
   request('lobuddy_watchlist_manage', WatchlistToolArgumentsSchema), request('lobuddy_activity_review', ActivityReviewRequestSchema),
-  request('lobuddy_media_inspect', MediaInspectArgumentsSchema),
+  request('lobuddy_media_inspect', MediaInspectArgumentsSchema), request('lobuddy_delegation_manage', DelegationManageToolArgumentsSchema),
 ]);
 export type ToolRequest = z.infer<typeof ToolRequestSchema>;
 export type OrganizeArguments = z.infer<typeof OrganizeArgumentsSchema>;

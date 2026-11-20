@@ -62,6 +62,7 @@ export const BriefingCardSchema = z.strictObject({
   published_at: z.number().finite(),
   fetched_at: z.number().finite(),
   status: BriefingCardStatusSchema.default('unread'),
+  relevance_score: z.number().finite().default(0),
 });
 export type BriefingCard = z.infer<typeof BriefingCardSchema>;
 
@@ -73,13 +74,37 @@ export const BriefingFeedListSchema = z.strictObject({
 
 export const BriefingFeedbackSchema = z.strictObject({
   card_id: text(128),
-  action: z.enum(['save', 'dismiss', 'unread']),
+  action: z.enum(['open', 'save', 'dismiss', 'unread']),
+});
+
+export const FeedSourcePreferenceSchema = z.strictObject({
+  key: text(160),
+  label: text(120),
+  score: z.number().min(-10).max(20).default(0),
+  opens: z.number().int().nonnegative().default(0),
+  saves: z.number().int().nonnegative().default(0),
+  dismissals: z.number().int().nonnegative().default(0),
+  consecutive_dismissals: z.number().int().nonnegative().default(0),
+  muted_until: z.number().finite().nullable().default(null),
+  updated_at: z.number().finite().default(0),
+});
+export type FeedSourcePreference = z.infer<typeof FeedSourcePreferenceSchema>;
+
+export const BriefingPreferencesSchema = z.strictObject({
+  sources: z.array(FeedSourcePreferenceSchema).max(100).default([]),
+});
+export type BriefingPreferences = z.infer<typeof BriefingPreferencesSchema>;
+
+export const BriefingPreferencesResetSchema = z.strictObject({
+  key: text(160, 0).default(''),
 });
 
 export const WatchRefreshResultSchema = z.strictObject({
   refreshed: z.number().int().nonnegative(),
   added: z.number().int().nonnegative(),
   skipped: z.number().int().nonnegative(),
+  deduplicated: z.number().int().nonnegative().default(0),
+  muted_skipped: z.number().int().nonnegative().default(0),
   errors: z.array(z.strictObject({ watch_id: text(128), source: text(200), reason: text(200) })).max(30),
 });
 export type WatchRefreshResult = z.infer<typeof WatchRefreshResultSchema>;
@@ -154,3 +179,20 @@ export const MediaInspectArgumentsSchema = z.strictObject({
   timestamp_seconds: z.number().min(0).max(86400).optional(),
 });
 export type MediaInspectArguments = z.infer<typeof MediaInspectArgumentsSchema>;
+
+export const DelegationManageToolArgumentsSchema = z.strictObject({
+  action: z.enum(['list', 'create', 'edit', 'pause', 'resume', 'cancel']),
+  delegation_id: text(128, 0).optional(),
+  goal: text(2000).optional(),
+  kind: z.enum(['reminder', 'source-digest', 'organize-files']).optional(),
+  local_time: text(32, 0).optional(),
+  delay_minutes: z.number().int().min(1).max(43200).optional(),
+  timezone: text(64).optional(),
+  event: z.enum(['app_returned', 'focus_finished']).optional(),
+  repeat_frequency: z.enum(['once', 'daily', 'weekly']).optional(),
+  repeat_weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  sources: z.array(text(512)).max(6).optional(),
+  auto_confirm: z.boolean().default(false),
+  reason: text(300, 0).default(''),
+});
+export type DelegationManageToolArguments = z.infer<typeof DelegationManageToolArgumentsSchema>;

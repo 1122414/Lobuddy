@@ -1,10 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   BriefingCardSchema,
+  BriefingPreferencesSchema,
+  FeedSourcePreferenceSchema,
   WatchItemSchema,
   WatchRefreshResultSchema,
   WatchSaveSchema,
   type BriefingCard,
+  type BriefingPreferences,
+  type FeedSourcePreference,
   type WatchItem,
   type WatchRefreshResult,
   type WatchSave,
@@ -13,15 +17,61 @@ import {
 import { SECRETS } from '@lobuddy/domain';
 import type { Store } from '../storage/database.js';
 import { parseStoredJson } from '../storage/json.js';
+import { Preferences } from '../storage/preferences.js';
 import { fetchSourceEntries, type DocumentFetcher } from './connectors.js';
 import type { AgentMediaLensService } from './media-lens.js';
 
 const MAX_WATCH_ITEMS = 50;
 const MAX_CARDS_PER_WATCH = 40;
+const AUTO_MUTE_DISMISSALS = 3;
+const AUTO_MUTE_SECONDS = 24 * 3600;
+const REFRESH_CONCURRENCY = 2;
+
+const TRACKING_PARAMS = new Set([
+  'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
+  'spm_id_from', 'vd_source', 'from', 'from_spmid', 'ref', 'fbclid', 'gclid',
+  'share_source', 'share_medium', 'share_plat', 'share_from', 'share_tag',
+]);
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
+export function normalizeUrlForDedup(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    for (const key of [...parsed.searchParams.keys()]) {
+      if (TRACKING_PARAMS.has(key.toLowerCase()) || key.toLowerCase().startsWith('utm_')) {
+        parsed.searchParams.delete(key);
+      }
+    }
+    parsed.hash = '';
+    parsed.searchParams.sort();
+    const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+    return `${parsed.protocol}//${parsed.hostname.toLowerCase()}${pathname}${parsed.search}`;
+  } catch {
+    return trimmed.toLowerCase();
+  }
+}
+
+export function normalizeTitleForDedup(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/[\s\p{P}\p{S}]+/gu, '')
+    .slice(0, 80);
+}
+
+function sourcePreferenceKey(sourceKind: string, sourceLabel: string): string {
+  return `${sourceKind}:${sourceLabel.trim().toLowerCase()}`.slice(0, 160);
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
 export class WatchlistService {
+  private readonly prefs: Preferences;
+
   constructor(
     private readonly store: Store,
     private readonly options: {
@@ -30,10 +80,86 @@ export class WatchlistService {
       clock?: () => number;
       onChanged?: (scope: string) => void;
     } = {},
-  ) {}
+  ) {
+    this.prefs = new Preferences(store);
+  }
 
   private now(): number {
     return this.options.clock ? this.options.clock() : Math.floor(Date.now() / 1000);
+  }
+
+  preferences(): BriefingPreferences {
+    const parsed = BriefingPreferencesSchema.safeParse(this.prefs.json('butler_feed_prefs'));
+    return parsed.success ? parsed.data : BriefingPreferencesSchema.parse({});
+  }
+
+  private savePreferences(next: BriefingPreferences): void {
+    const validated = BriefingPreferencesSchema.parse({
+      sources: next.sources.slice(0, 100),
+    });
+    this.prefs.set('butler_feed_prefs', JSON.stringify(validated));
+  }
+
+  resetPreferences(key = ''): BriefingPreferences {
+    const current = this.preferences();
+    const next: BriefingPreferences = key
+      ? { sources: current.sources.filter(item => item.key !== key) }
+      : { sources: [] };
+    this.savePreferences(next);
+    this.options.onChanged?.('briefing.preferences.reset');
+    return next;
+  }
+
+  private isSourceMuted(sourceKind: string, sourceLabel: string, now: number): boolean {
+    const key = sourcePreferenceKey(sourceKind, sourceLabel);
+    const entry = this.preferences().sources.find(item => item.key === key);
+    return Boolean(entry?.muted_until && entry.muted_until > now);
+  }
+
+  private recordPreferenceSignal(
+    sourceKind: string,
+    sourceLabel: string,
+    action: 'open' | 'save' | 'dismiss' | 'unread',
+    now: number,
+  ): void {
+    if (action === 'unread') return;
+    const label = (sourceLabel || sourceKind).trim().slice(0, 120);
+    const key = sourcePreferenceKey(sourceKind, label);
+    const prefs = this.preferences();
+    const existing = prefs.sources.find(item => item.key === key) ?? FeedSourcePreferenceSchema.parse({
+      key,
+      label,
+      score: 0,
+      opens: 0,
+      saves: 0,
+      dismissals: 0,
+      consecutive_dismissals: 0,
+      muted_until: null,
+      updated_at: now,
+    });
+
+    const updated: FeedSourcePreference = { ...existing, label, updated_at: now };
+    if (action === 'open') {
+      updated.opens += 1;
+      updated.score = clamp(Number((updated.score + 1.0).toFixed(2)), -10, 20);
+      updated.consecutive_dismissals = 0;
+      updated.muted_until = null;
+    } else if (action === 'save') {
+      updated.saves += 1;
+      updated.score = clamp(Number((updated.score + 2.5).toFixed(2)), -10, 20);
+      updated.consecutive_dismissals = 0;
+      updated.muted_until = null;
+    } else if (action === 'dismiss') {
+      updated.dismissals += 1;
+      updated.consecutive_dismissals += 1;
+      updated.score = clamp(Number((updated.score - 2.0).toFixed(2)), -10, 20);
+      if (updated.consecutive_dismissals >= AUTO_MUTE_DISMISSALS) {
+        updated.muted_until = now + AUTO_MUTE_SECONDS;
+      }
+    }
+
+    const others = prefs.sources.filter(item => item.key !== key);
+    this.savePreferences({ sources: [updated, ...others].slice(0, 100) });
   }
 
   list(): WatchItem[] {
@@ -117,14 +243,64 @@ export class WatchlistService {
          ORDER BY c.published_at DESC, c.fetched_at DESC
          LIMIT ?`,
       )
-      .all(...params, limit);
-    return rows.map(row => this.parseCard(row));
+      .all(...params, Math.min(limit * 3, 200));
+
+    const now = this.now();
+    const prefMap = new Map(this.preferences().sources.map(item => [item.key, item]));
+
+    const scored = rows.map(row => {
+      const base = this.parseCard(row);
+      const key = sourcePreferenceKey(base.source_kind, base.source_label || base.watch_title);
+      const pref = prefMap.get(key);
+      const ageHours = Math.max(0, (now - base.published_at) / 3600);
+      const recency = Math.max(0, 10 - ageHours / 12);
+      const prefBoost = pref ? pref.score : 0;
+      const savedBonus = base.status === 'saved' ? 3 : 0;
+      const mutedPenalty = pref?.muted_until && pref.muted_until > now ? -15 : 0;
+      const relevance_score = Number((recency + prefBoost + savedBonus + mutedPenalty).toFixed(2));
+      return BriefingCardSchema.parse({ ...base, relevance_score });
+    });
+
+    // Sort by preference-weighted relevance, then published_at
+    scored.sort((a, b) => (b.relevance_score - a.relevance_score) || (b.published_at - a.published_at));
+
+    // Cross-watchlist deduplication by canonical URL and normalized title
+    const seenUrls = new Set<string>();
+    const seenTitles = new Set<string>();
+    const deduped: BriefingCard[] = [];
+    for (const card of scored) {
+      const normUrl = normalizeUrlForDedup(card.url);
+      const normTitle = normalizeTitleForDedup(card.title);
+      if (normUrl && seenUrls.has(normUrl)) continue;
+      if (normTitle && normTitle.length >= 6 && seenTitles.has(normTitle)) continue;
+      if (normUrl) seenUrls.add(normUrl);
+      if (normTitle) seenTitles.add(normTitle);
+      deduped.push(card);
+      if (deduped.length >= limit) break;
+    }
+    return deduped;
   }
 
-  feedback(cardId: string, action: 'save' | 'dismiss' | 'unread'): BriefingCard {
-    const nextStatus = action === 'save' ? 'saved' : action === 'dismiss' ? 'dismissed' : 'unread';
-    const updated = this.store.run('UPDATE briefing_card SET status=? WHERE id=?', nextStatus, cardId);
-    if (Number(updated.changes) === 0) throw Error('找不到该条简报卡片');
+  feedback(cardId: string, action: 'open' | 'save' | 'dismiss' | 'unread'): BriefingCard {
+    const existingRow = this.store.connection
+      .prepare(
+        `SELECT c.*, w.title AS watch_title
+         FROM briefing_card c
+         JOIN watchlist_item w ON w.id = c.watch_id
+         WHERE c.id=?`,
+      )
+      .get(cardId);
+    if (!existingRow) throw Error('找不到该条简报卡片');
+    const current = this.parseCard(existingRow);
+
+    if (action !== 'open') {
+      const nextStatus = action === 'save' ? 'saved' : action === 'dismiss' ? 'dismissed' : 'unread';
+      this.store.run('UPDATE briefing_card SET status=? WHERE id=?', nextStatus, cardId);
+    }
+
+    const now = this.now();
+    this.recordPreferenceSignal(current.source_kind, current.source_label || current.watch_title, action, now);
+
     const row = this.store.connection
       .prepare(
         `SELECT c.*, w.title AS watch_title
@@ -146,14 +322,35 @@ export class WatchlistService {
     let refreshed = 0;
     let added = 0;
     let skipped = 0;
+    let deduplicated = 0;
+    let mutedSkipped = 0;
     const errors: Array<{ watch_id: string; source: string; reason: string }> = [];
     const now = this.now();
 
-    for (const watch of targets) {
-      if (signal.aborted) break;
+    // Preload existing canonical URLs & titles across all watches for cross-interest deduplication
+    const existingRows = this.store.connection
+      .prepare('SELECT url, title FROM briefing_card ORDER BY fetched_at DESC LIMIT 400')
+      .all();
+    const seenUrls = new Set<string>();
+    const seenTitles = new Set<string>();
+    for (const row of existingRows) {
+      const u = normalizeUrlForDedup(String(row.url ?? ''));
+      const t = normalizeTitleForDedup(String(row.title ?? ''));
+      if (u) seenUrls.add(u);
+      if (t) seenTitles.add(t);
+    }
+
+    const fetchWatch = async (watch: WatchItem) => {
+      if (signal.aborted) return;
       refreshed++;
+      const fetchedEntries: Array<Awaited<ReturnType<typeof fetchSourceEntries>>[number]> = [];
       for (const source of watch.sources) {
         if (signal.aborted) break;
+        const effectiveLabel = source.label || (source.kind === 'github_releases' ? `GitHub · ${source.target.toLowerCase()}` : watch.title);
+        if (this.isSourceMuted(source.kind, effectiveLabel, now) || this.isSourceMuted(source.kind, watch.title, now)) {
+          mutedSkipped++;
+          continue;
+        }
         try {
           const entries = await fetchSourceEntries(
             source,
@@ -163,34 +360,7 @@ export class WatchlistService {
             this.options.mediaLens,
             now,
           );
-          for (const entry of entries) {
-            const cardId = sha256(`${watch.id}:${entry.source_kind}:${entry.url || entry.title}`);
-            const insertion = this.store.run(
-              `INSERT OR IGNORE INTO briefing_card(id,watch_id,source_kind,source_label,title,summary,url,published_at,fetched_at,status)
-               VALUES(?,?,?,?,?,?,?,?,?,'unread')`,
-              cardId,
-              watch.id,
-              entry.source_kind,
-              entry.source_label,
-              entry.title,
-              entry.summary,
-              entry.url,
-              entry.published_at,
-              now,
-            );
-            if (Number(insertion.changes) > 0) added++;
-            else skipped++;
-          }
-          // Trim older unread/dismissed cards beyond cap per watch item while preserving saved cards
-          this.store.run(
-            `DELETE FROM briefing_card
-             WHERE watch_id=? AND status!='saved' AND id NOT IN (
-               SELECT id FROM briefing_card WHERE watch_id=? ORDER BY published_at DESC, fetched_at DESC LIMIT ?
-             )`,
-            watch.id,
-            watch.id,
-            MAX_CARDS_PER_WATCH,
-          );
+          fetchedEntries.push(...entries);
         } catch (error) {
           errors.push({
             watch_id: watch.id,
@@ -199,10 +369,82 @@ export class WatchlistService {
           });
         }
       }
-    }
+
+      for (const entry of fetchedEntries) {
+        if (this.isSourceMuted(entry.source_kind, entry.source_label, now)) {
+          mutedSkipped++;
+          continue;
+        }
+        const normUrl = normalizeUrlForDedup(entry.url);
+        const normTitle = normalizeTitleForDedup(entry.title);
+        const cardId = sha256(`${watch.id}:${entry.source_kind}:${normUrl || normTitle || entry.title}`);
+
+        // Check if exact card already exists in this watch
+        const existsHere = this.store.connection.prepare('SELECT 1 FROM briefing_card WHERE id=?').get(cardId);
+        if (existsHere) {
+          skipped++;
+          continue;
+        }
+
+        // Cross-watchlist / cross-source deduplication
+        if ((normUrl && seenUrls.has(normUrl)) || (normTitle && normTitle.length >= 6 && seenTitles.has(normTitle))) {
+          deduplicated++;
+          continue;
+        }
+
+        const insertion = this.store.run(
+          `INSERT OR IGNORE INTO briefing_card(id,watch_id,source_kind,source_label,title,summary,url,published_at,fetched_at,status)
+           VALUES(?,?,?,?,?,?,?,?,?,'unread')`,
+          cardId,
+          watch.id,
+          entry.source_kind,
+          entry.source_label,
+          entry.title,
+          entry.summary,
+          entry.url,
+          entry.published_at,
+          now,
+        );
+        if (Number(insertion.changes) > 0) {
+          added++;
+          if (normUrl) seenUrls.add(normUrl);
+          if (normTitle) seenTitles.add(normTitle);
+        } else {
+          skipped++;
+        }
+      }
+
+      // Trim older unread/dismissed cards beyond cap per watch item while preserving saved cards
+      this.store.run(
+        `DELETE FROM briefing_card
+         WHERE watch_id=? AND status!='saved' AND id NOT IN (
+           SELECT id FROM briefing_card WHERE watch_id=? ORDER BY published_at DESC, fetched_at DESC LIMIT ?
+         )`,
+        watch.id,
+        watch.id,
+        MAX_CARDS_PER_WATCH,
+      );
+    };
+
+    // Bounded parallel multi-interest refresh (2 concurrent workers)
+    const queue = [...targets];
+    const workers = Array.from({ length: Math.min(REFRESH_CONCURRENCY, queue.length) }, async () => {
+      while (queue.length > 0 && !signal.aborted) {
+        const next = queue.shift();
+        if (next) await fetchWatch(next);
+      }
+    });
+    await Promise.all(workers);
 
     if (added > 0) this.options.onChanged?.('watchlist.refresh');
-    return WatchRefreshResultSchema.parse({ refreshed, added, skipped, errors: errors.slice(0, 30) });
+    return WatchRefreshResultSchema.parse({
+      refreshed,
+      added,
+      skipped,
+      deduplicated,
+      muted_skipped: mutedSkipped,
+      errors: errors.slice(0, 30),
+    });
   }
 
   private parseWatch(row: Record<string, unknown>): WatchItem {

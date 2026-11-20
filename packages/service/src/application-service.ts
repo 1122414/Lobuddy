@@ -20,6 +20,7 @@ import { ConfigToolService } from './tools/configure.js';
 import { AgentMediaLensService } from './butler/media-lens.js';
 import { WatchlistService } from './butler/watchlist.js';
 import { ActivityReviewService } from './butler/activity-review.js';
+import { DelegationToolService } from './butler/delegation-tool.js';
 
 export async function createApplicationService(input: unknown, publish: (event: ServiceEvent) => void,
   engineFactory?: () => Engine,speechDriver?: SpeechDriver) {
@@ -39,6 +40,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
     const configured = Boolean(engine || engineFactory);
     const knowledge = new KnowledgeService(storage.store, () => storage.settings.effective());
     let configTool: ConfigToolService | undefined;
+    let delegationTool: DelegationToolService | undefined;
     const mediaLens = new AgentMediaLensService(storage.store);
     const activityReview = new ActivityReviewService(storage.store);
     const watchlist = new WatchlistService(storage.store, {
@@ -57,8 +59,12 @@ export async function createApplicationService(input: unknown, publish: (event: 
         if (request.name === 'lobuddy_settings_read') return configTool.readSettings(request.arguments);
         return configTool.configure(request.arguments, state, approve, active, signal);
       },
-      butler: async (request, _state, signal, active) => {
+      butler: async (request, state, approve, signal, active) => {
         if (signal.aborted || !active()) throw Error('管家工具已取消');
+        if (request.name === 'lobuddy_delegation_manage') {
+          if (!delegationTool) throw Error('委托管理工具尚未连接');
+          return delegationTool.handle(request.arguments, state, approve, signal, active);
+        }
         if (request.name === 'lobuddy_activity_review') {
           return JSON.stringify(activityReview.review(request.arguments));
         }
@@ -112,6 +118,9 @@ export async function createApplicationService(input: unknown, publish: (event: 
     });
     const configService = configTool;
     const delegations = schedule.delegations;
+    delegationTool = new DelegationToolService(delegations, {
+      onChanged: scope => configService.emitChanged(scope),
+    });
     const speech = voice = new VoiceService(storage.store,speechDriver,() => options.credentials?.fish_api_key ?? '',{
       prepare: async () => { await companionship.learning.activity(); await coordinator.prepare(); },
       submit: async (session,text,id) => { await companionship.learning.activity(); return coordinator.submit(id,TurnSendSchema.parse({ session_id: session,text })); },
@@ -169,6 +178,8 @@ export async function createApplicationService(input: unknown, publish: (event: 
       },
       'briefing.feed.list': p => watchlist.listCards(p.watch_id, p.status, p.limit),
       'briefing.feed.feedback': p => watchlist.feedback(p.card_id, p.action),
+      'briefing.preferences.get': () => watchlist.preferences(),
+      'briefing.preferences.reset': p => watchlist.resetPreferences(p.key),
       'activity.review': p => activityReview.review(p),
       'plugin.media_lens.get': () => mediaLens.view(),
       'plugin.media_lens.configure': p => {

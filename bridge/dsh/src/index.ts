@@ -14,7 +14,7 @@ import { BridgeTransport, object, text, type ObjectValue } from './transport.js'
 
 export const name = 'lobuddy-bridge';
 export const inject = ['agents', 'tools', 'systemPrompt', 'attachments', 'llm'];
-const toolNames = ['lobuddy_organize', 'lobuddy_digest', 'lobuddy_read_file', 'lobuddy_write_file', 'lobuddy_session_search', 'lobuddy_memory_propose', 'lobuddy_skill_read', 'lobuddy_local_resolve', 'lobuddy_local_open', 'lobuddy_exec', 'lobuddy_web_fetch', 'lobuddy_web_search', 'lobuddy_settings_read', 'lobuddy_configure', 'lobuddy_watchlist_manage', 'lobuddy_activity_review', 'lobuddy_media_inspect'];
+const toolNames = ['lobuddy_organize', 'lobuddy_digest', 'lobuddy_read_file', 'lobuddy_write_file', 'lobuddy_session_search', 'lobuddy_memory_propose', 'lobuddy_skill_read', 'lobuddy_local_resolve', 'lobuddy_local_open', 'lobuddy_exec', 'lobuddy_web_fetch', 'lobuddy_web_search', 'lobuddy_settings_read', 'lobuddy_configure', 'lobuddy_watchlist_manage', 'lobuddy_activity_review', 'lobuddy_media_inspect', 'lobuddy_delegation_manage'];
 type Turn = { sessionId: string; taskId: string; turnId: string; lane: string; cancelled: boolean };
 type Pending = { turn: Turn; resolve: (value: unknown) => void; reject: (error: Error) => void };
 
@@ -175,6 +175,8 @@ export async function apply(ctx: Context): Promise<void> {
         ? 'Summarize what the user recently worked on in Lobuddy (conversations, focus minutes, completed/open delegations, active care items, recent projects). Strictly uses internal Lobuddy data only; never reads screen or other apps.'
         : toolName === 'lobuddy_media_inspect'
         ? 'Inspect a public video creator profile or analyze a video via the optional user-enabled agent-media-lens MCP plugin (Bilibili/Douyin). Gracefully reports unavailable when disabled.'
+        : toolName === 'lobuddy_delegation_manage'
+        ? 'List, create, edit, pause, resume, or cancel scheduled reminders and recurring delegations from natural language. Creating with auto_confirm=true on explicit-time reminders always requires explicit HITL approval before activation.'
         : toolName.endsWith('read_file') ? 'Read a UTF-8 file within the allowed workspace.'
         : 'Write a UTF-8 file after explicit user approval. A rejection must be respected.',
       parameters: toolName === 'lobuddy_organize' ? { type: 'object', properties: { source: {type:'string'}, output: {type:'string'}, preview_id: {type:'string'} }, required: ['source','output'], additionalProperties:false }
@@ -280,6 +282,22 @@ export async function apply(ctx: Context): Promise<void> {
             limit: { type: 'integer', minimum: 1, maximum: 10 },
             timestamp_seconds: { type: 'number', minimum: 0, maximum: 86400 },
           }, required: ['action', 'target'], additionalProperties: false }
+        : toolName === 'lobuddy_delegation_manage'
+        ? { type: 'object', properties: {
+            action: { type: 'string', enum: ['list', 'create', 'edit', 'pause', 'resume', 'cancel'] },
+            delegation_id: { type: 'string', maxLength: 128 },
+            goal: { type: 'string', maxLength: 240 },
+            kind: { type: 'string', enum: ['reminder', 'source-digest', 'organize-files'] },
+            local_time: { type: 'string', maxLength: 32 },
+            delay_minutes: { type: 'integer', minimum: 1, maximum: 43200 },
+            timezone: { type: 'string', maxLength: 64 },
+            event: { type: 'string', enum: ['app_returned', 'focus_finished'] },
+            repeat_frequency: { type: 'string', enum: ['once', 'daily', 'weekly'] },
+            repeat_weekdays: { type: 'array', items: { type: 'integer', minimum: 0, maximum: 6 }, maxItems: 7 },
+            sources: { type: 'array', items: { type: 'string', maxLength: 512 }, maxItems: 6 },
+            auto_confirm: { type: 'boolean' },
+            reason: { type: 'string', maxLength: 300 },
+          }, required: ['action'], additionalProperties: false }
         : { type: 'object', properties: { path: { type: 'string' },
             ...(toolName.endsWith('write_file') ? { content: { type: 'string' } } : {}) },
             required: toolName.endsWith('write_file') ? ['path', 'content'] : ['path'], additionalProperties: false },

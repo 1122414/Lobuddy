@@ -10,7 +10,7 @@ import { Approvals } from '../tasks/approvals.js';
 import { forbidsCommandExecution } from '@lobuddy/domain';
 type KnowledgeRequest = Extract<ToolRequest, { name: 'lobuddy_session_search' | 'lobuddy_skill_read' | 'lobuddy_memory_propose' }>;
 type ConfigureRequest = Extract<ToolRequest, { name: 'lobuddy_settings_read' | 'lobuddy_configure' }>;
-type ButlerRequest = Extract<ToolRequest, { name: 'lobuddy_watchlist_manage' | 'lobuddy_activity_review' | 'lobuddy_media_inspect' }>;
+type ButlerRequest = Extract<ToolRequest, { name: 'lobuddy_watchlist_manage' | 'lobuddy_activity_review' | 'lobuddy_media_inspect' | 'lobuddy_delegation_manage' }>;
 export type KnowledgeTools = (request: KnowledgeRequest, state: TurnState, signal: AbortSignal, active: () => boolean) => Promise<string>;
 export type ConfigureTools = (
   request: ConfigureRequest,
@@ -19,7 +19,13 @@ export type ConfigureTools = (
   signal: AbortSignal,
   active: () => boolean,
 ) => Promise<string>;
-export type ButlerTools = (request: ButlerRequest, state: TurnState, signal: AbortSignal, active: () => boolean) => Promise<string>;
+export type ButlerTools = (
+  request: ButlerRequest,
+  state: TurnState,
+  approve: (tool: string, command: string, reason: string) => Promise<boolean>,
+  signal: AbortSignal,
+  active: () => boolean,
+) => Promise<string>;
 export class GovernedTools {
   readonly files: WorkspaceFiles;
   readonly used: string[] = [];
@@ -93,8 +99,15 @@ export class GovernedTools {
       case 'lobuddy_watchlist_manage':
       case 'lobuddy_activity_review':
       case 'lobuddy_media_inspect':
+      case 'lobuddy_delegation_manage':
         if (!this.butler) throw Error('管家工具尚未连接');
-        return clipped(await this.butler(request, this.state, this.signal, this.active));
+        return clipped(await this.butler(
+          request,
+          this.state,
+          (tool, command, reason) => this.approve(tool, command, reason),
+          this.signal,
+          this.active,
+        ));
       default:
         if (!this.knowledge) throw Error('知识服务尚未连接');
         return clipped(await this.knowledge(request, this.state, this.signal, this.active));
