@@ -2,15 +2,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { requestSchemas, responseSchemas, type Method, WorkflowDefinitionSchema, RepeatRuleSchema,
-  SourceShareSchema, DelegationSpecSchema, ServerFrameSchema } from './index.js';
+  SourceShareSchema, DelegationSpecSchema, ServerFrameSchema, ConfigureArgumentsSchema } from './index.js';
 
 test('all 110 methods preserve 988 frozen Pydantic input outcomes and defaults', async () => {
   const samples = JSON.parse(await readFile(new URL('../../../migration/baseline/cases.json', import.meta.url), 'utf8')) as {
     id: string; method: Method; input: unknown; accepted: boolean; result?: unknown }[];
   assert.equal(new Set(samples.map(sample => sample.method)).size, 110);
   assert.deepEqual(Object.keys(requestSchemas).filter(method => !samples.some(sample => sample.method === method)),
-    ['care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept']);
-  assert.equal(Object.keys(requestSchemas).length, 120);
+    ['config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept']);
+  assert.equal(Object.keys(requestSchemas).length, 124);
   assert.deepEqual(Object.keys(responseSchemas).sort(), Object.keys(requestSchemas).sort());
   assert.equal(samples.length, 988);
   for (const sample of samples) {
@@ -70,4 +70,22 @@ test('mismatched protocol and malformed outgoing values cannot cross the boundar
   assert.equal(ServerFrameSchema.safeParse({ kind: 'ready', protocol: 1 }).success, false);
   assert.equal(responseSchemas['approval.resolve'].safeParse({ accepted: 'yes' }).success, false);
   assert.equal(responseSchemas['service.health'].safeParse({ protocol: 2 }).success, false);
+});
+
+test('chat-to-configure schema rejects Tier 3 secrets, security bypasses and out-of-range values', () => {
+  assert.equal(ConfigureArgumentsSchema.safeParse({ changes: { atmosphere_id: 'afterglow', theme_intensity: 0.65, pet_scale: 1.25 }, reason: '用户要求晚霞主题' }).success, true);
+  for (const bad of [
+    { changes: { llm_api_key: 'sk-secret' } },
+    { changes: { fish_api_key: 'fish-secret' } },
+    { changes: { shell_enabled: true } },
+    { changes: { guardrails_enabled: false } },
+    { changes: { workspace_path: '/tmp' } },
+    { changes: { pet_scale: 5 } },
+    { changes: { llm_base_url: 'file:///etc/passwd' } },
+    { changes: { atmosphere_id: 'neon' } },
+    { changes: { theme_intensity: 2 } },
+    { changes: { daily_limit: 99 } },
+  ]) {
+    assert.equal(ConfigureArgumentsSchema.safeParse(bad).success, false, JSON.stringify(bad));
+  }
 });

@@ -86,17 +86,24 @@ export function SettingsPanel() {
   const refresh = async () => setData(await request('settings.get', {}));
   useEffect(() => {
     let alive = true;
-    void request('settings.get', {}).then(value => { if (alive) setData(value); }).catch(error => { if (alive) setError(errorText(error)); });
-    return () => { alive = false; };
+    const load = () => {
+      void request('settings.get', {}).then(value => { if (alive) setData(value); }).catch(error => { if (alive) setError(errorText(error)); });
+    };
+    load();
+    const stopEvents = window.lobuddy?.subscribe(event => {
+      if (event.kind === 'config.changed') load();
+    });
+    return () => { alive = false; stopEvents?.(); };
   }, []);
 
   const save = async () => {
     setBusy(true);
     setError('');
     try {
-      setData(await request('settings.patch', { values: patch }));
+      const saved = await request('settings.patch', { values: patch });
+      setData(saved);
       setPatch({});
-      setNotice('设置已保存，重新启动后生效。');
+      setNotice(saved.restart_required ? '设置已保存，重新启动后生效。' : '设置已保存，已立即生效。');
     } catch (error) {
       setError(errorText(error));
     } finally {

@@ -7,6 +7,8 @@ export const SECRET_FIELDS = ['llm_api_key', 'llm_multimodal_api_key', 'fish_api
 export type SecretField = typeof SECRET_FIELDS[number];
 const FIXED = new Set(['data_dir', 'workspace_path', 'logs_dir', 'nanobot_config_path', 'skill_archive_dir',
   'memory_profile_file', 'memory_system_profile_file', 'memory_project_profile_file', 'guardrails_enabled', 'execution_governance_enabled']);
+const RESTART_REQUIRED_FIELDS = new Set(['llm_model', 'llm_base_url', 'llm_multimodal_model', 'llm_multimodal_base_url',
+  'llm_provider', 'log_level', 'log_file', 'shell_enabled']);
 const forbidden = (key: string) => FIXED.has(key) || SECRET_FIELDS.includes(key as SecretField);
 
 function decode(key: keyof RuntimeSettings, raw: unknown): unknown {
@@ -79,6 +81,7 @@ export class SettingsRepository {
       }
       if ('pet_name' in input.values) this.store.run("UPDATE pet_state SET name=? WHERE id='default'", settings.pet_name);
     });
-    this.restartRequired = true; return this.view();
+    if (Object.keys(input.values).some(key => RESTART_REQUIRED_FIELDS.has(key))) this.restartRequired = true;
+    return this.view();
   }
 }

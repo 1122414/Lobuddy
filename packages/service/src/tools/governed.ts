@@ -9,7 +9,15 @@ import { OutcomeRepository } from '../storage/outcomes.js';
 import { Approvals } from '../tasks/approvals.js';
 import { forbidsCommandExecution } from '@lobuddy/domain';
 type KnowledgeRequest = Extract<ToolRequest, { name: 'lobuddy_session_search' | 'lobuddy_skill_read' | 'lobuddy_memory_propose' }>;
+type ConfigureRequest = Extract<ToolRequest, { name: 'lobuddy_settings_read' | 'lobuddy_configure' }>;
 export type KnowledgeTools = (request: KnowledgeRequest, state: TurnState, signal: AbortSignal, active: () => boolean) => Promise<string>;
+export type ConfigureTools = (
+  request: ConfigureRequest,
+  state: TurnState,
+  approve: (tool: string, command: string, reason: string) => Promise<boolean>,
+  signal: AbortSignal,
+  active: () => boolean,
+) => Promise<string>;
 export class GovernedTools {
   readonly files: WorkspaceFiles;
   readonly used: string[] = [];
@@ -21,7 +29,8 @@ export class GovernedTools {
   private readonly practical: PracticalTools;
   constructor(private readonly state: TurnState, private readonly settings: RuntimeSettings,
     private readonly approvals: Approvals, outcomes: OutcomeRepository, private readonly signal: AbortSignal,
-    private readonly active: () => boolean, applicationRoot: string, private readonly knowledge?: KnowledgeTools) {
+    private readonly active: () => boolean, applicationRoot: string, private readonly knowledge?: KnowledgeTools,
+    private readonly configure?: ConfigureTools) {
     this.files = new WorkspaceFiles(settings.workspace_path, [settings.data_dir,
       ...['core','app','bridge','desktop','shared','scripts','tests','packages','qualification','migration'].map(part => join(applicationRoot, part))]);
     this.local = new LocalOpen(this.files.root);
@@ -69,6 +78,16 @@ export class GovernedTools {
       }
       case 'lobuddy_organize': return this.scenario(await this.practical.organize(request.arguments), limit);
       case 'lobuddy_digest': return this.scenario(await this.practical.digest(request.arguments), limit);
+      case 'lobuddy_settings_read':
+      case 'lobuddy_configure':
+        if (!this.configure) throw Error('配置工具尚未连接');
+        return clipped(await this.configure(
+          request,
+          this.state,
+          (tool, command, reason) => this.approve(tool, command, reason),
+          this.signal,
+          this.active,
+        ));
       default:
         if (!this.knowledge) throw Error('知识服务尚未连接');
         return clipped(await this.knowledge(request, this.state, this.signal, this.active));

@@ -5,7 +5,7 @@ import { Store } from '../storage/database.js';
 import { EngineError } from '../engine/transport.js';
 import type { Engine } from '../engine/runtime.js';
 import { Approvals } from './approvals.js';
-import { GovernedTools, type KnowledgeTools } from '../tools/governed.js';
+import { GovernedTools, type ConfigureTools, type KnowledgeTools } from '../tools/governed.js';
 import { ImageStore } from '../tools/images.js';
 import { RpcFault } from '../fault.js';
 import { randomUUID } from 'node:crypto';
@@ -20,6 +20,7 @@ export type CoordinatorOptions = {
   store: Store; settings: () => RuntimeSettings; engine: () => Engine; images: ImageStore;
   applicationRoot: string; publish: (event: ServiceEvent) => void;
   context?: (state: TurnState) => string | Promise<string>; knowledge?: KnowledgeTools;
+  configure?: ConfigureTools;
   beforeStart?: (state: TurnState) => void; settled?: (state: TurnState) => void;
 };
 export class TaskCoordinator {
@@ -238,7 +239,7 @@ export class TaskCoordinator {
       const settings = this.options.settings();
       job.tools = new GovernedTools(state, settings, this.approvals, this.ledger.outcomes, job.abort.signal,
         () => !this.closed && state.status === 'running' && this.connected && !job.abort.signal.aborted,
-        this.options.applicationRoot, this.options.knowledge);
+        this.options.applicationRoot, this.options.knowledge, this.options.configure);
       const image = state.image_id ? await this.options.images.get(state.image_id) : null;
       job.abort.signal.throwIfAborted();
       timer = setTimeout(() => {

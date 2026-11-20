@@ -12,7 +12,9 @@ import {
   applyThemeTokens,
   isCodex8x11Atlas,
   readPetAtlasConfig,
+  readUiThemePrefs,
   subscribeUiPrefs,
+  writeUiThemePrefs,
   type PetAtlasConfig,
 } from './theme';
 import { useDesktop } from './useDesktop';
@@ -61,8 +63,9 @@ export function useCompanion() {
       if (loading) return;
       loading = true;
       try {
-        const [config, pet, tasks, approvals, timer, invitation, voice] = await Promise.all([
+        const [config, uiTheme, pet, tasks, approvals, timer, invitation, voice] = await Promise.all([
           request('companion.get', {}),
+          request('config.ui.get', {}).catch(() => null),
           request('pet.get', {}),
           request('task.list', {}),
           request('approval.list', {}),
@@ -71,6 +74,13 @@ export function useCompanion() {
           request('voice.get', {}),
         ]);
         if (!alive) return;
+        if (uiTheme) {
+          const current = readUiThemePrefs();
+          if (current.atmosphereId !== uiTheme.atmosphere_id || Math.abs(current.intensity - uiTheme.intensity) > 0.001) {
+            const synced = writeUiThemePrefs({ atmosphereId: uiTheme.atmosphere_id, intensity: uiTheme.intensity });
+            applyThemeTokens(synced);
+          }
+        }
         setPreferences(config);
         setName(pet.name || 'Lobuddy');
         setFocus(timer);
@@ -99,8 +109,11 @@ export function useCompanion() {
       }
     };
     void refresh();
+    const stopEvents = window.lobuddy?.subscribe(event => {
+      if (event.kind === 'config.changed') void refresh();
+    });
     const timer = setInterval(() => { void refresh(); }, 1000);
-    return () => { alive = false; clearInterval(timer); };
+    return () => { alive = false; clearInterval(timer); stopEvents?.(); };
   }, []);
 
   return {

@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { LEGACY_SCHEMA_SQL, BUSINESS_TABLES } from './schema.js';
 import { REQUIRED_COLUMNS } from './schema-columns.js';
 
-export const STORAGE_VERSION = 5;
+export const STORAGE_VERSION = 6;
 const LEGACY_ADDITIONS: Record<string, Record<string, string>> = {
   pet_state: { personality_json: 'TEXT' }, chat_message: { image_path: 'TEXT' },
   memory_item: { priority: 'INTEGER NOT NULL DEFAULT 50' },
@@ -29,6 +29,13 @@ CREATE TABLE companion_context_use(turn_id TEXT NOT NULL, notice_id TEXT NOT NUL
 CREATE TABLE companion_care(id TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE companion_delivery(notice_id TEXT PRIMARY KEY, body TEXT NOT NULL);
 CREATE TABLE companion_care_request(id TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, care_id TEXT NOT NULL);
+` }, { id: '004-config-change-log', sql: `
+CREATE TABLE config_change_log(
+ id TEXT PRIMARY KEY, session_id TEXT NOT NULL DEFAULT '', turn_id TEXT NOT NULL DEFAULT '',
+ tier INTEGER NOT NULL, summary TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+ before_json TEXT NOT NULL, after_json TEXT NOT NULL, changes_json TEXT NOT NULL,
+ created_at REAL NOT NULL, reverted_at REAL);
+CREATE INDEX config_change_log_session ON config_change_log(session_id,created_at DESC);
 ` }] as const;
 const migrationVersion = (id: string) => Number(id.slice(0,3)) + 2;
 export class StorageError extends Error {}
@@ -73,7 +80,7 @@ export function inspectDatabase(db: DatabaseSync): { version: number; counts: Re
   if (integrity.length !== 1 || Object.values(integrity[0]!)[0] !== 'ok') throw new StorageError('数据库完整性校验失败');
   if (db.prepare('PRAGMA foreign_key_check').all().length) throw new StorageError('数据库存在失效关联');
   const version = Number(db.prepare('PRAGMA user_version').get()!.user_version);
-  if (![0, 1, 2, 3, 4, STORAGE_VERSION].includes(version)) throw new StorageError('未知数据库版本，未修改资料');
+  if (![0, 1, 2, 3, 4, 5, STORAGE_VERSION].includes(version)) throw new StorageError('未知数据库版本，未修改资料');
   const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(row => String(row.name)));
   if (!tables.has('pet_state') || (version >= 2 && !tables.has('chat_session'))) throw new StorageError('不是可识别的 Lobuddy 资料库');
   if (db.prepare("SELECT name FROM sqlite_schema WHERE type IN ('trigger','view')").all().length) throw new StorageError('资料库包含未知触发器或视图');
@@ -85,6 +92,7 @@ export function inspectDatabase(db: DatabaseSync): { version: number; counts: Re
   if (version >= 3) verifyMigrations(db, version);
   if (version >= 4 && ['companion_handoff','companion_context_use'].some(table => !tables.has(table))) throw new StorageError('接话存储结构缺失');
   if (version >= 5 && ['companion_care','companion_delivery','companion_care_request'].some(table => !tables.has(table))) throw new StorageError('关心存储结构缺失');
+  if (version >= 6 && !tables.has('config_change_log')) throw new StorageError('配置变更日志结构缺失');
   const counts: Record<string, number> = {};
   for (const table of BUSINESS_TABLES) {
     if (!tables.has(table)) continue;

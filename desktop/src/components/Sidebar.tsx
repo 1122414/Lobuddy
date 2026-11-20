@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ChatSession } from '../../../shared/desktop-protocol';
+import { request } from '../api';
 import { activeAtmosphere, ATMOSPHERE_THEMES, readUiThemePrefs, subscribeUiPrefs, writeUiThemePrefs } from '../theme';
 import { Icon, type IconName } from './Icon';
 import type { Page } from './KnowledgePanel';
@@ -51,7 +52,12 @@ export function Sidebar({
   }, []);
 
   const cycleTheme = () => {
-    setUiPrefs(writeUiThemePrefs({ atmosphereId: nextTheme.id }));
+    const next = writeUiThemePrefs({ atmosphereId: nextTheme.id });
+    setUiPrefs(next);
+    void request('config.ui.set', {
+      atmosphere_id: next.atmosphereId as 'golden' | 'snow' | 'mirror' | 'afterglow' | 'galaxy',
+      intensity: next.intensity,
+    }).catch(() => undefined);
   };
 
   return (

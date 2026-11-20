@@ -34,15 +34,21 @@ export function CompanionPanel() {
 
   useEffect(() => {
     let alive = true;
-    void request('companion.get', {}).then(value => {
-      if (alive) {
-        setDraft(value);
-        setAtlas(readPetAtlasConfig(value.image_id));
-      }
-    }).catch(error => { if (alive) setNotice(errorText(error)); });
+    const loadAppearance = () => {
+      void request('companion.get', {}).then(value => {
+        if (alive) {
+          setDraft(value);
+          setAtlas(readPetAtlasConfig(value.image_id));
+        }
+      }).catch(error => { if (alive) setNotice(errorText(error)); });
+    };
+    loadAppearance();
     void window.lobuddy?.windowStatus().then(value => { if (alive) setStatus(value); });
     const unsub = subscribeUiPrefs(() => setUiPrefs(readUiThemePrefs()));
-    return () => { alive = false; unsub(); };
+    const stopEvents = window.lobuddy?.subscribe(event => {
+      if (event.kind === 'config.changed') loadAppearance();
+    });
+    return () => { alive = false; unsub(); stopEvents?.(); };
   }, []);
 
   useEffect(() => {
@@ -63,6 +69,7 @@ export function CompanionPanel() {
     const next = writeUiThemePrefs(patch);
     setUiPrefs(next);
     applyThemeTokens(next);
+    void request('config.ui.set', { atmosphere_id: next.atmosphereId as 'golden' | 'snow' | 'mirror' | 'afterglow' | 'galaxy', intensity: next.intensity }).catch(() => undefined);
   };
 
   const updateAtlas = (patch: Partial<PetAtlasConfig>) => {

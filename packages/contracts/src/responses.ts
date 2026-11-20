@@ -3,10 +3,15 @@ import * as models from "./models.js";
 import type { Method } from "./requests.js";
 import { DiscoveryViewSchema } from './discovery.js';
 import { CarePolicySchema, CareItemSchema, CareViewSchema } from './care.js';
+import { ConfigChangeRecordSchema, UiThemePreferencesSchema } from './configure.js';
 export const ApprovalSchema = z.strictObject({ "approval_id": z.string(), "turn_id": z.string(), "session_id": z.string(), "command": z.string(), "reason": z.string() });
 export const HealthSchema = z.strictObject({ "protocol": z.number(), "engine": z.string(), "connected": z.boolean(), "voice_available": z.boolean(), "model_configured": z.boolean() });
 export const FocusSchema = z.strictObject({ "completed_count": z.number().optional(), "state": z.string(), "seconds_remaining": z.number() });
 export const responseSchemas = {
+  "config.ui.get": UiThemePreferencesSchema,
+  "config.ui.set": UiThemePreferencesSchema,
+  "config.changes.list": z.array(ConfigChangeRecordSchema).max(100),
+  "config.revert": z.strictObject({ reverted: z.boolean(), record: ConfigChangeRecordSchema }),
   "care.get": z.strictObject({ policy: CarePolicySchema,items: z.array(CareViewSchema).max(100) }),
   "care.configure": CarePolicySchema,
   "care.update": CareItemSchema,

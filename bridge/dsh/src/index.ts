@@ -14,7 +14,7 @@ import { BridgeTransport, object, text, type ObjectValue } from './transport.js'
 
 export const name = 'lobuddy-bridge';
 export const inject = ['agents', 'tools', 'systemPrompt', 'attachments', 'llm'];
-const toolNames = ['lobuddy_organize', 'lobuddy_digest', 'lobuddy_read_file', 'lobuddy_write_file', 'lobuddy_session_search', 'lobuddy_memory_propose', 'lobuddy_skill_read', 'lobuddy_local_resolve', 'lobuddy_local_open', 'lobuddy_exec', 'lobuddy_web_fetch', 'lobuddy_web_search'];
+const toolNames = ['lobuddy_organize', 'lobuddy_digest', 'lobuddy_read_file', 'lobuddy_write_file', 'lobuddy_session_search', 'lobuddy_memory_propose', 'lobuddy_skill_read', 'lobuddy_local_resolve', 'lobuddy_local_open', 'lobuddy_exec', 'lobuddy_web_fetch', 'lobuddy_web_search', 'lobuddy_settings_read', 'lobuddy_configure'];
 type Turn = { sessionId: string; taskId: string; turnId: string; lane: string; cancelled: boolean };
 type Pending = { turn: Turn; resolve: (value: unknown) => void; reject: (error: Error) => void };
 
@@ -165,6 +165,10 @@ export async function apply(ctx: Context): Promise<void> {
         ? 'Search sanitized local conversation history. Use a short keyword. Cross-session scope follows user settings.'
         : toolName === 'lobuddy_memory_propose'
         ? 'Propose one factual memory for user approval. Never store secrets or speculate. Do not claim it is saved before success.'
+        : toolName === 'lobuddy_settings_read'
+        ? 'Read current Lobuddy appearance, theme, companionship, care, focus, discovery, and non-secret runtime settings.'
+        : toolName === 'lobuddy_configure'
+        ? 'Update allowlisted Lobuddy settings via chat (theme, color mode, pet appearance, DND, focus, care hours, discovery, or approved model/tool settings). Secrets and security paths are blocked. Changes are logged with one-click undo.'
         : toolName.endsWith('read_file') ? 'Read a UTF-8 file within the allowed workspace.'
         : 'Write a UTF-8 file after explicit user approval. A rejection must be respected.',
       parameters: toolName === 'lobuddy_organize' ? { type: 'object', properties: { source: {type:'string'}, output: {type:'string'}, preview_id: {type:'string'} }, required: ['source','output'], additionalProperties:false }
@@ -189,6 +193,52 @@ export async function apply(ctx: Context): Promise<void> {
             title: { type: 'string', maxLength: 100 }, content: { type: 'string', maxLength: 2000 },
             confidence: { type: 'number', minimum: 0, maximum: 1 },
           }, required: ['memory_type', 'title', 'content', 'confidence'], additionalProperties: false }
+        : toolName === 'lobuddy_settings_read'
+        ? { type: 'object', properties: {
+            scope: { type: 'string', enum: ['all', 'appearance', 'companionship', 'focus', 'care', 'discovery', 'settings'] },
+          }, additionalProperties: false }
+        : toolName === 'lobuddy_configure'
+        ? { type: 'object', properties: {
+            changes: {
+              type: 'object',
+              properties: {
+                atmosphere_id: { type: 'string', enum: ['golden', 'snow', 'mirror', 'afterglow', 'galaxy'] },
+                theme_intensity: { type: 'number', minimum: 0, maximum: 1 },
+                pet_sprite: { type: 'string', enum: ['skadi-v2', 'skadi', 'custom'] },
+                pet_scale: { type: 'number', minimum: 0.5, maximum: 2 },
+                pet_opacity: { type: 'number', minimum: 0.3, maximum: 1 },
+                pet_always_on_top: { type: 'boolean' },
+                user_name: { type: 'string', maxLength: 60 },
+                pet_name: { type: 'string', maxLength: 60 },
+                companionship_enabled: { type: 'boolean' },
+                do_not_disturb: { type: 'boolean' },
+                daily_limit: { type: 'integer', minimum: 0, maximum: 10 },
+                interval_minutes: { type: 'integer', minimum: 1, maximum: 1440 },
+                ignore_minutes: { type: 'integer', minimum: 1, maximum: 10080 },
+                care_enabled: { type: 'boolean' },
+                care_start_hour: { type: 'integer', minimum: 0, maximum: 23 },
+                care_end_hour: { type: 'integer', minimum: 1, maximum: 24 },
+                focus_action: { type: 'string', enum: ['start', 'pause', 'resume', 'stop'] },
+                focus_minutes: { type: 'integer', minimum: 1, maximum: 240 },
+                focus_default_minutes: { type: 'integer', minimum: 1, maximum: 240 },
+                focus_break_minutes: { type: 'integer', minimum: 1, maximum: 60 },
+                discovery_enabled: { type: 'boolean' },
+                discovery_interests: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 6 },
+                discovery_repositories: { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 3 },
+                llm_model: { type: 'string', maxLength: 128 },
+                llm_base_url: { type: 'string', maxLength: 512 },
+                execution_local_tools_enabled: { type: 'boolean' },
+                memory_session_search_enabled: { type: 'boolean' },
+                memory_session_search_default_scope: { type: 'string', enum: ['current_session', 'all_sessions'] },
+                jev_mode: { type: 'string', enum: ['off', 'shadow', 'active'] },
+                learning_daily_calls: { type: 'integer', minimum: 0, maximum: 500 },
+                learning_daily_input_tokens: { type: 'integer', minimum: 0, maximum: 5000000 },
+                learning_daily_output_tokens: { type: 'integer', minimum: 0, maximum: 1000000 },
+              },
+              additionalProperties: false,
+            },
+            reason: { type: 'string', maxLength: 300 },
+          }, required: ['changes'], additionalProperties: false }
         : { type: 'object', properties: { path: { type: 'string' },
             ...(toolName.endsWith('write_file') ? { content: { type: 'string' } } : {}) },
             required: toolName.endsWith('write_file') ? ['path', 'content'] : ['path'], additionalProperties: false },

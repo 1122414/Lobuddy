@@ -16,6 +16,7 @@ import { VoiceService } from './voice/service.js';
 import type { SpeechDriver } from '@lobuddy/speech';
 import { TurnSendSchema } from '@lobuddy/contracts';
 import { ChatRepository } from './storage/chat.js';
+import { ConfigToolService } from './tools/configure.js';
 
 export async function createApplicationService(input: unknown, publish: (event: ServiceEvent) => void,
   engineFactory?: () => Engine,speechDriver?: SpeechDriver) {
@@ -34,6 +35,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
     storage.settings.setCredentialStatus({ ...Object.fromEntries(Object.entries(options.credentials ?? {}).map(([key,value]) => [key,Boolean(value)])),llm_api_key: Boolean(engine?.apiKey || options.credentials?.llm_api_key) });
     const configured = Boolean(engine || engineFactory);
     const knowledge = new KnowledgeService(storage.store, () => storage.settings.effective());
+    let configTool: ConfigToolService | undefined;
     const coordinator: TaskCoordinator = tasks = new TaskCoordinator({ store: storage.store, settings: () => storage.settings.effective(),
       images, applicationRoot: engine?.applicationRoot ?? process.cwd(), publish: event => {
         if (voice?.active && event.turn_id) voice.turnEvent(event.turn_id,event.kind,coordinator.turns.get(event.turn_id).output_text);
@@ -41,6 +43,11 @@ export async function createApplicationService(input: unknown, publish: (event: 
       },
       context: state => knowledge.prepare(state),
       knowledge: (...args) => knowledge.tools(coordinator.approvals)(...args),
+      configure: async (request, state, approve, signal, active) => {
+        if (!configTool) throw Error('配置工具尚未连接');
+        if (request.name === 'lobuddy_settings_read') return configTool.readSettings(request.arguments);
+        return configTool.configure(request.arguments, state, approve, active, signal);
+      },
       beforeStart: state => companion?.beforeStart(state), settled: state => companion?.settled(state),
       engine: engineFactory ?? (() => {
         if (!engine) throw new RpcFault('unavailable');
@@ -52,6 +59,21 @@ export async function createApplicationService(input: unknown, publish: (event: 
     const schedule = scheduler = new LocalScheduler(coordinator,companionship,() => storage.settings.effective(),() => ({
       key: options.credentials?.typesafe_api_key ?? '',secrets: [engine?.apiKey ?? '',...Object.values(options.credentials ?? {})],
     }));
+    configTool = new ConfigToolService({
+      store: storage.store,
+      settings: storage.settings,
+      knowledge,
+      appearance: companionship.appearance,
+      themes: companionship.themes,
+      companionship: companionship.companionship,
+      care: companionship.care,
+      focus: companionship.focus,
+      discovery: companionship.discovery,
+      learning: companionship.learning,
+      stopJev: () => schedule.decisions.stop(),
+      publish,
+    });
+    const configService = configTool;
     const delegations = schedule.delegations;
     const speech = voice = new VoiceService(storage.store,speechDriver,() => options.credentials?.fish_api_key ?? '',{
       prepare: async () => { await companionship.learning.activity(); await coordinator.prepare(); },
@@ -90,7 +112,16 @@ export async function createApplicationService(input: unknown, publish: (event: 
       },
       'settings.patch': async params => {
         await companionship.learning.activity(); await schedule.decisions.stop();
-        const result = storage.settings.patch(params); knowledge.bootstrap(); return result;
+        const result = storage.settings.patch(params); knowledge.bootstrap();
+        configService.emitChanged('settings', { restart_required: result.restart_required });
+        return result;
+      },
+      'config.ui.get': () => configService.uiPreferences(),
+      'config.ui.set': p => configService.setUiPreferences(p),
+      'config.changes.list': p => configService.listChanges(p.session_id, p.limit),
+      'config.revert': async p => {
+        await companionship.learning.activity();
+        return configService.revertChange(p.change_id);
       },
       'service.health': () => ({ protocol: 2, engine: configured ? 'dsh' : 'ts-unconfigured',
         connected: coordinator.connected, voice_available: Boolean(speechDriver), model_configured: configured }),
@@ -112,6 +143,28 @@ export async function createApplicationService(input: unknown, publish: (event: 
       const result = await companionTrigger(p,c);
       if (p.event === 'app_returned') schedule.repo.event('returned-' + c.requestId,'app_returned'); return result;
     };
+    const broadcastConfig = [
+      'companion.save',
+      'theme.apply',
+      'companionship.configure',
+      'care.configure',
+      'discovery.configure',
+      'focus.start',
+      'focus.pause',
+      'focus.resume',
+      'focus.stop',
+    ] as const;
+    for (const method of broadcastConfig) {
+      const inner = handlers[method];
+      if (!inner) continue;
+      Object.assign(handlers, {
+        [method]: async (p: never, c: never) => {
+          const result = await (inner as (a: never, b: never) => unknown)(p, c);
+          configService.emitChanged(method);
+          return result;
+        },
+      });
+    }
     companionship.start(); schedule.start();
     let closing: Promise<void> | undefined;
     return { handlers, tasks: coordinator, scheduler: schedule, voice: speech, store: storage.store, close: () => closing ??= (async () => {

@@ -2177,6 +2177,123 @@ button.item .item-body {
   }
 }
 
+.config-receipt-card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 520px;
+}
+
+.config-receipt-card.reverted {
+  opacity: 0.72;
+  border-style: dashed;
+}
+
+.config-receipt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.config-receipt-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.config-receipt-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.config-receipt-badge.tier-2 {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.config-receipt-card.reverted .config-receipt-badge {
+  background: var(--bg-subtle);
+  color: var(--muted);
+}
+
+.config-receipt-undo {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-subtle);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.config-receipt-undo:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.config-receipt-diffs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.config-receipt-diff {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.config-receipt-label {
+  color: var(--muted);
+}
+
+.config-receipt-arrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.config-receipt-arrow del {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.config-receipt-arrow strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.config-receipt-summary {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.config-receipt-error {
+  color: var(--danger);
+  font-size: 12px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     scroll-behavior: auto !important;

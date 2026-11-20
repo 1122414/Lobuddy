@@ -2,7 +2,8 @@ import { RememberedNotice } from './RelationshipPanel';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { errorText, request } from '../api';
 import Markdown from 'react-markdown';
-import type { ChatMessage, TurnState } from '../../../shared/desktop-protocol';
+import type { ChatMessage, ConfigChangeRecord, TurnState } from '../../../shared/desktop-protocol';
+import { ConfigReceiptCard } from './ConfigReceiptCard';
 import { TaskRow, active } from './TaskList';
 function Content({ text }: { text: string }) {
   return <Markdown skipHtml components={{ img: () => null, a: ({ href, children }) => <a href={href} onClick={event => { event.preventDefault(); if (href) void window.lobuddy?.openExternal(href).catch(() => undefined); }}>{children}</a> }}>{text}</Markdown>;
@@ -32,7 +33,42 @@ export function Conversation({ sessionId, messages, tasks, onCancel, compact = f
   const viewport = useRef<HTMLElement>(null);
   const following = useRef(true);
   const previousSession = useRef(sessionId);
+  const [receipts, setReceipts] = useState<ConfigChangeRecord[]>([]);
   const live = tasks.filter(task => active(task) || task.status === 'cancelled').reverse();
+
+  useEffect(() => {
+    let alive = true;
+    const loadReceipts = () => {
+      if (!sessionId) { setReceipts([]); return; }
+      void request('config.changes.list', { session_id: sessionId, limit: 20 })
+        .then(items => { if (alive) setReceipts(items); })
+        .catch(() => undefined);
+    };
+    loadReceipts();
+    const stopEvents = window.lobuddy?.subscribe(event => {
+      if (event.kind === 'config.changed') loadReceipts();
+    });
+    return () => { alive = false; stopEvents?.(); };
+  }, [sessionId, messages.length]);
+
+  const handleReverted = (updated: ConfigChangeRecord) => {
+    setReceipts(current => current.map(item => (item.id === updated.id ? updated : item)));
+  };
+
+  const replyIds = new Set(messages.filter(m => m.role === 'assistant' && m.id).map(m => m.id!));
+  const receiptsByReply = new Map<string, ConfigChangeRecord[]>();
+  const floatingReceipts: ConfigChangeRecord[] = [];
+  for (const record of [...receipts].reverse()) {
+    const replyId = record.turn_id ? `${record.turn_id}-reply` : '';
+    if (replyId && replyIds.has(replyId)) {
+      const group = receiptsByReply.get(replyId) ?? [];
+      group.push(record);
+      receiptsByReply.set(replyId, group);
+    } else {
+      floatingReceipts.push(record);
+    }
+  }
+
   useLayoutEffect(() => {
     if (previousSession.current !== sessionId) {
       previousSession.current = sessionId;
@@ -40,15 +76,16 @@ export function Conversation({ sessionId, messages, tasks, onCancel, compact = f
     }
     const element = viewport.current;
     if (element && following.current) element.scrollTop = element.scrollHeight;
-  }, [sessionId, messages, tasks]);
+  }, [sessionId, messages, tasks, receipts.length]);
   return <section ref={viewport} className="conversation" aria-label="消息历史" onScroll={event => {
     const element = event.currentTarget;
     following.current = element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
   }} onWheel={event => { if (event.deltaY < 0) following.current = false; }}>
     <RememberedNotice sessionId={sessionId} />
     {!messages.length && !live.length && <div className={compact ? "quick-empty message" : "empty"}>{compact ? <><span className="avatar">L</span><div className="message-content">今天想聊什么？</div></> : <><h2>想说什么都可以</h2><p>聊聊今天，或者一起把手边的事做好。</p></>}</div>}
-    {messages.map(message => <article key={message.id} className={`message ${message.role}`}><span className="avatar" aria-hidden="true">L</span><div><div className="message-content">{message.image_path && <Attachment id={message.image_path} />}<Content text={message.content} /></div><time>{message.created_at ? new Date(message.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''}</time><DelegateReminder message={message} sessionId={sessionId} /></div></article>)}
+    {messages.map(message => <article key={message.id} className={`message ${message.role}`}><span className="avatar" aria-hidden="true">L</span><div><div className="message-content">{message.image_path && <Attachment id={message.image_path} />}<Content text={message.content} /></div>{message.id && (receiptsByReply.get(message.id) ?? []).map(record => <ConfigReceiptCard key={record.id} record={record} onReverted={handleReverted} />)}<time>{message.created_at ? new Date(message.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''}</time><DelegateReminder message={message} sessionId={sessionId} /></div></article>)}
     {live.map(task => <article key={task.turn_id} className="message assistant"><span className="avatar" aria-hidden="true">L</span><div>{task.output_text && <div className="message-content"><Content text={task.output_text} /></div>}<TaskRow task={task} onCancel={onCancel} /></div></article>)}
+    {floatingReceipts.length > 0 && <div className="message assistant"><span className="avatar" aria-hidden="true">L</span><div>{floatingReceipts.map(record => <ConfigReceiptCard key={record.id} record={record} onReverted={handleReverted} />)}</div></div>}
     {tasks.filter(task => !active(task) && task.status !== 'cancelled').slice(0, 1).map(task => <div className="completed-task" key={task.turn_id}><TaskRow task={task} onCancel={onCancel} /></div>)}
   </section>;
 }
