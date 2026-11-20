@@ -1,74 +1,3 @@
-import type { CompanionPreferences } from '../../shared/desktop-protocol';
-
-export type ColorMode = 'system' | 'light' | 'dark';
-
-export interface ThemePreset {
-  id: string;
-  name: string;
-  description: string;
-  accent: string;
-  side: string;
-  darkAccent: string;
-  darkSide: string;
-}
-
-export const THEME_PRESETS: ThemePreset[] = [
-  {
-    id: 'mist',
-    name: '海雾青',
-    description: '清润克制的默认青蓝调',
-    accent: '#2f7673',
-    side: '#e3eff0',
-    darkAccent: '#4fb0aa',
-    darkSide: '#182426',
-  },
-  {
-    id: 'frost',
-    name: '月白霜',
-    description: '贴近 macOS 原生通透石墨感',
-    accent: '#3468e8',
-    side: '#eceff5',
-    darkAccent: '#6390ff',
-    darkSide: '#1b1f29',
-  },
-  {
-    id: 'paper',
-    name: '暖纸米',
-    description: '柔和温暖的书页与松木色调',
-    accent: '#a96236',
-    side: '#f3ede5',
-    darkAccent: '#df9566',
-    darkSide: '#241f1a',
-  },
-  {
-    id: 'pine',
-    name: '松影绿',
-    description: '安静专注的浅苔林间质感',
-    accent: '#377659',
-    side: '#e7f0eb',
-    darkAccent: '#5dbb8d',
-    darkSide: '#18241e',
-  },
-  {
-    id: 'dusk',
-    name: '雾紫灰',
-    description: '轻盈雅致的暮色薰衣草',
-    accent: '#6a5ad8',
-    side: '#eeecf7',
-    darkAccent: '#9a8cf5',
-    darkSide: '#1e1c29',
-  },
-  {
-    id: 'rose',
-    name: '樱绯茶',
-    description: '温润低饱和的绯茶中性色',
-    accent: '#b3546b',
-    side: '#f4eaed',
-    darkAccent: '#e2859a',
-    darkSide: '#261c20',
-  },
-];
-
 export interface AtmosphereGlow {
   at: string;
   size: string;
@@ -271,10 +200,11 @@ export const DEFAULT_ATLAS_CONFIG: PetAtlasConfig = {
 };
 
 export interface UiThemePrefs {
-  colorMode: ColorMode;
-  presetId: string;
   atmosphereId: string;
+  intensity: number;
 }
+
+export const DEFAULT_INTENSITY = 0.8;
 
 const UI_PREFS_KEY = 'lobuddy-ui-prefs-v1';
 const ATLAS_PREFS_KEY = 'lobuddy-pet-atlas-v1';
@@ -283,17 +213,17 @@ const CHANGE_EVENT = 'lobuddy-ui-prefs-changed';
 export function readUiThemePrefs(): UiThemePrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || '{}') as Partial<UiThemePrefs>;
-    const colorMode: ColorMode = raw.colorMode === 'light' || raw.colorMode === 'dark' || raw.colorMode === 'system' ? raw.colorMode : 'system';
-    const presetId = typeof raw.presetId === 'string' && raw.presetId ? raw.presetId : 'mist';
-    const atmosphereId = ATMOSPHERE_THEMES.some(item => item.id === raw.atmosphereId) ? String(raw.atmosphereId) : '';
-    return { colorMode, presetId, atmosphereId };
+    const atmosphereId = ATMOSPHERE_THEMES.some(item => item.id === raw.atmosphereId) ? String(raw.atmosphereId) : 'galaxy';
+    const intensity = typeof raw.intensity === 'number' && Number.isFinite(raw.intensity) ? Math.max(0, Math.min(1, raw.intensity)) : DEFAULT_INTENSITY;
+    return { atmosphereId, intensity };
   } catch {
-    return { colorMode: 'system', presetId: 'mist', atmosphereId: '' };
+    return { atmosphereId: 'galaxy', intensity: DEFAULT_INTENSITY };
   }
 }
 
 export function writeUiThemePrefs(next: Partial<UiThemePrefs>): UiThemePrefs {
-  const merged = { ...readUiThemePrefs(), ...next };
+  const { atmosphereId, intensity } = { ...readUiThemePrefs(), ...next };
+  const merged = { atmosphereId, intensity };
   try {
     localStorage.setItem(UI_PREFS_KEY, JSON.stringify(merged));
     window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
@@ -337,12 +267,9 @@ export function subscribeUiPrefs(listener: () => void): () => void {
     if (!event.key || event.key === UI_PREFS_KEY || event.key === ATLAS_PREFS_KEY) listener();
   };
   const onCustom = () => listener();
-  const media = matchMedia('(prefers-color-scheme: dark)');
-  media.addEventListener('change', onCustom);
   window.addEventListener('storage', onStorage);
   window.addEventListener(CHANGE_EVENT, onCustom);
   return () => {
-    media.removeEventListener('change', onCustom);
     window.removeEventListener('storage', onStorage);
     window.removeEventListener(CHANGE_EVENT, onCustom);
   };
@@ -413,33 +340,37 @@ function percentPair(value: string): [number, number] {
 }
 
 /** Backdrop color at a point of a representative main area, composited the same way CSS layers paint. */
-function backdropAt(theme: AtmosphereTheme, x: number, y: number, width: number, height: number): string {
+function glowAlpha(alpha: number, boost: number): number {
+  return Math.min(0.92, alpha * boost);
+}
+
+function backdropAt(theme: AtmosphereTheme, boost: number, x: number, y: number, width: number, height: number): string {
   let color = theme.palette.bg;
   if (theme.band) {
     const angle = (theme.band.angle * Math.PI) / 180;
     const length = Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle));
     const position = ((x - width / 2) * Math.sin(angle) - (y - height / 2) * Math.cos(angle)) / length + 0.5;
-    const alpha = theme.band.alpha * Math.max(0, 1 - Math.abs(position - 0.5) / 0.2);
+    const alpha = glowAlpha(theme.band.alpha, boost) * Math.max(0, 1 - Math.abs(position - 0.5) / 0.2);
     color = mixHex(color, theme.band.color, alpha);
   }
   for (const glow of [...theme.glows].reverse()) {
     const [cx, cy] = percentPair(glow.at);
     const [rx, ry] = percentPair(glow.size);
     const distance = Math.hypot((x - cx * width) / (rx * width), (y - cy * height) / (ry * height));
-    color = mixHex(color, glow.color, glow.alpha * stopAlpha(distance));
+    color = mixHex(color, glow.color, glowAlpha(glow.alpha, boost) * stopAlpha(distance));
   }
   return mixHex(color, theme.scheme === 'dark' ? '#ffffff' : '#000000', TEXTURE_ALPHA);
 }
 
 /** Least readable flattened colors behind text, sampled across a representative window. */
-export function atmosphereReadingSurfaces(theme: AtmosphereTheme) {
+export function atmosphereReadingSurfaces(theme: AtmosphereTheme, boost = 1) {
   const { palette } = theme;
   const width = 1000;
   const height = 720;
   let backdrop = palette.bg;
   for (let x = 0; x <= width; x += 25) {
     for (let y = 0; y <= height; y += 24) {
-      const sample = backdropAt(theme, x, y, width, height);
+      const sample = backdropAt(theme, boost, x, y, width, height);
       if (contrastRatio(palette.text, sample) < contrastRatio(palette.text, backdrop)) backdrop = sample;
     }
   }
@@ -447,9 +378,57 @@ export function atmosphereReadingSurfaces(theme: AtmosphereTheme) {
   return {
     backdrop,
     surface: mixHex(backdrop, palette.surface, palette.surfaceAlpha),
-    sidebar: mixHex(mixHex(palette.side, sideGlow.color, sideGlow.alpha * 0.5), '#808080', 0.05),
+    sidebar: mixHex(mixHex(palette.side, sideGlow.color, glowAlpha(sideGlow.alpha, boost) * 0.5), '#808080', 0.05),
     bubbleUser: atmosphereBubbleUser(theme),
   };
+}
+
+/** Every text/background pair the UI paints, at the least readable point; returns the pairs below WCAG thresholds. */
+export function atmosphereContrastFailures(theme: AtmosphereTheme, boost: number): string[] {
+  const p = theme.palette;
+  const surfaces = atmosphereReadingSurfaces(theme, boost);
+  const onAccent = readableOn(p.accent);
+  const pairs: Array<[string, string, string, number]> = [
+    ['text on backdrop', p.text, surfaces.backdrop, 7],
+    ['text on surface', p.text, surfaces.surface, 7],
+    ['text on user bubble', p.text, surfaces.bubbleUser, 7],
+    ['text on sidebar', p.text, surfaces.sidebar, 7],
+    ['secondary on backdrop', p.textSecondary, surfaces.backdrop, 4.5],
+    ['secondary on surface', p.textSecondary, surfaces.surface, 4.5],
+    ['muted on backdrop', p.muted, surfaces.backdrop, 4.5],
+    ['muted on surface', p.muted, surfaces.surface, 4.5],
+    ['muted on subtle', p.muted, p.subtle, 4.5],
+    ['accent text on surface', p.accent, surfaces.surface, 4.5],
+    ['accent text on backdrop', p.accent, surfaces.backdrop, 4.5],
+    ['button label on accent', onAccent, p.accent, 4.5],
+    ['button label on gradient end', onAccent, p.accentEnd, 4.5],
+    ['danger on surface', p.danger, surfaces.surface, 4.5],
+    ['success on surface', p.success, surfaces.surface, 4.5],
+    ['warning on surface', p.warning, surfaces.surface, 4.5],
+  ];
+  return pairs
+    .filter(([, foreground, background, minimum]) => contrastRatio(foreground, background) < minimum)
+    .map(([label, foreground, background, minimum]) => `${label}: ${contrastRatio(foreground, background).toFixed(2)} < ${minimum}`);
+}
+
+const MAX_BOOST_CEILING = 2.5;
+const maxBoostCache = new Map<string, number>();
+
+export function atmosphereMaxBoost(theme: AtmosphereTheme): number {
+  const cached = maxBoostCache.get(theme.id);
+  if (cached !== undefined) return cached;
+  let low = 0;
+  let high = MAX_BOOST_CEILING;
+  if (atmosphereContrastFailures(theme, high).length) {
+    for (let step = 0; step < 12; step += 1) {
+      const middle = (low + high) / 2;
+      if (atmosphereContrastFailures(theme, middle).length) high = middle;
+      else low = middle;
+    }
+    high = low;
+  }
+  maxBoostCache.set(theme.id, high);
+  return high;
 }
 
 function atmosphereBubbleUser(theme: AtmosphereTheme): string {
@@ -466,8 +445,9 @@ function seededRandom(seed: number): () => number {
   };
 }
 
-function particleLayer(theme: AtmosphereTheme, count: number, sizeScale: number, seedOffset: number): string {
-  const { colors, alpha, maxSize, seed } = theme.particles;
+function particleLayer(theme: AtmosphereTheme, count: number, sizeScale: number, seedOffset: number, boost = 1): string {
+  const { colors, maxSize, seed } = theme.particles;
+  const alpha = theme.particles.alpha * Math.min(1, boost);
   const random = seededRandom(seed + seedOffset);
   const dots: string[] = [];
   for (let index = 0; index < count; index += 1) {
@@ -493,12 +473,12 @@ function textureLayers(scheme: AtmosphereTheme['scheme']): [string, string] {
 
 function glowLayers(theme: AtmosphereTheme, boost = 1): string[] {
   const layers = theme.glows.map(glow => {
-    const alpha = Math.min(0.92, glow.alpha * boost);
+    const alpha = glowAlpha(glow.alpha, boost);
     return `radial-gradient(ellipse ${glow.size} at ${glow.at}, ${rgba(glow.color, alpha)}, ${rgba(glow.color, alpha * 0.4)} 38%, transparent 72%)`;
   });
   if (theme.band) {
     const { angle, color, alpha } = theme.band;
-    layers.push(`linear-gradient(${angle}deg, transparent 30%, ${rgba(color, Math.min(0.92, alpha * boost))} 50%, transparent 70%)`);
+    layers.push(`linear-gradient(${angle}deg, transparent 30%, ${rgba(color, glowAlpha(alpha, boost))} 50%, transparent 70%)`);
   }
   return layers;
 }
@@ -508,10 +488,10 @@ export function atmospherePreviewBackground(theme: AtmosphereTheme): string {
   return [particleLayer(theme, 12, 1, 0), ...glowLayers(theme, 1.7)].join(', ');
 }
 
-export function atmosphereTokens(theme: AtmosphereTheme): Record<string, string> {
+export function atmosphereTokens(theme: AtmosphereTheme, boost = 1): Record<string, string> {
   const p = theme.palette;
   const dark = theme.scheme === 'dark';
-  const glows = glowLayers(theme);
+  const glows = glowLayers(theme, boost);
   const sideGlow = theme.glows[0];
   return {
     '--bg': p.bg,
@@ -548,131 +528,34 @@ export function atmosphereTokens(theme: AtmosphereTheme): Record<string, string>
     '--warning-soft': rgba(p.warning, dark ? 0.16 : 0.12),
     '--atmo-image': [...textureLayers(theme.scheme), ...glows].join(', '),
     '--atmo-size': ['100% 100%', '160px 160px', ...glows.map(() => '100% 100%')].join(', '),
-    '--atmo-particles-a': particleLayer(theme, theme.particles.count, 1, 0),
-    '--atmo-particles-b': particleLayer(theme, Math.ceil(theme.particles.count / 3), 1.5, 1000),
-    '--atmo-side': `radial-gradient(ellipse 140% 42% at 0% 0%, ${rgba(sideGlow.color, sideGlow.alpha * 0.5)}, transparent 72%), ${rgba(p.side, 0.95)}`,
+    '--atmo-particles-a': particleLayer(theme, theme.particles.count, 1, 0, boost),
+    '--atmo-particles-b': particleLayer(theme, Math.ceil(theme.particles.count / 3), 1.5, 1000, boost),
+    '--atmo-side': `radial-gradient(ellipse 140% 42% at 0% 0%, ${rgba(sideGlow.color, glowAlpha(sideGlow.alpha, boost) * 0.5)}, transparent 72%), ${rgba(p.side, 0.95)}`,
   };
-}
-
-const ATMOSPHERE_ONLY_TOKENS = ['--accent-gradient', '--atmo-image', '--atmo-size', '--atmo-particles-a', '--atmo-particles-b', '--atmo-side'];
-
-let activePreview: CompanionPreferences | null = null;
-
-export function setThemePreview(preview: CompanionPreferences | null) {
-  activePreview = preview;
 }
 
 export function readableOn(hex: string): string {
   return relativeLuminance(hex) > 0.36 ? '#142026' : '#ffffff';
 }
 
-export function resolveDarkMode(colorMode: ColorMode): boolean {
-  if (colorMode === 'dark') return true;
-  if (colorMode === 'light') return false;
-  return matchMedia('(prefers-color-scheme: dark)').matches;
+export function activeAtmosphere(prefs: UiThemePrefs = readUiThemePrefs()): AtmosphereTheme {
+  return ATMOSPHERE_THEMES.find(item => item.id === prefs.atmosphereId) || ATMOSPHERE_THEMES[ATMOSPHERE_THEMES.length - 1];
 }
 
-export function applyThemeTokens(preferences?: CompanionPreferences, uiPrefs?: UiThemePrefs): boolean {
-  const effectivePrefs = activePreview || preferences;
+/** Slider position (0..1) mapped onto the strongest glow this theme can carry while every reading pair passes. */
+export function atmosphereBoost(theme: AtmosphereTheme, intensity: number): number {
+  return Math.max(0, Math.min(1, intensity)) * atmosphereMaxBoost(theme);
+}
+
+export function applyThemeTokens(uiPrefs?: UiThemePrefs): boolean {
   const ui = uiPrefs || readUiThemePrefs();
+  const theme = activeAtmosphere(ui);
   const root = document.documentElement;
-  const atmosphere = ATMOSPHERE_THEMES.find(item => item.id === ui.atmosphereId);
-  if (atmosphere) {
-    root.dataset.theme = atmosphere.scheme;
-    root.dataset.atmosphere = atmosphere.id;
-    root.dataset.atmosphereMotion = atmosphere.motion;
-    for (const [key, value] of Object.entries(atmosphereTokens(atmosphere))) {
-      root.style.setProperty(key, value);
-    }
-    return atmosphere.scheme === 'dark';
-  }
-  delete root.dataset.atmosphere;
-  delete root.dataset.atmosphereMotion;
-  for (const key of ATMOSPHERE_ONLY_TOKENS) root.style.removeProperty(key);
-
-  const dark = resolveDarkMode(ui.colorMode);
-  const preset = THEME_PRESETS.find(item => item.id === ui.presetId);
-  const rawAccent = effectivePrefs?.accent && /^#[0-9a-f]{6}$/i.test(effectivePrefs.accent) ? effectivePrefs.accent : '#367572';
-  const rawSide = effectivePrefs?.side && /^#[0-9a-f]{6}$/i.test(effectivePrefs.side) ? effectivePrefs.side : '#deebec';
-
-  // If user saved a preset's light colors, pair them smoothly with dark tokens in dark mode;
-  // otherwise adapt any arbitrary custom accent/side color gracefully for dark mode.
-  const matchedPreset = THEME_PRESETS.find(item => item.accent.toLowerCase() === rawAccent.toLowerCase()) || preset;
-  const accent = dark
-    ? (matchedPreset && matchedPreset.accent.toLowerCase() === rawAccent.toLowerCase() ? matchedPreset.darkAccent : mixHex(rawAccent, '#ffffff', 0.2))
-    : rawAccent;
-  const side = dark
-    ? (matchedPreset && matchedPreset.side.toLowerCase() === rawSide.toLowerCase() ? matchedPreset.darkSide : mixHex(rawSide, '#14191e', 0.86))
-    : rawSide;
-
-  root.dataset.theme = dark ? 'dark' : 'light';
-
-  const tokens: Record<string, string> = dark
-    ? {
-        '--bg': '#13161b',
-        '--bg-elevated': '#1a1f26',
-        '--bg-subtle': '#212730',
-        '--side': side,
-        '--side-alpha': rgba(side, 0.86),
-        '--line': 'rgba(255, 255, 255, 0.09)',
-        '--line-strong': 'rgba(255, 255, 255, 0.16)',
-        '--text': '#edf2f5',
-        '--text-secondary': '#b6c2cc',
-        '--muted': '#8b99a6',
-        '--accent': accent,
-        '--accent-hover': mixHex(accent, '#ffffff', 0.12),
-        '--accent-soft': rgba(accent, 0.18),
-        '--on-accent': readableOn(accent),
-        '--on-side': readableOn(side),
-        '--selected': rgba(accent, 0.22),
-        '--hover': 'rgba(255, 255, 255, 0.07)',
-        '--bubble-user': mixHex(accent, '#1a242b', 0.62),
-        '--bubble-ai': '#1e242c',
-        '--glass-bg': 'rgba(24, 29, 36, 0.88)',
-        '--glass-border': 'rgba(255, 255, 255, 0.12)',
-        '--shadow-sm': '0 1px 2px rgba(0, 0, 0, 0.35)',
-        '--shadow-md': '0 10px 30px rgba(0, 0, 0, 0.42)',
-        '--danger': '#f07474',
-        '--danger-soft': 'rgba(240, 116, 116, 0.16)',
-        '--success': '#4cc994',
-        '--success-soft': 'rgba(76, 201, 148, 0.16)',
-        '--warning': '#e5b357',
-        '--warning-soft': 'rgba(229, 179, 87, 0.16)',
-      }
-    : {
-        '--bg': '#f7f9fa',
-        '--bg-elevated': '#ffffff',
-        '--bg-subtle': '#eff3f5',
-        '--side': side,
-        '--side-alpha': rgba(side, 0.91),
-        '--line': 'rgba(20, 44, 54, 0.10)',
-        '--line-strong': 'rgba(20, 44, 54, 0.18)',
-        '--text': '#14242c',
-        '--text-secondary': '#405660',
-        '--muted': '#6d7f89',
-        '--accent': accent,
-        '--accent-hover': mixHex(accent, '#000000', 0.12),
-        '--accent-soft': rgba(accent, 0.12),
-        '--on-accent': readableOn(accent),
-        '--on-side': readableOn(side),
-        '--selected': rgba(accent, 0.16),
-        '--hover': 'rgba(20, 44, 54, 0.06)',
-        '--bubble-user': mixHex(accent, '#ffffff', 0.82),
-        '--bubble-ai': '#eff4f6',
-        '--glass-bg': 'rgba(250, 252, 253, 0.90)',
-        '--glass-border': 'rgba(20, 44, 54, 0.12)',
-        '--shadow-sm': '0 1px 3px rgba(15, 35, 45, 0.06)',
-        '--shadow-md': '0 12px 32px rgba(15, 35, 45, 0.12)',
-        '--danger': '#c24141',
-        '--danger-soft': 'rgba(194, 65, 65, 0.10)',
-        '--success': '#238c63',
-        '--success-soft': 'rgba(35, 140, 99, 0.12)',
-        '--warning': '#b37416',
-        '--warning-soft': 'rgba(179, 116, 22, 0.12)',
-      };
-
-  for (const [key, value] of Object.entries(tokens)) {
+  root.dataset.theme = theme.scheme;
+  root.dataset.atmosphere = theme.id;
+  root.dataset.atmosphereMotion = theme.motion;
+  for (const [key, value] of Object.entries(atmosphereTokens(theme, atmosphereBoost(theme, ui.intensity)))) {
     root.style.setProperty(key, value);
   }
-  return dark;
+  return theme.scheme === 'dark';
 }

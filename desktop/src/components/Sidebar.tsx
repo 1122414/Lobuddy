@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ChatSession } from '../../../shared/desktop-protocol';
-import { ATMOSPHERE_THEMES, readUiThemePrefs, subscribeUiPrefs, writeUiThemePrefs, type ColorMode } from '../theme';
+import { activeAtmosphere, ATMOSPHERE_THEMES, readUiThemePrefs, subscribeUiPrefs, writeUiThemePrefs } from '../theme';
 import { Icon, type IconName } from './Icon';
 import type { Page } from './KnowledgePanel';
 
@@ -20,10 +20,6 @@ const primarySpaces: Array<{ id: Exclude<SpaceId, 'settings'>; defaultPage: Page
   { id: 'profile', defaultPage: 'memory', label: '记忆与画像', icon: 'profile' },
   { id: 'companion', defaultPage: 'appearance', label: '桌宠与专注', icon: 'companionship' },
 ];
-
-const nextMode: Record<ColorMode, ColorMode> = { system: 'light', light: 'dark', dark: 'system' };
-const modeLabel: Record<ColorMode, string> = { system: '跟随系统', light: '浅色模式', dark: '深色模式' };
-const modeIcon: Record<ColorMode, IconName> = { system: 'monitor', light: 'sun', dark: 'moon' };
 
 export function Sidebar({
   sessions,
@@ -45,8 +41,8 @@ export function Sidebar({
   onPage: (page: Page) => void;
 }) {
   const [uiPrefs, setUiPrefs] = useState(() => readUiThemePrefs());
-  const { colorMode } = uiPrefs;
-  const atmosphere = ATMOSPHERE_THEMES.find(item => item.id === uiPrefs.atmosphereId);
+  const theme = activeAtmosphere(uiPrefs);
+  const nextTheme = ATMOSPHERE_THEMES[(ATMOSPHERE_THEMES.indexOf(theme) + 1) % ATMOSPHERE_THEMES.length];
   const space = pageToSpace(page);
 
   useEffect(() => {
@@ -54,8 +50,8 @@ export function Sidebar({
     return subscribeUiPrefs(sync);
   }, []);
 
-  const cycleMode = () => {
-    setUiPrefs(writeUiThemePrefs(atmosphere ? { atmosphereId: '' } : { colorMode: nextMode[colorMode] }));
+  const cycleTheme = () => {
+    setUiPrefs(writeUiThemePrefs({ atmosphereId: nextTheme.id }));
   };
 
   return (
@@ -69,11 +65,11 @@ export function Sidebar({
           <button
             type="button"
             className="icon-btn"
-            aria-label={atmosphere ? `沉浸主题：${atmosphere.name}，点击回到经典外观` : `外观模式：${modeLabel[colorMode]}，点击切换`}
-            title={atmosphere ? `当前：沉浸主题「${atmosphere.name}」（点击回到经典外观）` : `当前：${modeLabel[colorMode]}（点击切换）`}
-            onClick={cycleMode}
+            aria-label={`界面主题：${theme.name}，点击切换到${nextTheme.name}`}
+            title={`当前主题：${theme.name}（点击切换到「${nextTheme.name}」）`}
+            onClick={cycleTheme}
           >
-            <Icon name={atmosphere ? 'palette' : modeIcon[colorMode]} size={16} />
+            <Icon name="palette" size={16} />
           </button>
           <button
             type="button"

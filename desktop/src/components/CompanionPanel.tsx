@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CompanionPreferences, ThemeView } from '../../../shared/desktop-protocol';
+import type { CompanionPreferences } from '../../../shared/desktop-protocol';
 import type { WindowStatus } from '../../../shared/desktop-api';
 import { errorText, request } from '../api';
 import { PET_ACTIVITY_LABELS, PetSprite, useCompanion, type PetActivity } from '../companion';
@@ -10,22 +10,18 @@ import {
   isCodex8x11Atlas,
   readPetAtlasConfig,
   readUiThemePrefs,
-  setThemePreview,
   subscribeUiPrefs,
-  THEME_PRESETS,
   writePetAtlasConfig,
   writeUiThemePrefs,
-  type ColorMode,
   type PetAtlasConfig,
   type PetAtlasMode,
+  type UiThemePrefs,
 } from '../theme';
 import { Icon } from './Icon';
 
 const previewStates: PetActivity[] = ['quiet', 'listening', 'thinking', 'speaking', 'executing', 'approval', 'error'];
 
 export function CompanionPanel() {
-  const [themes, setThemes] = useState<ThemeView[]>([]);
-  const [themeName, setThemeName] = useState('我的主题');
   const [draft, setDraft] = useState<CompanionPreferences>({});
   const [status, setStatus] = useState<WindowStatus>();
   const [notice, setNotice] = useState('');
@@ -37,7 +33,6 @@ export function CompanionPanel() {
 
   useEffect(() => {
     let alive = true;
-    void request('theme.list', {}).then(value => { if (alive) setThemes(value); }).catch(error => { if (alive) setNotice(errorText(error)); });
     void request('companion.get', {}).then(value => {
       if (alive) {
         setDraft(value);
@@ -46,7 +41,7 @@ export function CompanionPanel() {
     }).catch(error => { if (alive) setNotice(errorText(error)); });
     void window.lobuddy?.windowStatus().then(value => { if (alive) setStatus(value); });
     const unsub = subscribeUiPrefs(() => setUiPrefs(readUiThemePrefs()));
-    return () => { alive = false; unsub(); setThemePreview(null); };
+    return () => { alive = false; unsub(); };
   }, []);
 
   useEffect(() => {
@@ -63,42 +58,10 @@ export function CompanionPanel() {
     return () => { alive = false; };
   }, [draft.sprite, draft.image_id]);
 
-  const classicPrefs = () => {
-    if (!uiPrefs.atmosphereId) return uiPrefs;
-    const next = writeUiThemePrefs({ atmosphereId: '' });
+  const updateTheme = (patch: Partial<UiThemePrefs>) => {
+    const next = writeUiThemePrefs(patch);
     setUiPrefs(next);
-    return next;
-  };
-
-  const applyClassic = (next: CompanionPreferences) => {
-    setDraft(next);
-    applyThemeTokens(next, classicPrefs());
-  };
-
-  const updateColorMode = (mode: ColorMode) => {
-    const next = writeUiThemePrefs({ colorMode: mode, atmosphereId: '' });
-    setUiPrefs(next);
-    applyThemeTokens(draft, next);
-  };
-
-  const applyAtmosphere = (atmosphereId: string) => {
-    const next = writeUiThemePrefs({ atmosphereId });
-    setUiPrefs(next);
-    applyThemeTokens(draft, next);
-    const theme = ATMOSPHERE_THEMES.find(item => item.id === atmosphereId);
-    setNotice(theme ? `已切换到「${theme.name}」，所有窗口即时生效。` : '已回到经典外观。');
-  };
-
-  const applyPreset = (presetId: string) => {
-    const preset = THEME_PRESETS.find(item => item.id === presetId);
-    if (!preset) return;
-    const nextUi = writeUiThemePrefs({ presetId: preset.id, atmosphereId: '' });
-    setUiPrefs(nextUi);
-    const nextDraft = { ...draft, accent: preset.accent, side: preset.side };
-    setDraft(nextDraft);
-    setThemePreview(nextDraft);
-    applyThemeTokens(nextDraft, nextUi);
-    setNotice(`已预览「${preset.name}」配色，点击保存外观即可同步到所有窗口。`);
+    applyThemeTokens(next);
   };
 
   const updateAtlas = (patch: Partial<PetAtlasConfig>) => {
@@ -115,8 +78,6 @@ export function CompanionPanel() {
     try {
       const saved = await request('companion.save', draft);
       setDraft(saved);
-      setThemePreview(null);
-      applyThemeTokens(saved, uiPrefs);
       setNotice('外观已保存，桌宠会立即更新。');
     } catch (error) {
       setNotice(errorText(error));
@@ -132,6 +93,50 @@ export function CompanionPanel() {
       <div className="panel-intro">
         <h2>让陪伴更像你喜欢的样子</h2>
         <p className="quiet">支持自由切换桌宠外观、动画精灵图与全局主题皮肤；性格从你们的相处中慢慢形成。</p>
+      </div>
+
+      <div className="knowledge-card">
+        <h3>界面主题</h3>
+        <p className="quiet">取自油画般的情绪光影：暗处安放文字，光晕留在边角。切换后所有窗口即时生效。</p>
+        <div className="atmosphere-grid" role="group" aria-label="界面主题">
+          {ATMOSPHERE_THEMES.map(theme => {
+            const active = uiPrefs.atmosphereId === theme.id;
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                className={active ? 'preset-card atmosphere-card active' : 'preset-card atmosphere-card'}
+                aria-pressed={active}
+                onClick={() => updateTheme({ atmosphereId: theme.id })}
+              >
+                <div
+                  className={`atmosphere-thumb ${theme.scheme}`}
+                  style={{ backgroundColor: theme.palette.bg, backgroundImage: atmospherePreviewBackground(theme) }}
+                >
+                  {theme.motto}
+                  {active && <div className="atmosphere-check"><Icon name="check" size={12} /></div>}
+                </div>
+                <div className="preset-copy">
+                  <strong>{theme.name}</strong>
+                  <small>{theme.description}</small>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+        <label className="setting-field">
+          <span>光晕强度 · {Math.round(uiPrefs.intensity * 100)}%</span>
+          <input
+            type="range"
+            aria-label="光晕强度"
+            min="0"
+            max="1"
+            step="0.05"
+            value={uiPrefs.intensity}
+            onChange={event => updateTheme({ intensity: Number(event.target.value) })}
+          />
+        </label>
+        <p className="quiet">100% 是当前主题在保证文字清晰可读前提下的最亮光晕；调低则更安静。</p>
       </div>
 
       <div className="studio-card">
@@ -250,222 +255,10 @@ export function CompanionPanel() {
           <span>桌宠保持在最前</span>
           <input type="checkbox" className="toggle" checked={draft.always_on_top ?? true} onChange={event => setDraft({ ...draft, always_on_top: event.target.checked })} />
         </label>
-      </div>
-
-      <div className="knowledge-card">
-        <h3>沉浸氛围主题</h3>
-        <p className="quiet">取自油画般的情绪光影：暗处安放文字，光晕留在边角，绚烂之余也保证每个字清晰可读。沉浸主题自带明暗，切换明暗模式或经典配色会回到经典外观。</p>
-        <div className="atmosphere-grid" role="group" aria-label="沉浸氛围主题">
-          <button
-            type="button"
-            className={uiPrefs.atmosphereId ? 'preset-card atmosphere-card' : 'preset-card atmosphere-card active'}
-            aria-pressed={!uiPrefs.atmosphereId}
-            onClick={() => applyAtmosphere('')}
-          >
-            <div className="atmosphere-thumb classic">经典</div>
-            <div className="preset-copy">
-              <strong>经典外观</strong>
-              <small>使用下方明暗模式与配色</small>
-            </div>
-          </button>
-          {ATMOSPHERE_THEMES.map(theme => {
-            const active = uiPrefs.atmosphereId === theme.id;
-            return (
-              <button
-                key={theme.id}
-                type="button"
-                className={active ? 'preset-card atmosphere-card active' : 'preset-card atmosphere-card'}
-                aria-pressed={active}
-                onClick={() => applyAtmosphere(theme.id)}
-              >
-                <div
-                  className={`atmosphere-thumb ${theme.scheme}`}
-                  style={{ backgroundColor: theme.palette.bg, backgroundImage: atmospherePreviewBackground(theme) }}
-                >
-                  {theme.motto}
-                  {active && <div className="atmosphere-check"><Icon name="check" size={12} /></div>}
-                </div>
-                <div className="preset-copy">
-                  <strong>{theme.name}</strong>
-                  <small>{theme.description}</small>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="knowledge-card">
-        <h3>主题与外观皮肤</h3>
-        <p className="quiet">支持浅色 / 深色 / 跟随系统，提供多套柔和预设，也支持自定义色值或从喜欢的图片提取配色。</p>
-
-        <div className="setting-field">
-          <span>界面明暗模式</span>
-          <div className="segmented-control" role="group" aria-label="界面明暗模式">
-            {([
-              ['system', '跟随系统', 'monitor'],
-              ['light', '浅色', 'sun'],
-              ['dark', '深色', 'moon'],
-            ] as const).map(([mode, label, icon]) => (
-              <button
-                key={mode}
-                type="button"
-                className={!uiPrefs.atmosphereId && uiPrefs.colorMode === mode ? 'active' : ''}
-                onClick={() => updateColorMode(mode)}
-              >
-                <Icon name={icon} size={14} />
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="preset-grid" role="group" aria-label="内置主题预设">
-          {THEME_PRESETS.map(preset => {
-            const active = !uiPrefs.atmosphereId && (draft.accent || '#367572').toLowerCase() === preset.accent.toLowerCase();
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                className={active ? 'preset-card active' : 'preset-card'}
-                onClick={() => applyPreset(preset.id)}
-              >
-                <span className="preset-swatches" aria-hidden="true">
-                  <span style={{ background: preset.accent }} />
-                  <span style={{ background: preset.side }} />
-                  <span style={{ background: preset.darkSide }} />
-                </span>
-                <div className="preset-copy">
-                  <strong>{preset.name}</strong>
-                  <small>{preset.description}</small>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-
-        <label className="setting-field">
-          <span>主题强调色</span>
-          <input
-            type="color"
-            value={draft.accent || '#367572'}
-            onChange={event => {
-              const next = { ...draft, accent: event.target.value };
-              applyClassic(next);
-            }}
-          />
-        </label>
-        <label className="setting-field">
-          <span>侧栏背景</span>
-          <input
-            type="color"
-            value={draft.side || '#deebec'}
-            onChange={event => {
-              const next = { ...draft, side: event.target.value };
-              applyClassic(next);
-            }}
-          />
-        </label>
-
         <div className="panel-actions">
           <button type="button" className="primary" disabled={busy} onClick={() => { void save(); }}>保存外观</button>
-          <button
-            type="button"
-            className="secondary-btn"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void window.lobuddy?.pickImage()
-                .then(async image => {
-                  if (image) {
-                    const colors = await request('theme.from_image', { image_id: image.image_id });
-                    const next = { ...draft, accent: colors.accent, side: colors.side };
-                    applyClassic(next);
-                    setNotice('图片配色已生成，保存外观后生效。');
-                  }
-                })
-                .catch(error => setNotice(errorText(error)))
-                .finally(() => setBusy(false));
-            }}
-          >
-            <Icon name="palette" size={16} />
-            从图片提取配色
-          </button>
-          <button
-            type="button"
-            className="secondary-btn"
-            disabled={busy}
-            onClick={() => {
-              const next = { ...draft, accent: '#367572', side: '#deebec' };
-              applyClassic(next);
-            }}
-          >
-            恢复默认配色
-          </button>
         </div>
         {notice && <p className="notice-banner" role="status">{notice}</p>}
-      </div>
-
-      <div className="knowledge-card">
-        <h3>我保存的主题</h3>
-        <p className="quiet">将当前配色收藏下来，随时一键切换。</p>
-        <label className="setting-field">
-          <span>主题名称</span>
-          <input value={themeName} maxLength={80} onChange={event => setThemeName(event.target.value)} />
-        </label>
-        <div className="panel-actions compact-actions">
-          <button
-            type="button"
-            className="secondary-btn"
-            disabled={busy || !themeName.trim()}
-            onClick={() => {
-              setBusy(true);
-              void request('theme.save', { name: themeName.trim(), accent: draft.accent || '#367572', side: draft.side || '#deebec' })
-                .then(() => request('theme.list', {}))
-                .then(setThemes)
-                .catch(error => setNotice(errorText(error)))
-                .finally(() => setBusy(false));
-            }}
-          >
-            存为主题
-          </button>
-        </div>
-        {themes.map(theme => (
-          <div className="saved-theme" key={theme.theme_id}>
-            <span className="theme-swatch" style={{ background: theme.accent }} />
-            <span>{theme.name}</span>
-            <button
-              type="button"
-              className="secondary-btn"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                void request('theme.apply', { theme_id: theme.theme_id })
-                  .then(() => request('companion.get', {}))
-                  .then(applyClassic)
-                  .catch(error => setNotice(errorText(error)))
-                  .finally(() => setBusy(false));
-              }}
-            >
-              应用
-            </button>
-            <button
-              type="button"
-              className="ghost-danger"
-              disabled={busy}
-              onClick={() => {
-                setBusy(true);
-                void request('theme.delete', { theme_id: theme.theme_id })
-                  .then(() => request('theme.list', {}))
-                  .then(setThemes)
-                  .catch(error => setNotice(errorText(error)))
-                  .finally(() => setBusy(false));
-              }}
-            >
-              删除
-            </button>
-          </div>
-        ))}
       </div>
 
       <div className="knowledge-card">

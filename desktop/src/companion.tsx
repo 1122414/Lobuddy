@@ -48,11 +48,10 @@ export function useCompanion() {
   const [focus, setFocus] = useState<Focus>({ state: 'idle', seconds_remaining: 0 });
   const [notice, setNotice] = useState<CompanionNotice | null>(null);
   const [error, setError] = useState('');
-  const latestPreferences = useRef<CompanionPreferences>({});
 
   useEffect(() => {
-    applyThemeTokens(latestPreferences.current);
-    return subscribeUiPrefs(() => applyThemeTokens(latestPreferences.current));
+    applyThemeTokens();
+    return subscribeUiPrefs(() => applyThemeTokens());
   }, []);
 
   useEffect(() => {
@@ -72,8 +71,6 @@ export function useCompanion() {
           request('voice.get', {}),
         ]);
         if (!alive) return;
-
-        latestPreferences.current = config;
         setPreferences(config);
         setName(pet.name || 'Lobuddy');
         setFocus(timer);
@@ -92,7 +89,6 @@ export function useCompanion() {
                     : 'quiet',
         );
         setNotice(invitation);
-        applyThemeTokens(config);
       } catch (failure) {
         if (alive) {
           setError(errorText(failure));
