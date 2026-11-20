@@ -4,7 +4,9 @@ import type { WindowStatus } from '../../../shared/desktop-api';
 import { errorText, request } from '../api';
 import { PET_ACTIVITY_LABELS, PetSprite, useCompanion, type PetActivity } from '../companion';
 import {
+  ATMOSPHERE_THEMES,
   applyThemeTokens,
+  atmospherePreviewBackground,
   isCodex8x11Atlas,
   readPetAtlasConfig,
   readUiThemePrefs,
@@ -61,16 +63,36 @@ export function CompanionPanel() {
     return () => { alive = false; };
   }, [draft.sprite, draft.image_id]);
 
+  const classicPrefs = () => {
+    if (!uiPrefs.atmosphereId) return uiPrefs;
+    const next = writeUiThemePrefs({ atmosphereId: '' });
+    setUiPrefs(next);
+    return next;
+  };
+
+  const applyClassic = (next: CompanionPreferences) => {
+    setDraft(next);
+    applyThemeTokens(next, classicPrefs());
+  };
+
   const updateColorMode = (mode: ColorMode) => {
-    const next = writeUiThemePrefs({ colorMode: mode });
+    const next = writeUiThemePrefs({ colorMode: mode, atmosphereId: '' });
     setUiPrefs(next);
     applyThemeTokens(draft, next);
+  };
+
+  const applyAtmosphere = (atmosphereId: string) => {
+    const next = writeUiThemePrefs({ atmosphereId });
+    setUiPrefs(next);
+    applyThemeTokens(draft, next);
+    const theme = ATMOSPHERE_THEMES.find(item => item.id === atmosphereId);
+    setNotice(theme ? `已切换到「${theme.name}」，所有窗口即时生效。` : '已回到经典外观。');
   };
 
   const applyPreset = (presetId: string) => {
     const preset = THEME_PRESETS.find(item => item.id === presetId);
     if (!preset) return;
-    const nextUi = writeUiThemePrefs({ presetId: preset.id });
+    const nextUi = writeUiThemePrefs({ presetId: preset.id, atmosphereId: '' });
     setUiPrefs(nextUi);
     const nextDraft = { ...draft, accent: preset.accent, side: preset.side };
     setDraft(nextDraft);
@@ -231,6 +253,49 @@ export function CompanionPanel() {
       </div>
 
       <div className="knowledge-card">
+        <h3>沉浸氛围主题</h3>
+        <p className="quiet">取自油画般的情绪光影：暗处安放文字，光晕留在边角，绚烂之余也保证每个字清晰可读。沉浸主题自带明暗，切换明暗模式或经典配色会回到经典外观。</p>
+        <div className="atmosphere-grid" role="group" aria-label="沉浸氛围主题">
+          <button
+            type="button"
+            className={uiPrefs.atmosphereId ? 'preset-card atmosphere-card' : 'preset-card atmosphere-card active'}
+            aria-pressed={!uiPrefs.atmosphereId}
+            onClick={() => applyAtmosphere('')}
+          >
+            <div className="atmosphere-thumb classic">经典</div>
+            <div className="preset-copy">
+              <strong>经典外观</strong>
+              <small>使用下方明暗模式与配色</small>
+            </div>
+          </button>
+          {ATMOSPHERE_THEMES.map(theme => {
+            const active = uiPrefs.atmosphereId === theme.id;
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                className={active ? 'preset-card atmosphere-card active' : 'preset-card atmosphere-card'}
+                aria-pressed={active}
+                onClick={() => applyAtmosphere(theme.id)}
+              >
+                <div
+                  className={`atmosphere-thumb ${theme.scheme}`}
+                  style={{ backgroundColor: theme.palette.bg, backgroundImage: atmospherePreviewBackground(theme) }}
+                >
+                  {theme.motto}
+                  {active && <div className="atmosphere-check"><Icon name="check" size={12} /></div>}
+                </div>
+                <div className="preset-copy">
+                  <strong>{theme.name}</strong>
+                  <small>{theme.description}</small>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="knowledge-card">
         <h3>主题与外观皮肤</h3>
         <p className="quiet">支持浅色 / 深色 / 跟随系统，提供多套柔和预设，也支持自定义色值或从喜欢的图片提取配色。</p>
 
@@ -245,7 +310,7 @@ export function CompanionPanel() {
               <button
                 key={mode}
                 type="button"
-                className={uiPrefs.colorMode === mode ? 'active' : ''}
+                className={!uiPrefs.atmosphereId && uiPrefs.colorMode === mode ? 'active' : ''}
                 onClick={() => updateColorMode(mode)}
               >
                 <Icon name={icon} size={14} />
@@ -257,7 +322,7 @@ export function CompanionPanel() {
 
         <div className="preset-grid" role="group" aria-label="内置主题预设">
           {THEME_PRESETS.map(preset => {
-            const active = (draft.accent || '#367572').toLowerCase() === preset.accent.toLowerCase();
+            const active = !uiPrefs.atmosphereId && (draft.accent || '#367572').toLowerCase() === preset.accent.toLowerCase();
             return (
               <button
                 key={preset.id}
@@ -286,8 +351,7 @@ export function CompanionPanel() {
             value={draft.accent || '#367572'}
             onChange={event => {
               const next = { ...draft, accent: event.target.value };
-              setDraft(next);
-              applyThemeTokens(next, uiPrefs);
+              applyClassic(next);
             }}
           />
         </label>
@@ -298,8 +362,7 @@ export function CompanionPanel() {
             value={draft.side || '#deebec'}
             onChange={event => {
               const next = { ...draft, side: event.target.value };
-              setDraft(next);
-              applyThemeTokens(next, uiPrefs);
+              applyClassic(next);
             }}
           />
         </label>
@@ -317,8 +380,7 @@ export function CompanionPanel() {
                   if (image) {
                     const colors = await request('theme.from_image', { image_id: image.image_id });
                     const next = { ...draft, accent: colors.accent, side: colors.side };
-                    setDraft(next);
-                    applyThemeTokens(next, uiPrefs);
+                    applyClassic(next);
                     setNotice('图片配色已生成，保存外观后生效。');
                   }
                 })
@@ -335,8 +397,7 @@ export function CompanionPanel() {
             disabled={busy}
             onClick={() => {
               const next = { ...draft, accent: '#367572', side: '#deebec' };
-              setDraft(next);
-              applyThemeTokens(next, uiPrefs);
+              applyClassic(next);
             }}
           >
             恢复默认配色
@@ -381,7 +442,7 @@ export function CompanionPanel() {
                 setBusy(true);
                 void request('theme.apply', { theme_id: theme.theme_id })
                   .then(() => request('companion.get', {}))
-                  .then(next => { setDraft(next); applyThemeTokens(next, uiPrefs); })
+                  .then(applyClassic)
                   .catch(error => setNotice(errorText(error)))
                   .finally(() => setBusy(false));
               }}

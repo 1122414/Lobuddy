@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ChatSession } from '../../../shared/desktop-protocol';
-import { applyThemeTokens, readUiThemePrefs, subscribeUiPrefs, writeUiThemePrefs, type ColorMode } from '../theme';
+import { ATMOSPHERE_THEMES, readUiThemePrefs, subscribeUiPrefs, writeUiThemePrefs, type ColorMode } from '../theme';
 import { Icon, type IconName } from './Icon';
 import type { Page } from './KnowledgePanel';
 
@@ -44,18 +44,18 @@ export function Sidebar({
   onSelect: (id: string) => void;
   onPage: (page: Page) => void;
 }) {
-  const [colorMode, setColorMode] = useState<ColorMode>(() => readUiThemePrefs().colorMode);
+  const [uiPrefs, setUiPrefs] = useState(() => readUiThemePrefs());
+  const { colorMode } = uiPrefs;
+  const atmosphere = ATMOSPHERE_THEMES.find(item => item.id === uiPrefs.atmosphereId);
   const space = pageToSpace(page);
 
   useEffect(() => {
-    const sync = () => setColorMode(readUiThemePrefs().colorMode);
+    const sync = () => setUiPrefs(readUiThemePrefs());
     return subscribeUiPrefs(sync);
   }, []);
 
   const cycleMode = () => {
-    const next = writeUiThemePrefs({ colorMode: nextMode[colorMode] });
-    setColorMode(next.colorMode);
-    applyThemeTokens(undefined, next);
+    setUiPrefs(writeUiThemePrefs(atmosphere ? { atmosphereId: '' } : { colorMode: nextMode[colorMode] }));
   };
 
   return (
@@ -69,11 +69,11 @@ export function Sidebar({
           <button
             type="button"
             className="icon-btn"
-            aria-label={`外观模式：${modeLabel[colorMode]}，点击切换`}
-            title={`当前：${modeLabel[colorMode]}（点击切换）`}
+            aria-label={atmosphere ? `沉浸主题：${atmosphere.name}，点击回到经典外观` : `外观模式：${modeLabel[colorMode]}，点击切换`}
+            title={atmosphere ? `当前：沉浸主题「${atmosphere.name}」（点击回到经典外观）` : `当前：${modeLabel[colorMode]}（点击切换）`}
             onClick={cycleMode}
           >
-            <Icon name={modeIcon[colorMode]} size={16} />
+            <Icon name={atmosphere ? 'palette' : modeIcon[colorMode]} size={16} />
           </button>
           <button
             type="button"
