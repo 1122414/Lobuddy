@@ -1,6 +1,15 @@
 import { useEffect, useState } from 'react';
 import type { DiscoveryView } from '@lobuddy/contracts';
-import type { DelegationView, NotificationView, ResultsByMethod, TurnState } from '../../../shared/desktop-protocol';
+import type {
+  ActivityReview,
+  BriefingCard,
+  DelegationView,
+  NotificationView,
+  ResultsByMethod,
+  TurnState,
+  WatchItem,
+  WatchSourceKind,
+} from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
 import { Icon } from './Icon';
 import type { Page } from './KnowledgePanel';
@@ -25,6 +34,13 @@ const delegationStatus: Record<string, string> = {
   needs_review: '待核对',
 };
 
+const sourceKindLabel: Record<WatchSourceKind, string> = {
+  rss_atom: 'RSS / Atom',
+  web_search: '公开检索',
+  github_releases: 'GitHub 发布',
+  media_lens_profile: 'B站/抖音 (Media Lens)',
+};
+
 const activeDelegation = (d: DelegationView) => !['completed', 'cancelled', 'failed'].includes(d.status || 'draft');
 
 export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; onNavigate: (page: Page) => void }) {
@@ -32,33 +48,52 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
   const [care, setCare] = useState<ResultsByMethod['care.get'] | null>(null);
   const [delegations, setDelegations] = useState<DelegationView[]>([]);
   const [discovery, setDiscovery] = useState<DiscoveryView | null>(null);
+  const [watchItems, setWatchItems] = useState<WatchItem[]>([]);
+  const [feedCards, setFeedCards] = useState<BriefingCard[]>([]);
+  const [reviewDays, setReviewDays] = useState<1 | 7 | 30>(7);
+  const [review, setReview] = useState<ActivityReview | null>(null);
+  const [showWatchForm, setShowWatchForm] = useState(false);
+  const [watchTitle, setWatchTitle] = useState('');
+  const [watchDomain, setWatchDomain] = useState('通用');
+  const [watchKind, setWatchKind] = useState<WatchSourceKind>('rss_atom');
+  const [watchTarget, setWatchTarget] = useState('');
+  const [watchRefreshing, setWatchRefreshing] = useState(false);
+  const [watchNotice, setWatchNotice] = useState('');
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
 
+  const loadAll = async (days = reviewDays) => {
+    const [n, c, d, disc, watches, cards, rev] = await Promise.all([
+      request('notification.list', {}),
+      request('care.get', {}),
+      request('delegation.list', {}),
+      request('discovery.get', {}),
+      request('watchlist.list', {}),
+      request('briefing.feed.list', { status: 'all', limit: 12 }),
+      request('activity.review', { window_days: days }),
+    ]);
+    setNotifications(n);
+    setCare(c);
+    setDelegations(d);
+    setDiscovery(disc);
+    setWatchItems(watches);
+    setFeedCards(cards);
+    setReview(rev);
+    setError('');
+  };
+
   useEffect(() => {
     let alive = true;
-    const refresh = async () => {
-      try {
-        const [n, c, d, disc] = await Promise.all([
-          request('notification.list', {}),
-          request('care.get', {}),
-          request('delegation.list', {}),
-          request('discovery.get', {}),
-        ]);
-        if (!alive) return;
-        setNotifications(n);
-        setCare(c);
-        setDelegations(d);
-        setDiscovery(disc);
-        setError('');
-      } catch (failure) {
-        if (alive) setError(errorText(failure));
-      }
+    const refresh = () => {
+      void loadAll(reviewDays).catch(failure => { if (alive) setError(errorText(failure)); });
     };
-    void refresh();
-    const timer = setInterval(() => { void refresh(); }, 5000);
-    return () => { alive = false; clearInterval(timer); };
-  }, []);
+    refresh();
+    const stopEvents = window.lobuddy?.subscribe(event => {
+      if (event.kind === 'config.changed') refresh();
+    });
+    const timer = setInterval(refresh, 5000);
+    return () => { alive = false; clearInterval(timer); stopEvents?.(); };
+  }, [reviewDays]);
 
   const unreadNotifications = notifications.filter(item => !['read', 'cancelled', 'missed'].includes(item.status || 'pending'));
   const activeCare = (care?.items || []).filter(item => ['active', 'preparing', 'deferred'].includes(item.status));
@@ -77,6 +112,76 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
     }
   };
 
+  const createWatch = async () => {
+    if (!watchTitle.trim() || !watchTarget.trim()) return;
+    setWatchRefreshing(true);
+    setError('');
+    setWatchNotice('');
+    try {
+      await request('watchlist.save', {
+        title: watchTitle.trim(),
+        domain: watchDomain.trim() || '通用',
+        keywords: [],
+        sources: [{ kind: watchKind, target: watchTarget.trim(), label: watchTitle.trim() }],
+        enabled: true,
+      });
+      setWatchTitle('');
+      setWatchTarget('');
+      setShowWatchForm(false);
+      setWatchNotice('已加入关注清单，点击「立即刷新」即可抓取最新动态。');
+      await loadAll(reviewDays);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setWatchRefreshing(false);
+    }
+  };
+
+  const deleteWatch = async (watchId: string) => {
+    setBusyId(watchId);
+    try {
+      await request('watchlist.delete', { watch_id: watchId });
+      await loadAll(reviewDays);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const refreshWatchlist = async () => {
+    setWatchRefreshing(true);
+    setError('');
+    setWatchNotice('');
+    try {
+      const res = await request('watchlist.refresh', {});
+      setWatchNotice(
+        res.errors.length
+          ? `已检查 ${res.refreshed} 项关注，新增 ${res.added} 条；${res.errors.length} 项暂不可达（${res.errors[0]!.reason}）。`
+          : `已检查 ${res.refreshed} 项关注，新增 ${res.added} 条动态。`,
+      );
+      await loadAll(reviewDays);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setWatchRefreshing(false);
+    }
+  };
+
+  const cardAction = async (cardId: string, action: 'save' | 'dismiss' | 'unread') => {
+    setBusyId(cardId);
+    try {
+      const updated = await request('briefing.feed.feedback', { card_id: cardId, action });
+      setFeedCards(items => action === 'dismiss'
+        ? items.filter(item => item.id !== cardId)
+        : items.map(item => (item.id === updated.id ? updated : item)));
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusyId('');
+    }
+  };
+
   const today = new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
 
   return (
@@ -85,10 +190,11 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
         <div>
           <span className="eyebrow-pill"><Icon name="briefing" size={14} />{today}</span>
           <h2>今日管家简报</h2>
-          <p>提醒、托付进度、惦记中的近况与你关注的外部动态，集中放在这里慢慢看。</p>
+          <p>个人近期回顾、全领域关注速报、托付进度与惦记中的近况，集中放在这里慢慢看。</p>
         </div>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
+      {watchNotice && <p className="notice-banner" role="status">{watchNotice}</p>}
 
       <div className="briefing-metrics">
         <button type="button" className="metric-card" onClick={() => onNavigate('notifications')}>
@@ -112,6 +218,204 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
           <small>最近共 {tasks.length} 次任务</small>
         </button>
       </div>
+
+      {/* Personal Activity Review ("What did I work on recently?") */}
+      <section className="card butler-review-card" aria-label="近期活动回顾">
+        <div className="card-header">
+          <div>
+            <h3>我最近干了什么</h3>
+            <small className="quiet">{review?.headline || '正在整理你近期在 Lobuddy 里的互动记录…'}</small>
+          </div>
+          <div className="segmented-tabs" role="group" aria-label="回顾时间窗口">
+            {([1, 7, 30] as const).map(days => (
+              <button
+                key={days}
+                type="button"
+                className={reviewDays === days ? 'pill-btn active' : 'pill-btn'}
+                onClick={() => setReviewDays(days)}
+              >
+                {days === 1 ? '今天' : `近 ${days} 天`}
+              </button>
+            ))}
+          </div>
+        </div>
+        {review && (
+          <>
+            <div className="review-stats-strip">
+              <span>对话 <strong>{review.stats.sessions}</strong> 段（{review.stats.user_messages} 条）</span>
+              <span>专注 <strong>{review.stats.focus_minutes}</strong> 分钟（{review.stats.focus_sessions} 次）</span>
+              <span>已完成托付 <strong>{review.stats.completed_delegations}</strong></span>
+              <span>待收尾 <strong>{review.stats.pending_delegations + review.stats.active_care}</strong></span>
+            </div>
+            <div className="review-two-col">
+              <div>
+                <h4 className="review-subhead">近期进展</h4>
+                {review.highlights.length === 0 ? (
+                  <p className="quiet">这段时间暂无新的完成记录。</p>
+                ) : (
+                  <ul className="review-list">
+                    {review.highlights.slice(0, 5).map((item, idx) => (
+                      <li key={`h-${idx}`}>
+                        <strong>{item.title}</strong>
+                        {item.detail && <span> · {item.detail}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <div>
+                <h4 className="review-subhead">尚未收尾</h4>
+                {review.open_loops.length === 0 ? (
+                  <p className="quiet">目前没有未收尾的委托或近况。</p>
+                ) : (
+                  <ul className="review-list">
+                    {review.open_loops.slice(0, 5).map((item, idx) => (
+                      <li key={`o-${idx}`}>
+                        <strong>{item.title}</strong>
+                        {item.detail && <span> · {item.detail}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+            <small className="review-privacy-note">{review.privacy_note}</small>
+          </>
+        )}
+      </section>
+
+      {/* General-Purpose Watchlist & Briefing Feed */}
+      <section className="card butler-watchlist-card" aria-label="全领域关注与动态速报">
+        <div className="card-header">
+          <div>
+            <h3>全领域关注速报（Watchlist）</h3>
+            <small className="quiet">支持 RSS / Atom、公开检索、GitHub 发布与已开启的 B站/抖音 Media Lens 插件，所有外部内容均隔离展示。</small>
+          </div>
+          <div className="watchlist-actions">
+            <button type="button" className="secondary-btn" onClick={() => setShowWatchForm(v => !v)}>
+              {showWatchForm ? '收起' : '+ 新增关注'}
+            </button>
+            <button
+              type="button"
+              className="primary"
+              disabled={watchRefreshing || watchItems.length === 0}
+              onClick={() => void refreshWatchlist()}
+            >
+              {watchRefreshing ? '刷新中…' : '立即刷新'}
+            </button>
+          </div>
+        </div>
+
+        {showWatchForm && (
+          <form
+            className="watchlist-form"
+            onSubmit={event => { event.preventDefault(); void createWatch(); }}
+          >
+            <input
+              type="text"
+              aria-label="关注标题"
+              placeholder="关注名称（例如：AI 开源动态 / 某游戏资讯）"
+              value={watchTitle}
+              onChange={event => setWatchTitle(event.target.value)}
+              required
+            />
+            <select
+              aria-label="来源类型"
+              value={watchKind}
+              onChange={event => setWatchKind(event.target.value as WatchSourceKind)}
+            >
+              {(Object.keys(sourceKindLabel) as WatchSourceKind[]).map(kind => (
+                <option key={kind} value={kind}>{sourceKindLabel[kind]}</option>
+              ))}
+            </select>
+            <input
+              type="text"
+              aria-label="来源地址或关键词"
+              placeholder={
+                watchKind === 'rss_atom'
+                  ? 'https://example.com/feed.xml'
+                  : watchKind === 'github_releases'
+                    ? 'owner/repo'
+                    : watchKind === 'media_lens_profile'
+                      ? '创作者主页 URL 或 UID'
+                      : '公开检索关键词'
+              }
+              value={watchTarget}
+              onChange={event => setWatchTarget(event.target.value)}
+              required
+            />
+            <input
+              type="text"
+              aria-label="领域标签"
+              placeholder="领域（可选）"
+              value={watchDomain}
+              onChange={event => setWatchDomain(event.target.value)}
+            />
+            <button type="submit" className="primary" disabled={watchRefreshing}>保存关注</button>
+          </form>
+        )}
+
+        {watchItems.length > 0 && (
+          <div className="watchlist-chips" role="list" aria-label="已配置的关注卡">
+            {watchItems.map(item => (
+              <span className="watch-chip" key={item.id} role="listitem">
+                <strong>{item.title}</strong>
+                <small>{item.domain} · {sourceKindLabel[item.sources[0]?.kind || 'rss_atom']}</small>
+                <button
+                  type="button"
+                  aria-label={`删除关注 ${item.title}`}
+                  disabled={busyId === item.id}
+                  onClick={() => void deleteWatch(item.id)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        {feedCards.length === 0 ? (
+          <p className="quiet">
+            {watchItems.length === 0
+              ? '还没有配置关注卡。你可以点击右上角「+ 新增关注」，或直接在聊天里对我说“帮我盯一下某个 RSS / 主题”。'
+              : '暂无新动态，点击「立即刷新」从已配置的公开来源拉取。'}
+          </p>
+        ) : (
+          <div className="compact-list">
+            {feedCards.slice(0, 6).map(card => (
+              <article className="compact-row" key={card.id}>
+                <div className="compact-row-body">
+                  <span className="eyebrow">{card.watch_title || card.source_label} · {sourceKindLabel[card.source_kind]}</span>
+                  <p><strong>{card.title}</strong></p>
+                  {card.summary && <p className="feed-summary">{card.summary.slice(0, 180)}</p>}
+                  <small>{new Date(card.published_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>
+                </div>
+                <div className="feed-card-actions">
+                  {card.url && (
+                    <button type="button" className="secondary-btn" onClick={() => void window.lobuddy?.openExternal(card.url).catch(() => undefined)}>原文</button>
+                  )}
+                  <button
+                    type="button"
+                    className="ghost-link"
+                    disabled={busyId === card.id}
+                    onClick={() => void cardAction(card.id, card.status === 'saved' ? 'unread' : 'save')}
+                  >
+                    {card.status === 'saved' ? '已收藏' : '收藏'}
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost-link"
+                    disabled={busyId === card.id}
+                    onClick={() => void cardAction(card.id, 'dismiss')}
+                  >
+                    不感兴趣
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
 
       <div className="briefing-columns">
         <section className="card">
@@ -183,11 +487,11 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
 
         <section className="card">
           <div className="card-header">
-            <h3>近期关注与发现</h3>
+            <h3>旧版 GitHub 发现</h3>
             <button type="button" className="ghost-link" onClick={() => onNavigate('companionship')}>配置来源</button>
           </div>
           {!discovery?.items.length ? (
-            <p className="quiet">{discovery?.policy.enabled ? '近七天暂无新发布，空闲时会自动为你留意。' : '尚未开启外部关注源，可在「桌宠与专注 → 陪伴」中按兴趣配置。'}</p>
+            <p className="quiet">{discovery?.policy.enabled ? '近七天暂无新发布，空闲时会自动为你留意。' : '尚未开启外部关注源，推荐优先使用上方「全领域关注速报」。'}</p>
           ) : (
             <div className="compact-list">
               {discovery.items.slice(0, 4).map(item => (

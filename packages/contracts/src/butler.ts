@@ -1,0 +1,156 @@
+import { z } from 'zod';
+import { unicodeString } from './values.js';
+
+const text = (max: number, min = 1) => unicodeString({ min, max });
+
+export const WatchSourceKindSchema = z.enum(['rss_atom', 'web_search', 'github_releases', 'media_lens_profile']);
+export type WatchSourceKind = z.infer<typeof WatchSourceKindSchema>;
+
+export const WatchSourceSchema = z.strictObject({
+  kind: WatchSourceKindSchema,
+  target: text(512),
+  label: text(80, 0).default(''),
+}).refine(value => {
+  if (value.kind === 'rss_atom') return /^https?:\/\//i.test(value.target);
+  if (value.kind === 'github_releases') return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value.target);
+  return value.target.trim().length > 0;
+}, '关注来源地址格式无效');
+export type WatchSource = z.infer<typeof WatchSourceSchema>;
+
+export const WatchItemSchema = z.strictObject({
+  id: text(128),
+  title: text(80),
+  domain: text(40, 0).default('通用'),
+  keywords: z.array(text(40)).max(8).default([]),
+  sources: z.array(WatchSourceSchema).min(1).max(6),
+  enabled: z.boolean().default(true),
+  created_at: z.number().finite(),
+  updated_at: z.number().finite(),
+});
+export type WatchItem = z.infer<typeof WatchItemSchema>;
+
+export const WatchSaveSchema = z.strictObject({
+  id: text(128, 0).default(''),
+  title: text(80),
+  domain: text(40, 0).default('通用'),
+  keywords: z.array(text(40)).max(8).default([]),
+  sources: z.array(WatchSourceSchema).min(1).max(6),
+  enabled: z.boolean().default(true),
+});
+export type WatchSave = z.infer<typeof WatchSaveSchema>;
+
+export const WatchReferenceSchema = z.strictObject({
+  watch_id: text(128),
+});
+
+export const WatchRefreshSchema = z.strictObject({
+  watch_id: text(128, 0).default(''),
+});
+
+export const BriefingCardStatusSchema = z.enum(['unread', 'saved', 'dismissed']);
+export type BriefingCardStatus = z.infer<typeof BriefingCardStatusSchema>;
+
+export const BriefingCardSchema = z.strictObject({
+  id: text(128),
+  watch_id: text(128),
+  watch_title: text(80, 0).default(''),
+  source_kind: WatchSourceKindSchema,
+  source_label: text(120, 0).default(''),
+  title: text(200),
+  summary: text(1800, 0).default(''),
+  url: text(2048, 0).default(''),
+  published_at: z.number().finite(),
+  fetched_at: z.number().finite(),
+  status: BriefingCardStatusSchema.default('unread'),
+});
+export type BriefingCard = z.infer<typeof BriefingCardSchema>;
+
+export const BriefingFeedListSchema = z.strictObject({
+  watch_id: text(128, 0).default(''),
+  status: z.enum(['all', 'unread', 'saved']).default('all'),
+  limit: z.number().int().min(1).max(100).default(30),
+});
+
+export const BriefingFeedbackSchema = z.strictObject({
+  card_id: text(128),
+  action: z.enum(['save', 'dismiss', 'unread']),
+});
+
+export const WatchRefreshResultSchema = z.strictObject({
+  refreshed: z.number().int().nonnegative(),
+  added: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  errors: z.array(z.strictObject({ watch_id: text(128), source: text(200), reason: text(200) })).max(30),
+});
+export type WatchRefreshResult = z.infer<typeof WatchRefreshResultSchema>;
+
+export const ActivityReviewRequestSchema = z.strictObject({
+  window_days: z.number().int().min(1).max(30).default(7),
+});
+export type ActivityReviewRequest = z.infer<typeof ActivityReviewRequestSchema>;
+
+export const ActivityReviewItemSchema = z.strictObject({
+  kind: z.enum(['session', 'focus', 'delegation', 'care', 'memory', 'project']),
+  title: text(160),
+  detail: text(400, 0).default(''),
+  at: z.number().finite().nullable().default(null),
+});
+export type ActivityReviewItem = z.infer<typeof ActivityReviewItemSchema>;
+
+export const ActivityReviewSchema = z.strictObject({
+  window_days: z.number().int().min(1).max(30),
+  generated_at: z.number().finite(),
+  headline: text(240),
+  stats: z.strictObject({
+    sessions: z.number().int().nonnegative(),
+    user_messages: z.number().int().nonnegative(),
+    focus_sessions: z.number().int().nonnegative(),
+    focus_minutes: z.number().int().nonnegative(),
+    completed_delegations: z.number().int().nonnegative(),
+    pending_delegations: z.number().int().nonnegative(),
+    active_care: z.number().int().nonnegative(),
+    new_memories: z.number().int().nonnegative(),
+  }),
+  highlights: z.array(ActivityReviewItemSchema).max(20),
+  open_loops: z.array(ActivityReviewItemSchema).max(20),
+  recent_projects: z.array(z.strictObject({ id: text(128), name: text(120), goal: text(240, 0).default('') })).max(10),
+  privacy_note: text(240),
+});
+export type ActivityReview = z.infer<typeof ActivityReviewSchema>;
+
+export const MediaLensConfigSchema = z.strictObject({
+  enabled: z.boolean().default(false),
+  command: text(256, 0).default('media-lens-mcp'),
+  args: z.array(text(256)).max(16).default([]),
+  timeout_seconds: z.number().int().min(5).max(120).default(30),
+});
+export type MediaLensConfig = z.infer<typeof MediaLensConfigSchema>;
+
+export const MediaLensHealthSchema = z.strictObject({
+  enabled: z.boolean(),
+  available: z.boolean(),
+  status: z.enum(['disabled', 'ready', 'unavailable']),
+  message: text(300),
+  checked_at: z.number().finite(),
+  tools: z.array(text(80)).max(30).default([]),
+});
+export type MediaLensHealth = z.infer<typeof MediaLensHealthSchema>;
+
+export const WatchlistToolArgumentsSchema = z.strictObject({
+  action: z.enum(['list', 'save', 'delete', 'refresh']),
+  watch_id: text(128, 0).optional(),
+  title: text(80).optional(),
+  domain: text(40, 0).optional(),
+  keywords: z.array(text(40)).max(8).optional(),
+  sources: z.array(WatchSourceSchema).min(1).max(6).optional(),
+  enabled: z.boolean().optional(),
+});
+export type WatchlistToolArguments = z.infer<typeof WatchlistToolArgumentsSchema>;
+
+export const MediaInspectArgumentsSchema = z.strictObject({
+  action: z.enum(['list_profile', 'analyze', 'get_moment']),
+  target: text(512),
+  limit: z.number().int().min(1).max(10).default(5),
+  timestamp_seconds: z.number().min(0).max(86400).optional(),
+});
+export type MediaInspectArguments = z.infer<typeof MediaInspectArgumentsSchema>;

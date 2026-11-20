@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { CompanionNotice, CompanionPreferences, DelegationView, NotificationView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
+import type { ActivityReview, BriefingCard, CompanionNotice, CompanionPreferences, DelegationView, NotificationView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
 import type { Focus } from '../../shared/desktop-api';
 import { errorText, request } from './api';
 import { ApprovalDialog } from './components/ApprovalDialog';
@@ -504,17 +504,23 @@ function QuickBriefing({ focus }: { focus: Focus }) {
   const [notifications, setNotifications] = useState<NotificationView[]>([]);
   const [care, setCare] = useState<ResultsByMethod['care.get'] | null>(null);
   const [delegations, setDelegations] = useState<DelegationView[]>([]);
+  const [feed, setFeed] = useState<BriefingCard[]>([]);
+  const [review, setReview] = useState<ActivityReview | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = async () => {
-    const [n, c, d] = await Promise.all([
+    const [n, c, d, f, r] = await Promise.all([
       request('notification.list', {}),
       request('care.get', {}),
       request('delegation.list', {}),
+      request('briefing.feed.list', { status: 'all', limit: 4 }),
+      request('activity.review', { window_days: 7 }),
     ]);
     setNotifications(n);
     setCare(c);
     setDelegations(d);
+    setFeed(f);
+    setReview(r);
   };
 
   useEffect(() => {
@@ -553,6 +559,36 @@ function QuickBriefing({ focus }: { focus: Focus }) {
           {focus.state === 'focusing' ? '暂停' : focus.state === 'paused' ? '继续' : '开始专注'}
         </button>
       </div>
+
+      {review && (
+        <div className="quick-briefing-group">
+          <h4>近期回顾（近 7 天）</h4>
+          <div className="quick-briefing-item">
+            <p>{review.headline}</p>
+            <small>专注 {review.stats.focus_minutes} 分钟 · 对话 {review.stats.sessions} 段</small>
+          </div>
+        </div>
+      )}
+
+      {feed.length > 0 && (
+        <div className="quick-briefing-group">
+          <h4>关注速报（{feed.length}）</h4>
+          {feed.slice(0, 3).map(card => (
+            <div className="quick-briefing-item" key={card.id}>
+              <p><strong>{card.title}</strong></p>
+              {card.url && (
+                <button
+                  type="button"
+                  className="ghost-link"
+                  onClick={() => void window.lobuddy?.openExternal(card.url).catch(() => undefined)}
+                >
+                  原文
+                </button>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="quick-briefing-group">
         <h4>未读提醒（{unread.length}）</h4>

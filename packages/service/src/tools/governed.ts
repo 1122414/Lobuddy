@@ -10,6 +10,7 @@ import { Approvals } from '../tasks/approvals.js';
 import { forbidsCommandExecution } from '@lobuddy/domain';
 type KnowledgeRequest = Extract<ToolRequest, { name: 'lobuddy_session_search' | 'lobuddy_skill_read' | 'lobuddy_memory_propose' }>;
 type ConfigureRequest = Extract<ToolRequest, { name: 'lobuddy_settings_read' | 'lobuddy_configure' }>;
+type ButlerRequest = Extract<ToolRequest, { name: 'lobuddy_watchlist_manage' | 'lobuddy_activity_review' | 'lobuddy_media_inspect' }>;
 export type KnowledgeTools = (request: KnowledgeRequest, state: TurnState, signal: AbortSignal, active: () => boolean) => Promise<string>;
 export type ConfigureTools = (
   request: ConfigureRequest,
@@ -18,6 +19,7 @@ export type ConfigureTools = (
   signal: AbortSignal,
   active: () => boolean,
 ) => Promise<string>;
+export type ButlerTools = (request: ButlerRequest, state: TurnState, signal: AbortSignal, active: () => boolean) => Promise<string>;
 export class GovernedTools {
   readonly files: WorkspaceFiles;
   readonly used: string[] = [];
@@ -30,7 +32,7 @@ export class GovernedTools {
   constructor(private readonly state: TurnState, private readonly settings: RuntimeSettings,
     private readonly approvals: Approvals, outcomes: OutcomeRepository, private readonly signal: AbortSignal,
     private readonly active: () => boolean, applicationRoot: string, private readonly knowledge?: KnowledgeTools,
-    private readonly configure?: ConfigureTools) {
+    private readonly configure?: ConfigureTools, private readonly butler?: ButlerTools) {
     this.files = new WorkspaceFiles(settings.workspace_path, [settings.data_dir,
       ...['core','app','bridge','desktop','shared','scripts','tests','packages','qualification','migration'].map(part => join(applicationRoot, part))]);
     this.local = new LocalOpen(this.files.root);
@@ -88,6 +90,11 @@ export class GovernedTools {
           this.signal,
           this.active,
         ));
+      case 'lobuddy_watchlist_manage':
+      case 'lobuddy_activity_review':
+      case 'lobuddy_media_inspect':
+        if (!this.butler) throw Error('管家工具尚未连接');
+        return clipped(await this.butler(request, this.state, this.signal, this.active));
       default:
         if (!this.knowledge) throw Error('知识服务尚未连接');
         return clipped(await this.knowledge(request, this.state, this.signal, this.active));

@@ -124,9 +124,9 @@ test('care preparation recovers a durable gateway fact and invalidates a prepara
 test('v4 care migration keeps prior fingerprints, verifies a private backup and rolls back a collision', async () => {
   for (const fail of [false,true]) {
     const f = await fixture(); try {
-      const before = f.store.connection.prepare("SELECT * FROM ts_migration WHERE id NOT IN ('003-continuous-care','004-config-change-log') ORDER BY id").all();
+      const before = f.store.connection.prepare("SELECT * FROM ts_migration WHERE id NOT IN ('003-continuous-care','004-config-change-log','005-butler-brain') ORDER BY id").all();
       const path = f.store.path; f.store.close(); const old = new DatabaseSync(path);
-      old.exec("DROP TABLE companion_care; DROP TABLE companion_delivery; DROP TABLE companion_care_request; DROP TABLE config_change_log; DELETE FROM ts_migration WHERE id IN ('003-continuous-care','004-config-change-log'); PRAGMA user_version=4;");
+      old.exec("DROP TABLE briefing_card; DROP TABLE watchlist_item; DROP TABLE companion_care; DROP TABLE companion_delivery; DROP TABLE companion_care_request; DROP TABLE config_change_log; DELETE FROM ts_migration WHERE id IN ('003-continuous-care','004-config-change-log','005-butler-brain'); PRAGMA user_version=4;");
       if (fail) old.exec('CREATE TABLE companion_care(id TEXT PRIMARY KEY, body TEXT)'); old.close();
       if (fail) {
         assert.throws(() => new Store(path),/already exists/); const unchanged = new DatabaseSync(path);
@@ -134,7 +134,7 @@ test('v4 care migration keeps prior fingerprints, verifies a private backup and 
       } else {
         const upgraded = new Store(path); try {
           assert.equal(inspectDatabase(upgraded.connection).version,STORAGE_VERSION);
-          assert.deepEqual(upgraded.connection.prepare("SELECT * FROM ts_migration WHERE id NOT IN ('003-continuous-care','004-config-change-log') ORDER BY id").all(),before);
+          assert.deepEqual(upgraded.connection.prepare("SELECT * FROM ts_migration WHERE id NOT IN ('003-continuous-care','004-config-change-log','005-butler-brain') ORDER BY id").all(),before);
           const snapshots = (await readdir(join(f.root,'data'))).filter(name => name.startsWith(`pre-v${STORAGE_VERSION}-`)); assert.equal(snapshots.length,1);
           const backup = new DatabaseSync(join(f.root,'data',snapshots[0]!)); try { assert.equal(inspectDatabase(backup).version,4); } finally { backup.close(); }
         } finally { upgraded.close(); }

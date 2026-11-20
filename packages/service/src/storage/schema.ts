@@ -412,6 +412,8 @@ export const BUSINESS_TABLES = [
   "turn_settlement",
   "unlocked_abilities",
   "user_themes",
+  "watchlist_item",
+  "briefing_card",
   "workflow_active",
   "workflow_observation",
   "workflow_version"

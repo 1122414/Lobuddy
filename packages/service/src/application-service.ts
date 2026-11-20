@@ -17,6 +17,9 @@ import type { SpeechDriver } from '@lobuddy/speech';
 import { TurnSendSchema } from '@lobuddy/contracts';
 import { ChatRepository } from './storage/chat.js';
 import { ConfigToolService } from './tools/configure.js';
+import { AgentMediaLensService } from './butler/media-lens.js';
+import { WatchlistService } from './butler/watchlist.js';
+import { ActivityReviewService } from './butler/activity-review.js';
 
 export async function createApplicationService(input: unknown, publish: (event: ServiceEvent) => void,
   engineFactory?: () => Engine,speechDriver?: SpeechDriver) {
@@ -36,6 +39,12 @@ export async function createApplicationService(input: unknown, publish: (event: 
     const configured = Boolean(engine || engineFactory);
     const knowledge = new KnowledgeService(storage.store, () => storage.settings.effective());
     let configTool: ConfigToolService | undefined;
+    const mediaLens = new AgentMediaLensService(storage.store);
+    const activityReview = new ActivityReviewService(storage.store);
+    const watchlist = new WatchlistService(storage.store, {
+      mediaLens,
+      onChanged: scope => configTool?.emitChanged(scope),
+    });
     const coordinator: TaskCoordinator = tasks = new TaskCoordinator({ store: storage.store, settings: () => storage.settings.effective(),
       images, applicationRoot: engine?.applicationRoot ?? process.cwd(), publish: event => {
         if (voice?.active && event.turn_id) voice.turnEvent(event.turn_id,event.kind,coordinator.turns.get(event.turn_id).output_text);
@@ -47,6 +56,34 @@ export async function createApplicationService(input: unknown, publish: (event: 
         if (!configTool) throw Error('配置工具尚未连接');
         if (request.name === 'lobuddy_settings_read') return configTool.readSettings(request.arguments);
         return configTool.configure(request.arguments, state, approve, active, signal);
+      },
+      butler: async (request, _state, signal, active) => {
+        if (signal.aborted || !active()) throw Error('管家工具已取消');
+        if (request.name === 'lobuddy_activity_review') {
+          return JSON.stringify(activityReview.review(request.arguments));
+        }
+        if (request.name === 'lobuddy_media_inspect') {
+          const a = request.arguments;
+          return mediaLens.inspect(a.action, a.target, a.limit, a.timestamp_seconds, signal);
+        }
+        const args = request.arguments;
+        if (args.action === 'list') return JSON.stringify({ items: watchlist.list(), cards: watchlist.listCards('', 'unread', 12) });
+        if (args.action === 'delete') {
+          if (!args.watch_id) throw Error('缺少要删除的 watch_id');
+          return JSON.stringify({ deleted: watchlist.remove(args.watch_id) });
+        }
+        if (args.action === 'refresh') {
+          return JSON.stringify(await watchlist.refresh(args.watch_id ?? '', signal));
+        }
+        if (!args.title || !args.sources?.length) throw Error('保存关注卡需要提供 title 和至少一个 sources 来源');
+        return JSON.stringify(watchlist.save({
+          id: args.watch_id ?? '',
+          title: args.title,
+          domain: args.domain ?? '通用',
+          keywords: args.keywords ?? [],
+          sources: args.sources,
+          enabled: args.enabled ?? true,
+        }));
       },
       beforeStart: state => companion?.beforeStart(state), settled: state => companion?.settled(state),
       engine: engineFactory ?? (() => {
@@ -123,6 +160,23 @@ export async function createApplicationService(input: unknown, publish: (event: 
         await companionship.learning.activity();
         return configService.revertChange(p.change_id);
       },
+      'watchlist.list': () => watchlist.list(),
+      'watchlist.save': p => watchlist.save(p),
+      'watchlist.delete': p => ({ deleted: watchlist.remove(p.watch_id) }),
+      'watchlist.refresh': async (p, c) => {
+        await companionship.learning.activity();
+        return watchlist.refresh(p.watch_id, c.signal);
+      },
+      'briefing.feed.list': p => watchlist.listCards(p.watch_id, p.status, p.limit),
+      'briefing.feed.feedback': p => watchlist.feedback(p.card_id, p.action),
+      'activity.review': p => activityReview.review(p),
+      'plugin.media_lens.get': () => mediaLens.view(),
+      'plugin.media_lens.configure': p => {
+        const saved = mediaLens.configure(p);
+        configService.emitChanged('plugin.media_lens');
+        return saved;
+      },
+      'plugin.media_lens.doctor': (_p, c) => mediaLens.doctor(c.signal),
       'service.health': () => ({ protocol: 2, engine: configured ? 'dsh' : 'ts-unconfigured',
         connected: coordinator.connected, voice_available: Boolean(speechDriver), model_configured: configured }),
       'turn.send': async (params, context) => {

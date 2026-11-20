@@ -3,6 +3,7 @@ import type { JsonValue, SettingsView } from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
 import { JevSettings } from './JevSettings';
 import { LearningSettings } from './LearningSettings';
+import { MediaLensSettings } from './MediaLensSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { Actions, Card, Chip, Disclosure, PageShell, Row } from './ui';
 
@@ -211,6 +212,7 @@ export function SettingsPanel() {
           <VoiceSettings />
           <LearningSettings />
           <JevSettings />
+          <MediaLensSettings />
         </>
       )}
     </PageShell>

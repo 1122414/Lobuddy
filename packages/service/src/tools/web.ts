@@ -87,7 +87,7 @@ export async function fetchDocument(value: string, signal: AbortSignal,
       }
       if (response.statusCode !== 200) throw Error(`网页返回状态 ${response.statusCode ?? '未知'}`);
       const type = (response.headers['content-type'] ?? '').toLowerCase();
-      if (!['text/html','text/plain','application/json','application/xhtml+xml','application/rss+xml','text/xml'].some(kind => type.includes(kind))) throw Error('仅支持网页或文本内容');
+      if (!['text/html','text/plain','application/json','application/xhtml+xml','application/rss+xml','application/atom+xml','application/xml','text/xml'].some(kind => type.includes(kind))) throw Error('仅支持网页或文本内容');
       if (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity') throw Error('不接受未请求的压缩响应');
       const chunks: Buffer[] = []; let size = 0;
       for await (const block of response) { size += block.length; if (size > 512000) throw Error('网页内容超过读取上限'); chunks.push(block); }

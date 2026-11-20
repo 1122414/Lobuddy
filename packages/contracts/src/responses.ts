@@ -4,10 +4,28 @@ import type { Method } from "./requests.js";
 import { DiscoveryViewSchema } from './discovery.js';
 import { CarePolicySchema, CareItemSchema, CareViewSchema } from './care.js';
 import { ConfigChangeRecordSchema, UiThemePreferencesSchema } from './configure.js';
+import {
+  ActivityReviewSchema,
+  BriefingCardSchema,
+  MediaLensConfigSchema,
+  MediaLensHealthSchema,
+  WatchItemSchema,
+  WatchRefreshResultSchema,
+} from './butler.js';
 export const ApprovalSchema = z.strictObject({ "approval_id": z.string(), "turn_id": z.string(), "session_id": z.string(), "command": z.string(), "reason": z.string() });
 export const HealthSchema = z.strictObject({ "protocol": z.number(), "engine": z.string(), "connected": z.boolean(), "voice_available": z.boolean(), "model_configured": z.boolean() });
 export const FocusSchema = z.strictObject({ "completed_count": z.number().optional(), "state": z.string(), "seconds_remaining": z.number() });
 export const responseSchemas = {
+  "watchlist.list": z.array(WatchItemSchema).max(50),
+  "watchlist.save": WatchItemSchema,
+  "watchlist.delete": z.strictObject({ deleted: z.boolean() }),
+  "watchlist.refresh": WatchRefreshResultSchema,
+  "briefing.feed.list": z.array(BriefingCardSchema).max(100),
+  "briefing.feed.feedback": BriefingCardSchema,
+  "activity.review": ActivityReviewSchema,
+  "plugin.media_lens.get": z.strictObject({ config: MediaLensConfigSchema, health: MediaLensHealthSchema.nullable() }),
+  "plugin.media_lens.configure": MediaLensConfigSchema,
+  "plugin.media_lens.doctor": MediaLensHealthSchema,
   "config.ui.get": UiThemePreferencesSchema,
   "config.ui.set": UiThemePreferencesSchema,
   "config.changes.list": z.array(ConfigChangeRecordSchema).max(100),
