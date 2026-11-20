@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const base = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const lock = JSON.parse(await readFile(join(base, '../../package-lock.json'), 'utf8')) as {
-  packages: Record<string, { version: string; license?: string; integrity?: string }>;
+  packages: Record<string, { version: string; license?: string; integrity?: string; inBundle?: boolean }>;
 };
 const inventory = JSON.parse(await readFile(join(base, 'dependency-inventory.json'), 'utf8')) as {
   dependencies: { path: string; version: string; license: string; integrity: string | null }[];
@@ -13,7 +13,12 @@ const inventory = JSON.parse(await readFile(join(base, 'dependency-inventory.jso
 for (const [path, dependency] of Object.entries(lock.packages)) {
   if (!path.includes('node_modules/') || !dependency.version) continue;
   const name = path.split('node_modules/').at(-1)!;
-  assert.ok(dependency.integrity?.startsWith('sha512-'), `${path}: distribution checksum missing`);
+  if (dependency.inBundle) {
+    const parentPath = path.slice(0, path.lastIndexOf('/node_modules/'));
+    assert.ok(lock.packages[parentPath]?.integrity?.startsWith('sha512-'), `${path}: parent bundle checksum missing`);
+  } else {
+    assert.ok(dependency.integrity?.startsWith('sha512-'), `${path}: distribution checksum missing`);
+  }
   if (name.startsWith('@deepseek-ai/dsh')) assert.equal(dependency.version, '0.1.5-rc.1', path);
   const entry = inventory.dependencies.find(item => item.path === path);
   assert.ok(entry, `${path}: license inventory missing`);

@@ -5,16 +5,19 @@ import { errorText, request } from '../api';
 const labels = { material: '资料', recent: '明确近况', decision: '决定', pending: '未完事项', shared: '共同经历' };
 const status = { active: '可使用', changed: '文件已变更', missing: '来源不可用', expired: '已到期', forgotten: '已遗忘' };
 
-export function ProjectSelector({ sessionId }: { sessionId: string }) {
+export function ProjectSelector({ sessionId, connected = true }: { sessionId: string; connected?: boolean }) {
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [selected, setSelected] = useState('');
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
   useEffect(() => {
+    if (!connected) return;
     let alive = true;
-    void Promise.all([request('project.list', {}), sessionId ? request('project.selection', { session_id: sessionId }) : Promise.resolve({ project_id: '', revision: 0 })]).then(([values, bound]) => { if (alive) { setProjects(values); setSelected(bound.project_id); setRevision(bound.revision); } }).catch(e => { if (alive) setError(errorText(e)); });
+    void Promise.all([request('project.list', {}), sessionId ? request('project.selection', { session_id: sessionId }) : Promise.resolve({ project_id: '', revision: 0 })])
+      .then(([values, bound]) => { if (alive) { setProjects(values); setSelected(bound.project_id); setRevision(bound.revision); setError(''); } })
+      .catch(e => { if (alive) setError(errorText(e)); });
     return () => { alive = false; };
-  }, [sessionId]);
+  }, [sessionId, connected]);
   return <div className="project-selector"><label>本次关联项目<select aria-label="本次关联项目" disabled={!sessionId} value={selected} onChange={event => { const id = event.target.value; void request('project.bind', { session_id: sessionId, project_id: id, revision }).then(value => { setRevision(value.revision); setSelected(id); setError(''); }).catch(e => setError(errorText(e))); }}><option value="">不关联项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name} · {item.id.slice(0, 6)}{item.status !== 'active' ? '（暂停或结束）' : ''}</option>)}</select></label>{error && <p role="alert">{error}</p>}</div>;
 }
 

@@ -110,7 +110,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('pet:pick', async event => {
     trusted(event);
-    const result = await dialog.showOpenDialog(windows.senderWindow(event), { title: '选择宠物图片（不超过 5 MB）', properties: ['openFile'], filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }] });
+    const result = await dialog.showOpenDialog(windows.senderWindow(event), { title: '选择宠物图片或精灵图（不超过 5 MB）', properties: ['openFile'], filters: [{ name: '图片与动图', extensions: ['png', 'apng', 'jpg', 'jpeg', 'gif', 'webp'] }] });
     if (result.canceled || !result.filePaths[0]) return null;
     trusted(event);
     return service.request('companion.import', { path: result.filePaths[0] }, crypto.randomUUID());
