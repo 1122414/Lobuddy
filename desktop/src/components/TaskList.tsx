@@ -11,5 +11,8 @@ export function TaskRow({ task, onCancel, onSelect }: { task: TurnState; onCance
   return <div className="task-row" data-status={task.status}><Icon name={task.status === 'completed' ? 'tasks' : 'work'} /><div className="task-label">{onSelect ? <button onClick={onSelect}>{task.input_text}</button> : <span>{task.input_text}</span>}{outcome && <details><summary>{outcome.verdict === 'verified' ? '结果已验证' : outcome.verdict === 'failed' ? '验收未通过' : '结果未验证'}</summary><p>{outcome.reason}</p>{outcome.criteria?.map(item => <p key={item}>{item}</p>)}<pre>{JSON.stringify(outcome.evidence, null, 2)}</pre></details>}{task.error && <p role="alert">{task.error}</p>}</div><span className="task-status">{statusText[task.status]}</span>{active(task) && <button className="cancel" onClick={() => onCancel(task.turn_id)}>取消</button>}</div>;
 }
 export function TaskList({ tasks, onCancel, onSelect }: { tasks: TurnState[]; onCancel: (id: string) => void; onSelect: (id: string) => void }) {
-  return <section className="task-list" aria-label="任务列表">{tasks.length ? tasks.map(task => <TaskRow key={task.turn_id} task={task} onCancel={onCancel} onSelect={() => onSelect(task.session_id)} />) : <div className="empty"><h2>这里会留下每一次进展</h2><p>你交给我的任务，可以在这里查看或取消。</p></div>}</section>;
+  return <section className="management-panel page task-list" aria-label="任务列表">
+    <header className="page-intro"><div><h2>这里会留下每一次进展</h2><p>你交给我的任务，可以在这里查看或取消。</p></div></header>
+    {tasks.length ? <div className="card task-card">{tasks.map(task => <TaskRow key={task.turn_id} task={task} onCancel={onCancel} onSelect={() => onSelect(task.session_id)} />)}</div> : <div className="card"><div className="empty-note"><p>还没有任务。</p></div></div>}
+  </section>;
 }

@@ -4,6 +4,7 @@ import { errorText, request } from '../api';
 import { JevSettings } from './JevSettings';
 import { LearningSettings } from './LearningSettings';
 import { VoiceSettings } from './VoiceSettings';
+import { Actions, Card, Chip, Disclosure, PageShell, Row } from './ui';
 
 const common: Record<string, string> = {
   user_name: '怎么称呼你',
@@ -32,7 +33,7 @@ const credentials = {
   llm_multimodal_api_key: '旧版图片模型',
 } as const;
 
-function Field({
+function SettingField({
   name,
   label,
   value,
@@ -48,11 +49,9 @@ function Field({
   const descriptor = (schema && typeof schema === 'object' && !Array.isArray(schema) ? schema : {}) as Record<string, JsonValue>;
   const choices = descriptor.enum;
   return (
-    <label className="setting-field">
-      <span>{label}</span>
+    <Row label={label}>
       {typeof value === 'boolean' ? (
         <input
-          className="toggle"
           aria-label={label}
           type="checkbox"
           checked={value}
@@ -72,7 +71,7 @@ function Field({
           onChange={event => change(typeof value === 'number' ? Number(event.target.value) : event.target.value)}
         />
       )}
-    </label>
+    </Row>
   );
 }
 
@@ -122,7 +121,7 @@ export function SettingsPanel() {
 
   const field = (name: string) =>
     data && (
-      <Field
+      <SettingField
         key={name}
         name={name}
         label={common[name] || name}
@@ -140,74 +139,73 @@ export function SettingsPanel() {
     : [];
 
   return (
-    <section className="management-panel">
-      <div className="panel-intro">
-        <h2>按你的习惯相处</h2>
-        <p className="quiet">密钥存储在 macOS 钥匙串中；模型与执行设置在重新启动后生效。</p>
-      </div>
+    <PageShell title="按你的习惯相处" description="密钥存储在 macOS 钥匙串中；模型与执行设置在重新启动后生效。">
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice-banner" role="status">{notice}</p>}
       {data && (
         <>
-          <section className="knowledge-card">
-            <h3>服务凭据</h3>
-            <p className="quiet">在系统密码输入框中填写，仅保存在本机 macOS 钥匙串，不写入明文配置。</p>
-            {Object.entries(credentials).map(([key, label]) => (
-              <div className="credential-row" key={key}>
-                <span className="credential-name">{label}</span>
-                <span className={data.credentials[key] ? 'status-pill status-ok' : 'status-pill'}>
-                  {data.credentials[key] ? '已配置' : '未配置'}
-                </span>
-                <button
-                  type="button"
-                  className="secondary-btn"
-                  disabled={busy}
-                  onClick={() => void configure(key as keyof typeof credentials)}
-                >
-                  设置{label}凭据
-                </button>
-              </div>
-            ))}
-          </section>
+          <form className="detail-stack" onSubmit={event => { event.preventDefault(); void save(); }}>
+            <Card title="常用设置">
+              <fieldset disabled={busy} className="rows plain-fieldset">
+                {Object.keys(common).filter(key => key in data.values).map(field)}
+              </fieldset>
+            </Card>
 
-          <VoiceSettings />
-          <LearningSettings />
-          <JevSettings />
-
-          <form onSubmit={event => { event.preventDefault(); void save(); }}>
-            <fieldset disabled={busy} className="knowledge-card settings-fieldset">
-              <legend>常用设置</legend>
-              {Object.keys(common).filter(key => key in data.values).map(field)}
-            </fieldset>
-
-            <details className="knowledge-card">
-              <summary>全部兼容与高级设置</summary>
+            <Disclosure className="card-disclosure" summary="全部兼容与高级设置">
               <p className="quiet">高级运行参数与历史兼容字段；一般无需手动修改。</p>
               <input
                 className="settings-filter"
                 aria-label="查找设置"
+                type="search"
                 placeholder="按配置名称筛选"
                 value={filter}
                 onChange={event => setFilter(event.target.value)}
               />
-              {extraKeys.map(field)}
+              <div className="rows">{extraKeys.map(field)}</div>
               {legacyKeys.length > 0 && (
-                <details className="nested-details">
-                  <summary>旧版引擎遗留键（{legacyKeys.length} 项，仅用于兼容迁移）</summary>
-                  {legacyKeys.map(field)}
-                </details>
+                <Disclosure summary={<>旧版引擎遗留键（{legacyKeys.length} 项，仅用于兼容迁移）</>}>
+                  <div className="rows">{legacyKeys.map(field)}</div>
+                </Disclosure>
               )}
-            </details>
+            </Disclosure>
 
-            <div className="panel-actions">
-              <button className="primary" type="submit" disabled={busy || !Object.keys(patch).length}>保存设置</button>
-              {data.restart_required && (
-                <button type="button" className="secondary-btn" disabled={busy} onClick={() => void window.lobuddy?.restart()}>重新启动</button>
-              )}
+            <div className={Object.keys(patch).length ? 'save-bar dirty' : 'save-bar'}>
+              <span className="meta">{Object.keys(patch).length ? `${Object.keys(patch).length} 项修改待保存` : '没有未保存的修改'}</span>
+              <Actions>
+                {data.restart_required && (
+                  <button type="button" className="secondary-btn" disabled={busy} onClick={() => void window.lobuddy?.restart()}>重新启动</button>
+                )}
+                <button className="primary" type="submit" disabled={busy || !Object.keys(patch).length}>保存设置</button>
+              </Actions>
             </div>
           </form>
+
+          <Card title="服务凭据" description="在系统密码输入框中填写，仅保存在本机 macOS 钥匙串，不写入明文配置。">
+            <div className="rows">
+              {Object.entries(credentials).map(([key, label]) => (
+                <div className="row credential-row" key={key}>
+                  <div className="credential-line">
+                    <span className="row-label">{label}</span>
+                    <Chip tone={data.credentials[key] ? 'success' : 'neutral'}>{data.credentials[key] ? '已配置' : '未配置'}</Chip>
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      disabled={busy}
+                      onClick={() => void configure(key as keyof typeof credentials)}
+                    >
+                      设置{label}凭据
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <VoiceSettings />
+          <LearningSettings />
+          <JevSettings />
         </>
       )}
-    </section>
+    </PageShell>
   );
 }

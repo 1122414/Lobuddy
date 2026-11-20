@@ -46,23 +46,6 @@ const SPACE_TITLES: Record<Exclude<SpaceId, 'chat'>, string> = {
   settings: '设置',
 };
 
-const PAGE_SUBTITLES: Record<Page, string> = {
-  chat: '一起慢慢来',
-  briefing: '今日提醒、委托与动态一处看清',
-  notifications: '提醒与任务结果会静静留在这里',
-  delegations: '跨会话托付、范围与验收记录',
-  tasks: '查看或取消正在执行的任务',
-  memory: '慢慢了解彼此，随时可纠正或忘记',
-  projects: '按项目归类你主动分享的资料与近况',
-  skills: '沉淀可复用的做事方式与工作流',
-  history: '按关键词找回对话或阶段摘要',
-  progress: '相处历程、表达倾向与实际用量',
-  appearance: '自由定制桌宠形态与全局主题皮肤',
-  focus: '计时期间安静陪伴，随时可暂停',
-  companionship: '主动节律、惦记的近况与外部关注源',
-  settings: '凭据、语音、模型与后台学习偏好',
-};
-
 export function App() {
   const state = useDesktop();
   const companion = useCompanion();
@@ -101,7 +84,6 @@ export function App() {
         <header className="page-header">
           <div className="page-header-title">
             <h1>{title}</h1>
-            <span className="page-subtitle">{PAGE_SUBTITLES[page]}</span>
           </div>
           <div className="page-header-meta">
             {companion.focus.state === 'focusing' && (

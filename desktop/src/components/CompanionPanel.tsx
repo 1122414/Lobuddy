@@ -18,6 +18,7 @@ import {
   type UiThemePrefs,
 } from '../theme';
 import { Icon } from './Icon';
+import { Actions, Card, Field, PageShell, Row } from './ui';
 
 const previewStates: PetActivity[] = ['quiet', 'listening', 'thinking', 'speaking', 'executing', 'approval', 'error'];
 
@@ -89,15 +90,8 @@ export function CompanionPanel() {
   const autoIs8x11 = Boolean(imageDims && isCodex8x11Atlas(imageDims.width, imageDims.height));
 
   return (
-    <section className="management-panel">
-      <div className="panel-intro">
-        <h2>让陪伴更像你喜欢的样子</h2>
-        <p className="quiet">支持自由切换桌宠外观、动画精灵图与全局主题皮肤；性格从你们的相处中慢慢形成。</p>
-      </div>
-
-      <div className="knowledge-card">
-        <h3>界面主题</h3>
-        <p className="quiet">取自油画般的情绪光影：暗处安放文字，光晕留在边角。切换后所有窗口即时生效。</p>
+    <PageShell title="让陪伴更像你喜欢的样子" description="支持自由切换桌宠外观、动画精灵图与全局主题皮肤；性格从你们的相处中慢慢形成。">
+      <Card title="界面主题" description="取自油画般的情绪光影：暗处安放文字，光晕留在边角。切换后所有窗口即时生效。">
         <div className="atmosphere-grid" role="group" aria-label="界面主题">
           {ATMOSPHERE_THEMES.map(theme => {
             const active = uiPrefs.atmosphereId === theme.id;
@@ -124,155 +118,144 @@ export function CompanionPanel() {
             );
           })}
         </div>
-        <label className="setting-field">
-          <span>光晕强度 · {Math.round(uiPrefs.intensity * 100)}%</span>
-          <input
-            type="range"
-            aria-label="光晕强度"
-            min="0"
-            max="1"
-            step="0.05"
-            value={uiPrefs.intensity}
-            onChange={event => updateTheme({ intensity: Number(event.target.value) })}
-          />
-        </label>
-        <p className="quiet">100% 是当前主题在保证文字清晰可读前提下的最亮光晕；调低则更安静。</p>
-      </div>
-
-      <div className="studio-card">
-        <div className="appearance-preview">
-          <PetSprite preferences={draft} activity={previewActivity} atlasOverride={atlas} />
+        <div className="rows">
+          <Row label={<>光晕强度 · {Math.round(uiPrefs.intensity * 100)}%</>} hint="100% 是当前主题在保证文字清晰可读前提下的最亮光晕；调低则更安静。">
+            <input
+              type="range"
+              aria-label="光晕强度"
+              min="0"
+              max="1"
+              step="0.05"
+              value={uiPrefs.intensity}
+              onChange={event => updateTheme({ intensity: Number(event.target.value) })}
+            />
+          </Row>
         </div>
-        <div className="state-preview-bar" role="group" aria-label="动作预览状态">
-          {previewStates.map(state => (
-            <button
-              key={state}
-              type="button"
-              className={previewActivity === state ? 'pill-btn active' : 'pill-btn'}
-              onClick={() => setPreviewActivity(state)}
-            >
-              {PET_ACTIVITY_LABELS[state]}
-            </button>
-          ))}
-        </div>
-      </div>
+      </Card>
 
-      <div className="knowledge-card">
-        <h3>桌宠形态与动图支持</h3>
-        <p className="quiet">
-          支持 <strong>Codex / GPT 生成的 8×11 精灵图</strong>（自动识别并驱动 7 种状态动画），以及 <strong>GIF / 动态 WebP / APNG / PNG / JPEG</strong>（最多 5 MB）。
-        </p>
-
-        <label className="setting-field">
-          <span>宠物外观</span>
-          <select
-            aria-label="宠物外观"
-            value={draft.sprite || 'skadi-v2'}
-            onChange={event => setDraft({ ...draft, sprite: event.target.value as CompanionPreferences['sprite'] })}
-          >
-            <option value="skadi-v2">浊蒂 · 完整动画（8×11）</option>
-            <option value="skadi">浊蒂 · 经典</option>
-            {draft.image_id && <option value="custom">自定义图片 / 精灵图</option>}
-          </select>
-        </label>
-
-        <div className="panel-actions compact-actions">
-          <button
-            type="button"
-            className="secondary-btn"
-            disabled={busy}
-            onClick={() => {
-              setBusy(true);
-              void window.lobuddy?.pickPet()
-                .then(value => {
-                  if (value) {
-                    setDraft(value);
-                    setNotice('自定义外观已保存。若上传的是 8×11 精灵图将自动按多状态播放。');
-                  }
-                })
-                .catch(error => setNotice(errorText(error)))
-                .finally(() => setBusy(false));
-            }}
-          >
-            <Icon name="image" size={16} />
-            选择自定义图片
-          </button>
-          <button type="button" className="secondary-btn" onClick={() => { void window.lobuddy?.windowAction('pet'); }}>显示桌宠</button>
-          <button type="button" className="secondary-btn" onClick={() => { void window.lobuddy?.windowAction('chat'); }}>打开快速聊天</button>
-        </div>
-
-        {draft.sprite === 'custom' && draft.image_id && (
-          <div className="atlas-config-box">
-            <div className="atlas-meta">
-              <span className="eyebrow-pill"><Icon name="grid" size={13} />自定义素材识别</span>
-              {imageDims && (
-                <small>
-                  原始尺寸 {imageDims.width} × {imageDims.height} · {autoIs8x11 ? '已识别为标准 8×11 多状态精灵图' : '标准单图 / 原生动图'}
-                </small>
-              )}
+      <Card
+        title="桌宠形态与动图支持"
+        description={<>支持 <strong>Codex / GPT 生成的 8×11 精灵图</strong>（自动识别并驱动 7 种状态动画），以及 <strong>GIF / 动态 WebP / APNG / PNG / JPEG</strong>（最多 5 MB）。</>}
+      >
+        <div className="pet-studio">
+          <div className="pet-stage">
+            <div className="appearance-preview">
+              <PetSprite preferences={draft} activity={previewActivity} atlasOverride={atlas} />
             </div>
-            <label className="setting-field">
-              <span>自定义素材播放模式</span>
+            <div className="state-preview-bar" role="group" aria-label="动作预览状态">
+              {previewStates.map(state => (
+                <button
+                  key={state}
+                  type="button"
+                  className={previewActivity === state ? 'pill-btn active' : 'pill-btn'}
+                  onClick={() => setPreviewActivity(state)}
+                >
+                  {PET_ACTIVITY_LABELS[state]}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="detail-stack">
+            <Field label="宠物外观">
               <select
-                aria-label="自定义素材播放模式"
-                value={atlas.mode}
-                onChange={event => updateAtlas({ mode: event.target.value as PetAtlasMode })}
+                aria-label="宠物外观"
+                value={draft.sprite || 'skadi-v2'}
+                onChange={event => setDraft({ ...draft, sprite: event.target.value as CompanionPreferences['sprite'] })}
               >
-                <option value="auto">自动识别（推荐：8×11 自动切帧，GIF/WebP/APNG 保留原帧）</option>
-                <option value="atlas-8x11">强制 8×11 精灵图（Codex / GPT 7 状态动画）</option>
-                <option value="single">单图 / 原生动图（GIF / Animated WebP / APNG）</option>
-                <option value="atlas-custom">自定义精灵网格（行列数）</option>
+                <option value="skadi-v2">浊蒂 · 完整动画（8×11）</option>
+                <option value="skadi">浊蒂 · 经典</option>
+                {draft.image_id && <option value="custom">自定义图片 / 精灵图</option>}
               </select>
-            </label>
-            {atlas.mode === 'atlas-custom' && (
-              <div className="atlas-grid-inputs">
-                <label className="setting-field">
-                  <span>列数（Cols）</span>
-                  <input type="number" min="1" max="32" value={atlas.cols} onChange={event => updateAtlas({ cols: Number(event.target.value) })} />
-                </label>
-                <label className="setting-field">
-                  <span>行数（Rows）</span>
-                  <input type="number" min="1" max="32" value={atlas.rows} onChange={event => updateAtlas({ rows: Number(event.target.value) })} />
-                </label>
-                <label className="setting-field">
-                  <span>帧率（FPS）</span>
-                  <input type="number" min="1" max="30" value={atlas.fps} onChange={event => updateAtlas({ fps: Number(event.target.value) })} />
-                </label>
+            </Field>
+
+            <Actions>
+              <button
+                type="button"
+                className="secondary-btn"
+                disabled={busy}
+                onClick={() => {
+                  setBusy(true);
+                  void window.lobuddy?.pickPet()
+                    .then(value => {
+                      if (value) {
+                        setDraft(value);
+                        setNotice('自定义外观已保存。若上传的是 8×11 精灵图将自动按多状态播放。');
+                      }
+                    })
+                    .catch(error => setNotice(errorText(error)))
+                    .finally(() => setBusy(false));
+                }}
+              >
+                <Icon name="image" size={16} />
+                选择自定义图片
+              </button>
+              <button type="button" className="secondary-btn" onClick={() => { void window.lobuddy?.windowAction('pet'); }}>显示桌宠</button>
+              <button type="button" className="secondary-btn" onClick={() => { void window.lobuddy?.windowAction('chat'); }}>打开快速聊天</button>
+            </Actions>
+
+            {draft.sprite === 'custom' && draft.image_id && (
+              <div className="atlas-config-box">
+                <div className="atlas-meta">
+                  <span className="eyebrow-pill"><Icon name="grid" size={13} />自定义素材识别</span>
+                  {imageDims && (
+                    <small>
+                      原始尺寸 {imageDims.width} × {imageDims.height} · {autoIs8x11 ? '已识别为标准 8×11 多状态精灵图' : '标准单图 / 原生动图'}
+                    </small>
+                  )}
+                </div>
+                <Field label="自定义素材播放模式">
+                  <select
+                    aria-label="自定义素材播放模式"
+                    value={atlas.mode}
+                    onChange={event => updateAtlas({ mode: event.target.value as PetAtlasMode })}
+                  >
+                    <option value="auto">自动识别（推荐：8×11 自动切帧，GIF/WebP/APNG 保留原帧）</option>
+                    <option value="atlas-8x11">强制 8×11 精灵图（Codex / GPT 7 状态动画）</option>
+                    <option value="single">单图 / 原生动图（GIF / Animated WebP / APNG）</option>
+                    <option value="atlas-custom">自定义精灵网格（行列数）</option>
+                  </select>
+                </Field>
+                {atlas.mode === 'atlas-custom' && (
+                  <div className="atlas-grid-inputs">
+                    <Field label="列数（Cols）"><input type="number" min="1" max="32" value={atlas.cols} onChange={event => updateAtlas({ cols: Number(event.target.value) })} /></Field>
+                    <Field label="行数（Rows）"><input type="number" min="1" max="32" value={atlas.rows} onChange={event => updateAtlas({ rows: Number(event.target.value) })} /></Field>
+                    <Field label="帧率（FPS）"><input type="number" min="1" max="30" value={atlas.fps} onChange={event => updateAtlas({ fps: Number(event.target.value) })} /></Field>
+                  </div>
+                )}
               </div>
             )}
+
+            <div className="rows">
+              <Row label={<>大小 · {Math.round((draft.scale ?? 1) * 100)}%</>}>
+                <input type="range" min="0.5" max="2" step="0.05" value={draft.scale ?? 1} onChange={event => setDraft({ ...draft, scale: Number(event.target.value) })} />
+              </Row>
+              <Row label={<>不透明度 · {Math.round((draft.opacity ?? 1) * 100)}%</>}>
+                <input type="range" min="0.3" max="1" step="0.05" value={draft.opacity ?? 1} onChange={event => setDraft({ ...draft, opacity: Number(event.target.value) })} />
+              </Row>
+              <Row label="桌宠保持在最前">
+                <input type="checkbox" checked={draft.always_on_top ?? true} onChange={event => setDraft({ ...draft, always_on_top: event.target.checked })} />
+              </Row>
+            </div>
+            <Actions>
+              <button type="button" className="primary" disabled={busy} onClick={() => { void save(); }}>保存外观</button>
+            </Actions>
+            {notice && <p className="notice-banner" role="status">{notice}</p>}
           </div>
-        )}
-
-        <label className="setting-field">
-          <span>大小 · {Math.round((draft.scale ?? 1) * 100)}%</span>
-          <input type="range" min="0.5" max="2" step="0.05" value={draft.scale ?? 1} onChange={event => setDraft({ ...draft, scale: Number(event.target.value) })} />
-        </label>
-        <label className="setting-field">
-          <span>不透明度 · {Math.round((draft.opacity ?? 1) * 100)}%</span>
-          <input type="range" min="0.3" max="1" step="0.05" value={draft.opacity ?? 1} onChange={event => setDraft({ ...draft, opacity: Number(event.target.value) })} />
-        </label>
-        <label className="setting-field">
-          <span>桌宠保持在最前</span>
-          <input type="checkbox" className="toggle" checked={draft.always_on_top ?? true} onChange={event => setDraft({ ...draft, always_on_top: event.target.checked })} />
-        </label>
-        <div className="panel-actions">
-          <button type="button" className="primary" disabled={busy} onClick={() => { void save(); }}>保存外观</button>
         </div>
-        {notice && <p className="notice-banner" role="status">{notice}</p>}
-      </div>
+      </Card>
 
-      <div className="knowledge-card">
-        <h3>全局快捷键</h3>
+      <Card title="全局快捷键">
         <dl className="shortcut-list">
           {Object.entries(status?.shortcuts || {}).map(([key, registered]) => (
             <div key={key}>
-              <dt>{key.replace('CommandOrControl', '⌘ / Ctrl').replaceAll('+', ' + ')}</dt>
               <dd>{key.endsWith('Space') ? '快速聊天' : key.endsWith('L') ? '管理窗口' : '开始 / 暂停专注'} · {registered ? '已启用' : '被占用，可使用托盘'}</dd>
+              <dt>{key.replace('CommandOrControl', '⌘ / Ctrl').replaceAll('+', ' + ')}</dt>
             </div>
           ))}
         </dl>
-      </div>
-    </section>
+      </Card>
+    </PageShell>
   );
 }
 
@@ -297,8 +280,8 @@ export function FocusPanel() {
   const activeTimer = ['focusing', 'paused', 'break'].includes(focus.state);
 
   return (
-    <section className="management-panel focus-panel">
-      <div className="focus-hero knowledge-card">
+    <PageShell className="focus-page">
+      <Card className="focus-hero">
         <span className="eyebrow-pill">
           <Icon name="focus" size={14} />
           {{ focusing: '专注中', paused: '已暂停', break: '休息中', idle: '准备好了就开始' }[focus.state] || '本轮已结束'}
@@ -323,13 +306,12 @@ export function FocusPanel() {
                 </button>
               ))}
             </div>
-            <label className="setting-field">
-              <span>专注时长（分钟）</span>
+            <Field label="专注时长（分钟）">
               <input type="number" min="1" max="240" value={minutes} onChange={event => setMinutes(Number(event.target.value))} />
-            </label>
+            </Field>
           </>
         )}
-        <div className="panel-actions focus-actions">
+        <div className="actions focus-actions">
           {!activeTimer && (
             <button
               type="button"
@@ -351,7 +333,7 @@ export function FocusPanel() {
           )}
         </div>
         {notice && <p role="alert" className="error">{notice}</p>}
-      </div>
-    </section>
+      </Card>
+    </PageShell>
   );
 }

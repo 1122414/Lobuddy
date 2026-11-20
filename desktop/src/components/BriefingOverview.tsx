@@ -80,12 +80,14 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
   const today = new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' });
 
   return (
-    <section className="management-panel" aria-label="今日简报">
-      <div className="panel-intro">
-        <span className="eyebrow-pill"><Icon name="briefing" size={14} />{today}</span>
-        <h2>今日管家简报</h2>
-        <p className="quiet">提醒、托付进度、惦记中的近况与你关注的外部动态，集中放在这里慢慢看。</p>
-      </div>
+    <section className="management-panel page page-wide" aria-label="今日简报">
+      <header className="page-intro">
+        <div>
+          <span className="eyebrow-pill"><Icon name="briefing" size={14} />{today}</span>
+          <h2>今日管家简报</h2>
+          <p>提醒、托付进度、惦记中的近况与你关注的外部动态，集中放在这里慢慢看。</p>
+        </div>
+      </header>
       {error && <p className="error" role="alert">{error}</p>}
 
       <div className="briefing-metrics">
@@ -112,8 +114,8 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
       </div>
 
       <div className="briefing-columns">
-        <div className="knowledge-card briefing-section">
-          <div className="section-head">
+        <section className="card">
+          <div className="card-header">
             <h3>最新提醒与结果</h3>
             <button type="button" className="ghost-link" onClick={() => onNavigate('notifications')}>查看全部</button>
           </div>
@@ -133,10 +135,10 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
               ))}
             </div>
           )}
-        </div>
+        </section>
 
-        <div className="knowledge-card briefing-section">
-          <div className="section-head">
+        <section className="card">
+          <div className="card-header">
             <h3>托付给她的事</h3>
             <button type="button" className="ghost-link" onClick={() => onNavigate('delegations')}>管理委托</button>
           </div>
@@ -147,7 +149,7 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
               {pendingDelegations.slice(0, 5).map(item => (
                 <article className="compact-row" key={item.id}>
                   <div className="compact-row-body">
-                    <span className="status-pill">{delegationStatus[item.status || 'draft'] || item.status}</span>
+                    <span className="chip chip-accent">{delegationStatus[item.status || 'draft'] || item.status}</span>
                     <p>{item.spec.goal}</p>
                     {item.spec.wait?.at && <small>计划时间：{new Date(item.spec.wait.at * 1000).toLocaleString('zh-CN')}</small>}
                   </div>
@@ -155,10 +157,10 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
               ))}
             </div>
           )}
-        </div>
+        </section>
 
-        <div className="knowledge-card briefing-section">
-          <div className="section-head">
+        <section className="card">
+          <div className="card-header">
             <h3>惦记着你的近况</h3>
             <button type="button" className="ghost-link" onClick={() => onNavigate('companionship')}>调整关怀</button>
           </div>
@@ -169,7 +171,7 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
               {activeCare.slice(0, 4).map(item => (
                 <article className="compact-row" key={item.id}>
                   <div className="compact-row-body">
-                    <span className="status-pill">{careStatus[item.status] || item.status}</span>
+                    <span className="chip chip-accent">{careStatus[item.status] || item.status}</span>
                     <p><strong>{item.title}</strong></p>
                     <small>下次考虑：{new Date(item.next_at * 1000).toLocaleString('zh-CN')}</small>
                   </div>
@@ -177,10 +179,10 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
               ))}
             </div>
           )}
-        </div>
+        </section>
 
-        <div className="knowledge-card briefing-section">
-          <div className="section-head">
+        <section className="card">
+          <div className="card-header">
             <h3>近期关注与发现</h3>
             <button type="button" className="ghost-link" onClick={() => onNavigate('companionship')}>配置来源</button>
           </div>
@@ -200,7 +202,7 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
               ))}
             </div>
           )}
-        </div>
+        </section>
       </div>
     </section>
   );
