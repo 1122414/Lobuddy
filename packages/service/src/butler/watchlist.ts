@@ -19,6 +19,7 @@ import type { Store } from '../storage/database.js';
 import { parseStoredJson } from '../storage/json.js';
 import { Preferences } from '../storage/preferences.js';
 import { fetchSourceEntries, type DocumentFetcher } from './connectors.js';
+import type { SearchCredentials } from '../tools/search.js';
 import type { AgentMediaLensService } from './media-lens.js';
 
 const MAX_WATCH_ITEMS = 50;
@@ -77,6 +78,7 @@ export class WatchlistService {
     private readonly options: {
       fetcher?: DocumentFetcher;
       mediaLens?: AgentMediaLensService;
+      searchCredentials?: () => SearchCredentials;
       clock?: () => number;
       onChanged?: (scope: string) => void;
     } = {},
@@ -359,6 +361,7 @@ export class WatchlistService {
             this.options.fetcher,
             this.options.mediaLens,
             now,
+            this.options.searchCredentials?.(),
           );
           fetchedEntries.push(...entries);
         } catch (error) {

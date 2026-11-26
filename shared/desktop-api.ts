@@ -21,6 +21,6 @@ export interface DesktopAPI {
   onStatus(listener: (connected: boolean) => void): () => void;
   openExternal(url: string): Promise<void>;
   pickImage(): Promise<ImageInfo | null>;
-  configureCredential(account: 'llm_api_key' | 'llm_multimodal_api_key' | 'fish_api_key' | 'typesafe_api_key'): Promise<{ saved: boolean }>;
+  configureCredential(account: 'llm_api_key' | 'llm_multimodal_api_key' | 'fish_api_key' | 'typesafe_api_key' | 'bocha_api_key' | 'tavily_api_key'): Promise<{ saved: boolean }>;
   restart(): Promise<void>;
 }

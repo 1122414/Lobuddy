@@ -9,7 +9,7 @@ export type BackupManifest = z.infer<typeof BackupManifestSchema>;
 export const ImportMarkerSchema = z.strictObject({ backup_id: z.string(), manifest_sha256: z.string().regex(/^[a-f0-9]{64}$/), storage_version: z.union([z.literal(3),z.literal(4),z.literal(5),z.literal(6),z.literal(7)]) });
 export const JsonRecordSchema = z.record(z.string(), z.json());
 export const JsonStringListSchema = z.array(z.string());
-export const SecretFieldSchema = z.enum(['llm_api_key', 'llm_multimodal_api_key', 'fish_api_key', 'typesafe_api_key']);
+export const SecretFieldSchema = z.enum(['llm_api_key', 'llm_multimodal_api_key', 'fish_api_key', 'typesafe_api_key', 'bocha_api_key', 'tavily_api_key']);
 export const CredentialEnvelopeSchema = z.strictObject({ format: z.literal(1),
   entries: z.partialRecord(SecretFieldSchema, z.string().min(1).max(100000)) });
 export const StorageStartupSchema = z.strictObject({ data: z.string().min(1).max(4096),

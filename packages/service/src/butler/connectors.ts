@@ -2,7 +2,8 @@ import { Parser } from 'htmlparser2';
 import type { WatchSource } from '@lobuddy/contracts';
 import { codepointSlice, SECRETS } from '@lobuddy/domain';
 import { releaseItems } from '../companion/discovery.js';
-import { fetchDocument, pageText } from '../tools/web.js';
+import { fetchDocument, pageText, type FetchDocumentOptions } from '../tools/web.js';
+import { searchWeb, type SearchCredentials } from '../tools/search.js';
 import type { AgentMediaLensService } from './media-lens.js';
 
 export interface ConnectorEntry {
@@ -14,7 +15,11 @@ export interface ConnectorEntry {
   published_at: number;
 }
 
-export type DocumentFetcher = (url: string, signal: AbortSignal) => Promise<{ url: string; text: string; contentType: string }>;
+export type DocumentFetcher = (
+  url: string,
+  signal: AbortSignal,
+  options?: FetchDocumentOptions,
+) => Promise<{ url: string; text: string; contentType: string }>;
 
 function safeHttpUrl(raw: string): string {
   const trimmed = raw.trim();
@@ -111,9 +116,10 @@ export async function fetchSourceEntries(
   source: WatchSource,
   keywords: string[],
   signal: AbortSignal,
-  fetcher: DocumentFetcher = fetchDocument,
+  fetcher: DocumentFetcher = (url, sig, options) => fetchDocument(url, sig, undefined, options),
   mediaLens?: AgentMediaLensService,
   now = Math.floor(Date.now() / 1000),
+  searchCredentials?: SearchCredentials,
 ): Promise<ConnectorEntry[]> {
   if (source.kind === 'rss_atom') {
     const doc = await fetcher(source.target, signal);
@@ -121,9 +127,21 @@ export async function fetchSourceEntries(
   }
   if (source.kind === 'web_search') {
     const query = [source.target, ...keywords.slice(0, 3)].join(' ').trim().slice(0, 180);
-    const url = 'https://www.bing.com/search?format=rss&' + new URLSearchParams({ q: query });
-    const doc = await fetcher(url, signal);
-    return parseRssOrAtom(doc.text, 'web_search', source.label || `公开检索 · ${source.target}`, now, 6);
+    const result = await searchWeb(query, {
+      credentials: searchCredentials,
+      maxResults: 6,
+      signal,
+      fetcher,
+    });
+    const label = codepointSlice((source.label || `公开检索 · ${source.target}`).trim(), 120);
+    return result.hits.map(hit => ({
+      source_kind: 'web_search' as const,
+      source_label: label,
+      title: codepointSlice(hit.title, 200),
+      summary: codepointSlice(hit.snippet, 1200),
+      url: safeHttpUrl(hit.url),
+      published_at: hit.publishedAt ? parseTimestamp(hit.publishedAt, now) : now,
+    }));
   }
   if (source.kind === 'github_releases') {
     const repo = source.target.trim().toLowerCase();

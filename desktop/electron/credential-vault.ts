@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import type { SecretField } from '@lobuddy/service' with { 'resolution-mode': 'import' };
 const execute = promisify(execFile);
-const accounts = new Set(['llm_api_key', 'llm_multimodal_api_key', 'fish_api_key', 'typesafe_api_key']);
+const accounts = new Set(['llm_api_key', 'llm_multimodal_api_key', 'fish_api_key', 'typesafe_api_key', 'bocha_api_key', 'tavily_api_key']);
 
 export async function openCredentialVault(path: string) {
   await app.whenReady();
@@ -33,7 +33,7 @@ export async function readLegacyCredential(account: string): Promise<string | un
 
 export async function configureCredential(vault: Awaited<ReturnType<typeof openCredentialVault>>,account: string): Promise<{ saved: boolean }> {
   if (!accounts.has(account) || process.platform !== 'darwin') throw Error('凭据配置暂不支持当前平台');
-  const labels: Record<string,string> = {llm_api_key:'模型服务',llm_multimodal_api_key:'图片模型',fish_api_key:'Fish Audio',typesafe_api_key:'Jev / TypeSafe'};
+  const labels: Record<string,string> = {llm_api_key:'模型服务',llm_multimodal_api_key:'图片模型',fish_api_key:'Fish Audio',typesafe_api_key:'Jev / TypeSafe',bocha_api_key:'博查搜索',tavily_api_key:'Tavily 搜索'};
   const script = `try\nset result to display dialog "请输入 ${labels[account]} API Key，保存后重启 Lobuddy 生效。" default answer "" with hidden answer buttons {"取消", "保存"} default button "保存"\nreturn text returned of result\non error number -128\nreturn ""\nend try`;
   try {
     const {stdout}=await execute('/usr/bin/osascript',['-e',script],{timeout:120000,maxBuffer:20000,env:{PATH:'/usr/bin:/bin'}});

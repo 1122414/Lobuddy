@@ -45,12 +45,17 @@ export async function createApplicationService(input: unknown, publish: (event: 
     let delegationTool: DelegationToolService | undefined;
     const mediaLens = new AgentMediaLensService(storage.store);
     const activityReview = new ActivityReviewService(storage.store);
+    const searchCredentials = () => ({
+      bocha_api_key: options.credentials?.bocha_api_key,
+      tavily_api_key: options.credentials?.tavily_api_key,
+    });
     const watchlist = new WatchlistService(storage.store, {
       mediaLens,
+      searchCredentials,
       onChanged: scope => configTool?.emitChanged(scope),
     });
     const coordinator: TaskCoordinator = tasks = new TaskCoordinator({ store: storage.store, settings: () => storage.settings.effective(),
-      images, applicationRoot: engine?.applicationRoot ?? process.cwd(), publish: event => {
+      images, applicationRoot: engine?.applicationRoot ?? process.cwd(), searchCredentials, publish: event => {
         if (voice?.active && event.turn_id) voice.turnEvent(event.turn_id,event.kind,coordinator.turns.get(event.turn_id).output_text);
         publish(event);
       },

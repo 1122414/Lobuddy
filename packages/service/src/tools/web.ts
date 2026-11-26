@@ -54,9 +54,22 @@ export function pageText(text: string, contentType: string): string {
   });
   parser.end(text); return parts.join('').replace(/\s+/gu, ' ').trim();
 }
+export type FetchDocumentOptions = {
+  method?: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  body?: string;
+  maxBytes?: number;
+};
+
 export async function fetchDocument(value: string, signal: AbortSignal,
-  network?: { lookup: ResolveHost; request: typeof httpRequest }): Promise<{ url: string; text: string; contentType: string }> {
+  network?: { lookup: ResolveHost; request: typeof httpRequest },
+  options?: FetchDocumentOptions): Promise<{ url: string; text: string; contentType: string }> {
   let current = value;
+  const method = options?.method ?? 'GET';
+  const body = options?.body;
+  const maxBytes = Math.min(512000, Math.max(1024, options?.maxBytes ?? 512000));
+  const extraHeaders = options?.headers ?? {};
+  const hasAuthHeader = Object.keys(extraHeaders).some(key => key.toLowerCase() === 'authorization');
   for (let redirect = 0; redirect < 4; redirect++) {
     const combined = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
     combined.throwIfAborted();
@@ -68,20 +81,32 @@ export async function fetchDocument(value: string, signal: AbortSignal,
       },error => { combined.removeEventListener('abort',stop); reject(error); });
     });
     combined.throwIfAborted();
+    const headers: Record<string, string> = {
+      'User-Agent': 'Lobuddy/0.5',
+      ...extraHeaders,
+      'Accept-Encoding': 'identity',
+      Connection: 'close',
+    };
+    const payload = redirect === 0 && body !== undefined ? Buffer.from(body, 'utf8') : undefined;
+    if (payload) headers['Content-Length'] = String(payload.byteLength);
     const response = await new Promise<IncomingMessage>((resolve, reject) => {
       const req = (network?.request ?? (target.url.protocol === 'https:' ? httpsRequest : httpRequest))(target.url, {
+        method: redirect === 0 ? method : 'GET',
         agent: false, signal: combined,
-        lookup: (_host, options, callback) => {
+        lookup: (_host, lookupOptions, callback) => {
           // The only address given to the socket is from this request's validated DNS result.
-          if (options.all) callback(null, [{ address: target.address, family: target.family }]);
+          if (lookupOptions.all) callback(null, [{ address: target.address, family: target.family }]);
           else callback(null, target.address, target.family);
         },
-        headers: { 'User-Agent': 'Lobuddy/0.5', 'Accept-Encoding': 'identity', Connection: 'close' },
+        headers,
       }, resolve);
-      req.once('error', () => reject(Error('网页读取失败或已取消'))); req.end();
+      req.once('error', () => reject(Error('网页读取失败或已取消')));
+      if (payload) req.end(payload);
+      else req.end();
     });
     try {
       if ([301,302,303,307,308].includes(response.statusCode ?? 0)) {
+        if (hasAuthHeader) throw Error('认证请求不接受跳转');
         if (!response.headers.location) throw Error('网页跳转缺少目标');
         current = new URL(response.headers.location, target.url).href; continue;
       }
@@ -90,7 +115,7 @@ export async function fetchDocument(value: string, signal: AbortSignal,
       if (!['text/html','text/plain','application/json','application/xhtml+xml','application/rss+xml','application/atom+xml','application/xml','text/xml'].some(kind => type.includes(kind))) throw Error('仅支持网页或文本内容');
       if (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity') throw Error('不接受未请求的压缩响应');
       const chunks: Buffer[] = []; let size = 0;
-      for await (const block of response) { size += block.length; if (size > 512000) throw Error('网页内容超过读取上限'); chunks.push(block); }
+      for await (const block of response) { size += block.length; if (size > maxBytes) throw Error('网页内容超过读取上限'); chunks.push(block); }
       return { url: target.url.href,text: Buffer.concat(chunks).toString('utf8'),contentType: type };
     } finally { response.destroy(); }
   }

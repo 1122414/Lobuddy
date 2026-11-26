@@ -6,6 +6,7 @@ import { EngineError } from '../engine/transport.js';
 import type { Engine } from '../engine/runtime.js';
 import { Approvals } from './approvals.js';
 import { GovernedTools, type ButlerTools, type ConfigureTools, type KnowledgeTools } from '../tools/governed.js';
+import type { SearchCredentials } from '../tools/search.js';
 import { ImageStore } from '../tools/images.js';
 import { RpcFault } from '../fault.js';
 import { randomUUID } from 'node:crypto';
@@ -22,6 +23,7 @@ export type CoordinatorOptions = {
   context?: (state: TurnState) => string | Promise<string>; knowledge?: KnowledgeTools;
   configure?: ConfigureTools;
   butler?: ButlerTools;
+  searchCredentials?: () => SearchCredentials;
   beforeStart?: (state: TurnState) => void; settled?: (state: TurnState) => void;
 };
 export class TaskCoordinator {
@@ -221,7 +223,7 @@ export class TaskCoordinator {
         state.status = 'running'; this.turns.save(state);
         const settings = this.options.settings();
         const active = () => !this.closed && state.status === 'running' && !job.abort.signal.aborted && (!state.run_id || this.delegations.active(state.run_id));
-        job.tools = new GovernedTools(state,settings,this.approvals,this.ledger.outcomes,job.abort.signal,active,this.options.applicationRoot,this.options.knowledge);
+        job.tools = new GovernedTools(state,settings,this.approvals,this.ledger.outcomes,job.abort.signal,active,this.options.applicationRoot,this.options.knowledge,undefined,undefined,this.options.searchCredentials?.());
         const seconds = this.workflowExecution.startBudget(state.run_id,Math.min(settings.task_timeout,
           state.run_id ? this.delegations.get(state.delegation_id).spec.timeout_seconds : Infinity));
         timer = setTimeout(() => { state.error = '工作流超过设定时限'; job.abort.abort(new RpcFault('timeout')); this.approvals.deny(state.turn_id); },seconds * 1000);
@@ -240,7 +242,8 @@ export class TaskCoordinator {
       const settings = this.options.settings();
       job.tools = new GovernedTools(state, settings, this.approvals, this.ledger.outcomes, job.abort.signal,
         () => !this.closed && state.status === 'running' && this.connected && !job.abort.signal.aborted,
-        this.options.applicationRoot, this.options.knowledge, this.options.configure, this.options.butler);
+        this.options.applicationRoot, this.options.knowledge, this.options.configure, this.options.butler,
+        this.options.searchCredentials?.());
       const image = state.image_id ? await this.options.images.get(state.image_id) : null;
       job.abort.signal.throwIfAborted();
       timer = setTimeout(() => {

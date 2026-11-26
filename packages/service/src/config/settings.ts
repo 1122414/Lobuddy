@@ -3,7 +3,7 @@ import { Store, StorageError } from '../storage/database.js';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
 import { parseEnv } from 'node:util';
-export const SECRET_FIELDS = ['llm_api_key', 'llm_multimodal_api_key', 'fish_api_key', 'typesafe_api_key'] as const;
+export const SECRET_FIELDS = ['llm_api_key', 'llm_multimodal_api_key', 'fish_api_key', 'typesafe_api_key', 'bocha_api_key', 'tavily_api_key'] as const;
 export type SecretField = typeof SECRET_FIELDS[number];
 const FIXED = new Set(['data_dir', 'workspace_path', 'logs_dir', 'nanobot_config_path', 'skill_archive_dir',
   'memory_profile_file', 'memory_system_profile_file', 'memory_project_profile_file', 'guardrails_enabled', 'execution_governance_enabled']);

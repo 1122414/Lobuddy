@@ -5,6 +5,7 @@ import { PracticalTools } from './practical.js';
 import { LocalOpen, openNative } from './local.js';
 import { commandArguments, runCommand } from './commands.js';
 import { fetchPage } from './web.js';
+import { formatSearchResult, searchWeb, type SearchCredentials } from './search.js';
 import { OutcomeRepository } from '../storage/outcomes.js';
 import { Approvals } from '../tasks/approvals.js';
 import { forbidsCommandExecution } from '@lobuddy/domain';
@@ -38,7 +39,8 @@ export class GovernedTools {
   constructor(private readonly state: TurnState, private readonly settings: RuntimeSettings,
     private readonly approvals: Approvals, outcomes: OutcomeRepository, private readonly signal: AbortSignal,
     private readonly active: () => boolean, applicationRoot: string, private readonly knowledge?: KnowledgeTools,
-    private readonly configure?: ConfigureTools, private readonly butler?: ButlerTools) {
+    private readonly configure?: ConfigureTools, private readonly butler?: ButlerTools,
+    private readonly searchCredentials?: SearchCredentials) {
     this.files = new WorkspaceFiles(settings.workspace_path, [settings.data_dir,
       ...['core','app','bridge','desktop','shared','scripts','tests','packages','qualification','migration'].map(part => join(applicationRoot, part))]);
     this.local = new LocalOpen(this.files.root);
@@ -68,7 +70,14 @@ export class GovernedTools {
         this.files.write(path, request.arguments.content); return '文件已写入。';
       }
       case 'lobuddy_web_fetch': return fetchPage(request.arguments.url, limit, this.signal);
-      case 'lobuddy_web_search': return fetchPage('https://www.bing.com/search?format=rss&' + new URLSearchParams({ q: request.arguments.query }), limit, this.signal);
+      case 'lobuddy_web_search': {
+        const result = await searchWeb(request.arguments.query, {
+          credentials: this.searchCredentials,
+          maxResults: 6,
+          signal: this.signal,
+        });
+        return formatSearchResult(request.arguments.query, result, limit);
+      }
       case 'lobuddy_local_resolve': this.lookups++; return clipped(JSON.stringify(this.local.resolve(request.arguments.query)));
       case 'lobuddy_local_open': {
         const path = this.local.validate(request.arguments.path);

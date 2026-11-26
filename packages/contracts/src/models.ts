@@ -992,7 +992,7 @@ export const ApprovalResolveSchema = z.strictObject({
 export type ApprovalResolve = z.infer<typeof ApprovalResolveSchema>;
 
 export const CredentialConfigureSchema = z.strictObject({
-  "account": z.enum(["llm_api_key","llm_multimodal_api_key","fish_api_key","typesafe_api_key"]),
+  "account": z.enum(["llm_api_key","llm_multimodal_api_key","fish_api_key","typesafe_api_key","bocha_api_key","tavily_api_key"]),
 });
 export type CredentialConfigure = z.infer<typeof CredentialConfigureSchema>;
 

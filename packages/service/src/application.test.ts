@@ -330,7 +330,7 @@ test('saved credential presence is independent from model readiness and other pr
   try{
     const context={requestId:'status',signal:new AbortController().signal};
     const settings=await service.handlers['settings.get']!({},context);
-    assert.deepEqual(settings.credentials,{llm_api_key:true,llm_multimodal_api_key:false,fish_api_key:true,typesafe_api_key:true});
+    assert.deepEqual(settings.credentials,{llm_api_key:true,llm_multimodal_api_key:false,fish_api_key:true,typesafe_api_key:true,bocha_api_key:false,tavily_api_key:false});
     assert.equal((await service.handlers['service.health']!({},context)).model_configured,false);
     assert.doesNotMatch(JSON.stringify(settings),/synthetic/);
   }finally{await service.close();await rm(root,{recursive:true,force:true});}

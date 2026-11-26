@@ -29,6 +29,8 @@ const common: Record<string, string> = {
 
 const credentials = {
   llm_api_key: '模型服务',
+  bocha_api_key: '博查搜索（中文推荐）',
+  tavily_api_key: 'Tavily 搜索（联网）',
   fish_api_key: 'Fish Audio 声音',
   typesafe_api_key: 'TypeSafe Jev',
   llm_multimodal_api_key: '旧版图片模型',
@@ -188,7 +190,7 @@ export function SettingsPanel() {
             </div>
           </form>
 
-          <Card title="服务凭据" description="在系统密码输入框中填写，仅保存在本机 macOS 钥匙串，不写入明文配置。">
+          <Card title="服务凭据" description="在系统密码输入框中填写，仅保存在本机 macOS 钥匙串，不写入明文配置。配置博查或 Tavily 可显著提升聊天联网搜索与关注速报准确度；未配置时自动使用免费公开检索。">
             <div className="rows">
               {Object.entries(credentials).map(([key, label]) => (
                 <div className="row credential-row" key={key}>
