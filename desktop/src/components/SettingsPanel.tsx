@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { JsonValue, SettingsView } from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
+import { ExternalMcpSettings } from './ExternalMcpSettings';
 import { JevSettings } from './JevSettings';
 import { LearningSettings } from './LearningSettings';
 import { MediaLensSettings } from './MediaLensSettings';
@@ -215,6 +216,7 @@ export function SettingsPanel() {
           <LearningSettings />
           <JevSettings />
           <MediaLensSettings />
+          <ExternalMcpSettings />
         </>
       )}
     </PageShell>

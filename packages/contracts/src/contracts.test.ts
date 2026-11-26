@@ -9,8 +9,8 @@ test('all 110 methods preserve 988 frozen Pydantic input outcomes and defaults',
     id: string; method: Method; input: unknown; accepted: boolean; result?: unknown }[];
   assert.equal(new Set(samples.map(sample => sample.method)).size, 110);
   assert.deepEqual(Object.keys(requestSchemas).filter(method => !samples.some(sample => sample.method === method)),
-    ['profile.onboarding.get','profile.onboarding.save','companion.import_avatar','briefing.preferences.get','briefing.preferences.reset','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept']);
-  assert.equal(Object.keys(requestSchemas).length, 139);
+    ['profile.onboarding.get','profile.onboarding.save','companion.import_avatar','briefing.preferences.get','briefing.preferences.reset','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','plugin.mcp.list','plugin.mcp.save','plugin.mcp.delete','plugin.mcp.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept']);
+  assert.equal(Object.keys(requestSchemas).length, 143);
   assert.deepEqual(Object.keys(responseSchemas).sort(), Object.keys(requestSchemas).sort());
   assert.equal(samples.length, 988);
   for (const sample of samples) {

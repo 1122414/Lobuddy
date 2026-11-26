@@ -19,6 +19,7 @@ import { TurnSendSchema } from '@lobuddy/contracts';
 import { ChatRepository } from './storage/chat.js';
 import { ConfigToolService } from './tools/configure.js';
 import { AgentMediaLensService } from './butler/media-lens.js';
+import { ExternalMcpService } from './butler/mcp-plugins.js';
 import { WatchlistService } from './butler/watchlist.js';
 import { BriefingDelivery } from './butler/briefing-delivery.js';
 import { ActivityReviewService } from './butler/activity-review.js';
@@ -44,6 +45,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
     let configTool: ConfigToolService | undefined;
     let delegationTool: DelegationToolService | undefined;
     const mediaLens = new AgentMediaLensService(storage.store);
+    const mcpPlugins = new ExternalMcpService(storage.store);
     const activityReview = new ActivityReviewService(storage.store);
     const searchCredentials = () => ({
       bocha_api_key: options.credentials?.bocha_api_key,
@@ -78,6 +80,9 @@ export async function createApplicationService(input: unknown, publish: (event: 
         if (request.name === 'lobuddy_media_inspect') {
           const a = request.arguments;
           return mediaLens.inspect(a.action, a.target, a.limit, a.timestamp_seconds, signal);
+        }
+        if (request.name === 'lobuddy_mcp_call') {
+          return mcpPlugins.handleTool(request.arguments, approve, signal, active);
         }
         const args = request.arguments;
         if (args.action === 'list') return JSON.stringify({ items: watchlist.list(), cards: watchlist.listCards('', 'unread', 12) });
@@ -146,7 +151,10 @@ export async function createApplicationService(input: unknown, publish: (event: 
     });
     await speech.initialize(); schedule.voiceActive = () => speech.active; schedule.stopVoice = async () => { await speech.stop(); };
     schedule.onIdleTick = () => watchlist.maybeAutoRefresh({ quiet: schedule.quiet() });
-    schedule.onPower = suspended => watchlist.power(suspended);
+    schedule.onPower = suspended => {
+      watchlist.power(suspended);
+      mcpPlugins.power(suspended);
+    };
     const recovery = new DelegationRecovery(coordinator,() => storage.settings.effective());
     const handlers: Handlers = { ...storage.handlers, ...companionship.handlers,
       'voice.get': () => speech.view(), 'voice.configure': p => speech.configure(p), 'voice.download': () => speech.download(),
@@ -213,6 +221,18 @@ export async function createApplicationService(input: unknown, publish: (event: 
         return saved;
       },
       'plugin.media_lens.doctor': (_p, c) => mediaLens.doctor(c.signal),
+      'plugin.mcp.list': () => mcpPlugins.view(),
+      'plugin.mcp.save': p => {
+        const saved = mcpPlugins.save(p);
+        configService.emitChanged('plugin.mcp');
+        return saved;
+      },
+      'plugin.mcp.delete': p => {
+        const deleted = mcpPlugins.remove(p.id);
+        if (deleted) configService.emitChanged('plugin.mcp');
+        return { deleted };
+      },
+      'plugin.mcp.doctor': (p, c) => mcpPlugins.doctor(p.id, c.signal),
       'service.health': () => ({ protocol: 2, engine: configured ? 'dsh' : 'ts-unconfigured',
         connected: coordinator.connected, voice_available: Boolean(speechDriver), model_configured: configured }),
       'turn.send': async (params, context) => {
@@ -267,6 +287,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
     companionship.start(); schedule.start();
     let closing: Promise<void> | undefined;
     return { handlers, tasks: coordinator, scheduler: schedule, voice: speech, store: storage.store, close: () => closing ??= (async () => {
+      mcpPlugins.closeAll();
       await speech.close(); await schedule.close(); await companionship.close(); await coordinator.close(); storage.close();
     })() };
   } catch (error) { await voice?.close(); await scheduler?.close(); await companion?.close(); await tasks?.close(); storage.close(); throw error; }

@@ -180,6 +180,56 @@ export const MediaInspectArgumentsSchema = z.strictObject({
 });
 export type MediaInspectArguments = z.infer<typeof MediaInspectArgumentsSchema>;
 
+export const ExternalMcpApprovalModeSchema = z.enum(['writes_only', 'always', 'never']);
+export type ExternalMcpApprovalMode = z.infer<typeof ExternalMcpApprovalModeSchema>;
+
+export const ExternalMcpServerSchema = z.strictObject({
+  id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/, '插件 ID 需使用小写字母、数字、下划线或连字符'),
+  name: text(80),
+  enabled: z.boolean().default(false),
+  command: text(256),
+  args: z.array(text(256)).max(24).default([]),
+  timeout_seconds: z.number().int().min(5).max(120).default(45),
+  require_approval: ExternalMcpApprovalModeSchema.default('writes_only'),
+  notes: text(200, 0).default(''),
+});
+export type ExternalMcpServer = z.infer<typeof ExternalMcpServerSchema>;
+
+export const ExternalMcpToolInfoSchema = z.strictObject({
+  name: text(120),
+  description: text(240, 0).default(''),
+});
+export type ExternalMcpToolInfo = z.infer<typeof ExternalMcpToolInfoSchema>;
+
+export const ExternalMcpHealthSchema = z.strictObject({
+  id: text(64),
+  enabled: z.boolean(),
+  available: z.boolean(),
+  status: z.enum(['disabled', 'ready', 'unavailable']),
+  message: text(300),
+  checked_at: z.number().finite(),
+  tools: z.array(ExternalMcpToolInfoSchema).max(60).default([]),
+});
+export type ExternalMcpHealth = z.infer<typeof ExternalMcpHealthSchema>;
+
+export const ExternalMcpListViewSchema = z.strictObject({
+  servers: z.array(ExternalMcpServerSchema).max(20).default([]),
+  health: z.record(z.string(), ExternalMcpHealthSchema).default({}),
+});
+export type ExternalMcpListView = z.infer<typeof ExternalMcpListViewSchema>;
+
+export const ExternalMcpRefSchema = z.strictObject({
+  id: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/),
+});
+
+export const McpCallToolArgumentsSchema = z.strictObject({
+  action: z.enum(['list_servers', 'list_tools', 'call_tool']),
+  server_id: text(64, 0).default(''),
+  tool_name: text(120, 0).default(''),
+  arguments: z.record(z.string(), z.unknown()).default({}),
+});
+export type McpCallToolArguments = z.infer<typeof McpCallToolArgumentsSchema>;
+
 export const DelegationManageToolArgumentsSchema = z.strictObject({
   action: z.enum(['list', 'create', 'edit', 'pause', 'resume', 'cancel']),
   delegation_id: text(128, 0).optional(),
