@@ -4,6 +4,7 @@ import {
   Brain,
   Check,
   CheckCircle2,
+  ChevronRight,
   Clock,
   Compass,
   FolderHeart,
@@ -20,6 +21,7 @@ import {
   Palette,
   Paperclip,
   Plus,
+  Search,
   SendHorizontal,
   Settings,
   SlidersHorizontal,
@@ -67,7 +69,9 @@ export type IconName =
   | 'sliders'
   | 'projects'
   | 'clock'
-  | 'journal';
+  | 'journal'
+  | 'search'
+  | 'chevron-right';
 
 const icons: Record<IconName, LucideIcon> = {
   mic: Mic,
@@ -104,6 +108,8 @@ const icons: Record<IconName, LucideIcon> = {
   projects: FolderHeart,
   clock: Clock,
   journal: BookOpen,
+  search: Search,
+  'chevron-right': ChevronRight,
 };
 
 export function Icon({ name, size = 18, className }: { name: IconName; size?: number; className?: string }) {
