@@ -410,12 +410,13 @@ export function PetSurface() {
   };
 
   const hasOfficialBubble = Boolean(delivery || state.activity === 'approval' || state.error || openError || state.notice);
+  const isBriefingNotice = Boolean(hasOfficialBubble && !delivery && state.notice?.kind === 'briefing');
   const bubbleVisible = hasOfficialBubble || Boolean(reaction);
   const bubbleText = hasOfficialBubble
     ? openError || (state.error ? '服务断开了，点击看看。' : state.activity === 'approval' ? '有件事需要你确认。' : delivery?.text || state.notice?.text || '')
     : reaction?.text || '';
-  const hasFooterControls = Boolean(hasOfficialBubble && !delivery && (state.notice?.memory_id || state.notice?.topic_id));
-  const isRichCard = hasOfficialBubble && (hasFooterControls || bubbleText.length > 34 || Boolean(delivery));
+  const hasFooterControls = Boolean(hasOfficialBubble && !delivery && (isBriefingNotice || state.notice?.memory_id || state.notice?.topic_id));
+  const isRichCard = hasOfficialBubble && (isBriefingNotice || hasFooterControls || bubbleText.length > 34 || Boolean(delivery));
   const displayActivity: PetActivity = state.activity === 'quiet' && reactionAnim ? reactionAnim : state.activity;
 
   return (
@@ -431,7 +432,7 @@ export function PetSurface() {
             data-pet-hit
             className={
               isRichCard
-                ? 'pet-bubble pet-bubble-card'
+                ? `pet-bubble pet-bubble-card${isBriefingNotice ? ' pet-bubble-briefing' : ''}`
                 : !hasOfficialBubble
                   ? 'pet-bubble pet-bubble-pill pet-bubble-transient'
                   : 'pet-bubble pet-bubble-pill'
@@ -439,6 +440,14 @@ export function PetSurface() {
             onPointerEnter={() => hit(true)}
             onPointerLeave={() => hit(false)}
           >
+            {isBriefingNotice && (
+              <div className="bubble-badge-row">
+                <span className="bubble-badge">
+                  <Icon name="briefing" size={11} />
+                  速报 · {state.notice?.source_label || '关注动态'}
+                </span>
+              </div>
+            )}
             <button
               className="bubble-content"
               disabled={opening}
@@ -458,27 +467,55 @@ export function PetSurface() {
             )}
             {hasFooterControls && (
               <div className="bubble-footer">
-                {state.notice?.memory_id && (
-                  <button
-                    className="bubble-source"
-                    aria-expanded={Boolean(sourceReason)}
-                    onClick={() => {
-                      if (sourceReason) setSourceReason('');
-                      else {
-                        void request('companionship.source', { source_id: state.notice!.memory_id! })
-                          .then(v => setSourceReason(v.label))
-                          .catch(() => setSourceReason('来源暂不可用'));
-                      }
-                    }}
-                  >
-                    为什么提这个
-                  </button>
-                )}
-                {state.notice?.topic_id && (
-                  <span className="topic-actions">
-                    <button onClick={() => state.feedback('later')}>稍后</button>
-                    <button onClick={() => state.feedback('never')}>不再提</button>
-                  </span>
+                {isBriefingNotice ? (
+                  <>
+                    <span className="briefing-actions">
+                      <button type="button" className="bubble-primary-action" disabled={opening} onClick={() => void openConversation()}>
+                        聊聊
+                      </button>
+                      {state.notice?.url && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = state.notice?.url;
+                            state.feedback('opened');
+                            if (url) void window.lobuddy?.openExternal(url).catch(() => undefined);
+                          }}
+                        >
+                          原文
+                        </button>
+                      )}
+                    </span>
+                    <span className="topic-actions">
+                      <button type="button" onClick={() => state.feedback('later')}>稍后</button>
+                      <button type="button" onClick={() => state.feedback('never')}>不再推</button>
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    {state.notice?.memory_id && (
+                      <button
+                        className="bubble-source"
+                        aria-expanded={Boolean(sourceReason)}
+                        onClick={() => {
+                          if (sourceReason) setSourceReason('');
+                          else {
+                            void request('companionship.source', { source_id: state.notice!.memory_id! })
+                              .then(v => setSourceReason(v.label))
+                              .catch(() => setSourceReason('来源暂不可用'));
+                          }
+                        }}
+                      >
+                        为什么提这个
+                      </button>
+                    )}
+                    {state.notice?.topic_id && (
+                      <span className="topic-actions">
+                        <button onClick={() => state.feedback('later')}>稍后</button>
+                        <button onClick={() => state.feedback('never')}>不再提</button>
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
             )}

@@ -20,6 +20,7 @@ import { ChatRepository } from './storage/chat.js';
 import { ConfigToolService } from './tools/configure.js';
 import { AgentMediaLensService } from './butler/media-lens.js';
 import { WatchlistService } from './butler/watchlist.js';
+import { BriefingDelivery } from './butler/briefing-delivery.js';
 import { ActivityReviewService } from './butler/activity-review.js';
 import { DelegationToolService } from './butler/delegation-tool.js';
 
@@ -125,6 +126,10 @@ export async function createApplicationService(input: unknown, publish: (event: 
       watchlist,
       onChanged: scope => configService.emitChanged(scope),
     });
+    const briefingDelivery = new BriefingDelivery(storage.store, watchlist);
+    companionship.companionship.onBriefingPresented = notice => briefingDelivery.markPresented(companionship.companionship, notice);
+    companionship.companionship.onBriefingFeedback = (notice, action) => briefingDelivery.handleFeedback(notice, action);
+    companionship.handoffs.briefingContext = noticeId => briefingDelivery.contextForNotice(noticeId);
     const delegations = schedule.delegations;
     delegationTool = new DelegationToolService(delegations, {
       onChanged: scope => configService.emitChanged(scope),
@@ -220,6 +225,13 @@ export async function createApplicationService(input: unknown, publish: (event: 
     handlers['companionship.trigger'] = async (p,c) => {
       const result = await companionTrigger(p,c);
       if (p.event === 'app_returned') schedule.repo.event('returned-' + c.requestId,'app_returned'); return result;
+    };
+    const companionPoll = handlers['companionship.poll']!;
+    handlers['companionship.poll'] = async (p, c) => {
+      const primary = await companionPoll(p, c);
+      if (primary) return primary;
+      const busy = coordinator.busy || Boolean(voice?.active) || coordinator.approvals.list().length > 0;
+      return briefingDelivery.poll(companionship.companionship, companionship.focus.active, busy);
     };
     const broadcastConfig = [
       'companion.save',

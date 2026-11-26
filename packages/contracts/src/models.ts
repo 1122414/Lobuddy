@@ -117,6 +117,10 @@ export const CompanionNoticeSchema = z.object({
   "expires_at": z.number(),
   "topic_id": unicodeString({}).default(""),
   "memory_id": unicodeString({}).default(""),
+  "kind": z.enum(["topic","care","briefing"]).optional(),
+  "briefing_card_id": unicodeString({"max":128}).optional(),
+  "source_label": unicodeString({"max":120}).optional(),
+  "url": unicodeString({"max":1024}).optional(),
 });
 export type CompanionNotice = z.infer<typeof CompanionNoticeSchema>;
 

@@ -26,6 +26,8 @@ export class Companionship {
   dayAt?: (now: number) => string;
   recordPresentation = (_notice: NonNullable<Companionship['state']['notice']>) => {};
   recordFeedback = (_notice: NonNullable<Companionship['state']['notice']>,_action: string) => {};
+  onBriefingPresented?: (notice: NonNullable<Companionship['state']['notice']>) => void;
+  onBriefingFeedback?: (notice: NonNullable<Companionship['state']['notice']>, action: string) => void;
   constructor(readonly store: Store, readonly clock = () => Date.now() / 1000) {
     this.preferences = new Preferences(store); this.topics = new TopicService(store, clock);
     this.policy = CompanionPolicySchema.parse(this.preferences.json('companion_policy'));
@@ -59,6 +61,7 @@ export class Companionship {
   feedback(value: CompanionFeedback): void {
     const notice = this.state.notice; if (!notice || notice.notice_id !== value.notice_id) return;
     this.recordFeedback(notice,value.action);
+    if (notice.kind === 'briefing') this.onBriefingFeedback?.(notice, value.action);
     if (notice.topic_id) this.topics.feedback(notice.topic_id, value.action);
     this.state.notice = null; this.state.pending = '';
     if (['ignored','later','never'].includes(value.action)) this.state.cooldown_until = this.clock() + this.policy.ignore_minutes * 60;
@@ -113,7 +116,11 @@ export class Companionship {
     try {
       this.store.transaction(() => {
         this.recordPresentation(notice);
-        this.topics.shown({topic_id: notice.topic_id,memory_id: notice.memory_id,revision: this.topics.externalValid ? this.topicsRevision(notice.memory_id) : '',text: notice.text});
+        if (notice.kind === 'briefing') {
+          this.onBriefingPresented?.(notice);
+        } else {
+          this.topics.shown({topic_id: notice.topic_id,memory_id: notice.memory_id,revision: this.topics.externalValid ? this.topicsRevision(notice.memory_id) : '',text: notice.text});
+        }
         this.state.used++; this.state.last_shown = now; this.state.last_topic_id = notice.topic_id; this.save();
       });
     } catch (error) { this.state = previous; throw error; }

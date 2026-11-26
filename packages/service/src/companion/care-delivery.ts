@@ -51,6 +51,10 @@ export class CareDelivery {
   }
   private present(notice: CompanionNotice): void {
     if (!this.available()) throw Error('当前不适合显示这句话');
+    if (notice.kind === 'briefing' && notice.briefing_card_id) {
+      this.save({ notice_id: notice.notice_id, source_id: `briefing:${notice.briefing_card_id}`, revision: '1', kind: 'news', at: this.care.clock(), day: this.day(), opened: false, dismissed: false, responded: false });
+      return;
+    }
     const source = this.dialogue.source(notice.memory_id); if (!source) throw Error('来源已失效');
     const kind = notice.memory_id.startsWith('care:') ? 'care' : notice.memory_id.startsWith('news:') ? 'news' : 'topic';
     if (kind === 'care') this.care.presented(notice.memory_id.slice(5));
