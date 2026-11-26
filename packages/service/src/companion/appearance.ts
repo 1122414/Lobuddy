@@ -35,9 +35,12 @@ export class CompanionAppearance {
     if (value.sprite === 'custom') {
       if (!value.image_id) throw Error('请先选择宠物图片'); await this.images.get(value.image_id);
     }
+    if (value.avatar_image_id) {
+      await this.images.get(value.avatar_image_id);
+    }
     this.preferences.set('desktop_companion',JSON.stringify(value)); this.value = value; return value;
   }
-  async importImage(path: string): Promise<CompanionPreferences> {
+  private async readAndStoreImage(path: string): Promise<string> {
     if (!isAbsolute(path)) throw Error('请选择本地图片');
     const data = await readPrivate(path,5 * 1024 * 1024);
     const info = await sharp(data,{ animated: true, limitInputPixels: 80_000_000, failOn: 'warning' }).metadata();
@@ -46,6 +49,14 @@ export class CompanionAppearance {
     // Force decoding of all frames; metadata alone does not validate truncated animations.
     await sharp(data,{ animated: true, limitInputPixels: 80_000_000, failOn: 'warning' }).stats();
     const image = await this.images.importBytes(data,extname(path).toLowerCase());
-    return this.save({ ...this.value, sprite: 'custom', image_id: image.image_id });
+    return image.image_id;
+  }
+  async importImage(path: string): Promise<CompanionPreferences> {
+    const imageId = await this.readAndStoreImage(path);
+    return this.save({ ...this.value, sprite: 'custom', image_id: imageId });
+  }
+  async importAvatar(path: string): Promise<CompanionPreferences> {
+    const imageId = await this.readAndStoreImage(path);
+    return this.save({ ...this.value, avatar_image_id: imageId });
   }
 }

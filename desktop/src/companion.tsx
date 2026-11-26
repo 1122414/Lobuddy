@@ -17,6 +17,7 @@ import {
   writeUiThemePrefs,
   type PetAtlasConfig,
 } from './theme';
+import { isLateNight, pickReaction, type ReactionKind } from './petReactions';
 import { useDesktop } from './useDesktop';
 import { useEngagement } from './useEngagement';
 import { useNotificationBubble } from './useNotificationBubble';
@@ -309,8 +310,41 @@ export function PetSurface() {
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState('');
   const [hovered, setHovered] = useState(false);
+  const [reaction, setReaction] = useState<{ text: string; id: number } | null>(null);
+  const [reactionAnim, setReactionAnim] = useState<PetActivity | null>(null);
   const openingRef = useRef(false);
   const retryNotice = useRef('');
+  const recentReactions = useRef<string[]>([]);
+  const reactionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const animTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastShakeAt = useRef(0);
+  const prevFocusState = useRef(state.focus.state);
+
+  const triggerReaction = (kind: ReactionKind) => {
+    const text = pickReaction(kind, 'buddy', recentReactions.current);
+    recentReactions.current = [...recentReactions.current.slice(-2), text];
+    setReaction({ text, id: Date.now() });
+    setReactionAnim('speaking');
+    if (reactionTimer.current) clearTimeout(reactionTimer.current);
+    if (animTimer.current) clearTimeout(animTimer.current);
+    animTimer.current = setTimeout(() => { setReactionAnim(null); animTimer.current = null; }, 1500);
+    reactionTimer.current = setTimeout(() => { setReaction(null); reactionTimer.current = null; }, 3800);
+  };
+
+  useEffect(() => () => {
+    if (reactionTimer.current) clearTimeout(reactionTimer.current);
+    if (animTimer.current) clearTimeout(animTimer.current);
+    if (clickTimer.current) clearTimeout(clickTimer.current);
+  }, []);
+
+  useEffect(() => {
+    const prev = prevFocusState.current;
+    prevFocusState.current = state.focus.state;
+    if (prev === 'focusing' && state.focus.state !== 'focusing' && state.focus.state !== 'paused' && state.focus.seconds_remaining === 0) {
+      triggerReaction('focus_done');
+    }
+  }, [state.focus.state, state.focus.seconds_remaining]);
 
   useEffect(() => {
     setSourceReason('');
@@ -320,7 +354,7 @@ export function PetSurface() {
     }
   }, [state.notice?.notice_id]);
 
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const drag = useRef<{ x: number; y: number; lastX: number; lastY: number; dist: number; moved: boolean } | null>(null);
   const call = (action: 'chat' | 'manage' | 'drag-start' | 'drag-move' | 'drag-end') => {
     void window.lobuddy?.windowAction(action).catch(() => undefined);
   };
@@ -369,10 +403,14 @@ export function PetSurface() {
     void window.lobuddy?.petHitTest(interactive).catch(() => undefined);
   };
 
-  const bubbleVisible = Boolean(delivery || state.activity === 'approval' || state.error || openError || state.notice);
-  const bubbleText = openError || (state.error ? '服务断开了，点击看看。' : state.activity === 'approval' ? '有件事需要你确认。' : delivery?.text || state.notice?.text || '');
-  const hasFooterControls = Boolean(!delivery && (state.notice?.memory_id || state.notice?.topic_id));
-  const isRichCard = hasFooterControls || bubbleText.length > 34 || Boolean(delivery);
+  const hasOfficialBubble = Boolean(delivery || state.activity === 'approval' || state.error || openError || state.notice);
+  const bubbleVisible = hasOfficialBubble || Boolean(reaction);
+  const bubbleText = hasOfficialBubble
+    ? openError || (state.error ? '服务断开了，点击看看。' : state.activity === 'approval' ? '有件事需要你确认。' : delivery?.text || state.notice?.text || '')
+    : reaction?.text || '';
+  const hasFooterControls = Boolean(hasOfficialBubble && !delivery && (state.notice?.memory_id || state.notice?.topic_id));
+  const isRichCard = hasOfficialBubble && (hasFooterControls || bubbleText.length > 34 || Boolean(delivery));
+  const displayActivity: PetActivity = state.activity === 'quiet' && reactionAnim ? reactionAnim : state.activity;
 
   return (
     <div
@@ -385,14 +423,31 @@ export function PetSurface() {
         {bubbleVisible && (
           <div
             data-pet-hit
-            className={isRichCard ? 'pet-bubble pet-bubble-card' : 'pet-bubble pet-bubble-pill'}
+            className={
+              isRichCard
+                ? 'pet-bubble pet-bubble-card'
+                : !hasOfficialBubble
+                  ? 'pet-bubble pet-bubble-pill pet-bubble-transient'
+                  : 'pet-bubble pet-bubble-pill'
+            }
             onPointerEnter={() => hit(true)}
             onPointerLeave={() => hit(false)}
           >
-            <button className="bubble-content" disabled={opening} onClick={() => void openConversation()}>
+            <button
+              className="bubble-content"
+              disabled={opening}
+              onClick={() => {
+                if (!hasOfficialBubble) {
+                  setReaction(null);
+                  call('chat');
+                  return;
+                }
+                void openConversation();
+              }}
+            >
               {bubbleText}
             </button>
-            {sourceReason && state.notice && !delivery && (
+            {hasOfficialBubble && sourceReason && state.notice && !delivery && (
               <small role="note" aria-label="话题来源">{sourceReason.slice(0, 80)}</small>
             )}
             {hasFooterControls && (
@@ -421,7 +476,7 @@ export function PetSurface() {
                 )}
               </div>
             )}
-            {(state.notice || openError) && !delivery && (
+            {hasOfficialBubble && (state.notice || openError) && !delivery && (
               <button
                 className="bubble-dismiss"
                 aria-label="暂时不聊"
@@ -446,29 +501,49 @@ export function PetSurface() {
         <button
           className="pet-touch"
           data-pet-hit
-          aria-label="打开快速聊天，拖动可移动桌宠"
+          aria-label="单击打开快速聊天，双击轻戳互动，拖动可移动桌宠"
           onPointerDown={event => {
             if (event.button !== 0) return;
             event.currentTarget.setPointerCapture(event.pointerId);
-            drag.current = { x: event.screenX, y: event.screenY, moved: false };
+            drag.current = { x: event.screenX, y: event.screenY, lastX: event.screenX, lastY: event.screenY, dist: 0, moved: false };
             call('drag-start');
           }}
           onPointerMove={event => {
             if (drag.current) {
+              drag.current.dist += Math.hypot(event.screenX - drag.current.lastX, event.screenY - drag.current.lastY);
+              drag.current.lastX = event.screenX;
+              drag.current.lastY = event.screenY;
               if (Math.hypot(event.screenX - drag.current.x, event.screenY - drag.current.y) > 4) drag.current.moved = true;
               if (drag.current.moved) call('drag-move');
             }
           }}
           onPointerUp={() => {
             const moved = drag.current?.moved;
+            const dist = drag.current?.dist ?? 0;
             drag.current = null;
             call('drag-end');
-            if (!moved) call('chat');
+            if (moved) {
+              if (dist > 260 && Date.now() - lastShakeAt.current > 45_000) {
+                lastShakeAt.current = Date.now();
+                triggerReaction('shake');
+              }
+              return;
+            }
+            if (clickTimer.current) {
+              clearTimeout(clickTimer.current);
+              clickTimer.current = null;
+              triggerReaction(isLateNight(new Date().getHours()) ? 'late_night' : 'poke');
+            } else {
+              clickTimer.current = setTimeout(() => {
+                clickTimer.current = null;
+                call('chat');
+              }, 220);
+            }
           }}
           onPointerCancel={() => { drag.current = null; call('drag-end'); }}
           onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') call('chat'); }}
         >
-          <PetSprite preferences={state.preferences} activity={state.activity} />
+          <PetSprite preferences={state.preferences} activity={displayActivity} />
         </button>
 
         {hovered && !drag.current && (
@@ -651,6 +726,16 @@ export function QuickChat() {
   const [tab, setTab] = useState<'chat' | 'briefing'>('chat');
   const background = state.tasks.filter((task: TurnState) => task.lane === 'background' && ['queued', 'running'].includes(task.status));
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.isComposing && state.approvals.length === 0) {
+        void window.lobuddy?.windowAction('hide').catch(() => undefined);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [state.approvals.length]);
+
   return (
     <div className="quick-chat">
       <header>
@@ -679,20 +764,29 @@ export function QuickChat() {
         <QuickBriefing focus={companion.focus} />
       ) : (
         <>
-          <ProjectSelector sessionId={state.selected} connected={state.connected} />
           <Conversation
             sessionId={state.selected}
             compact
             messages={state.messages}
             tasks={state.tasks.filter(task => task.session_id === state.selected)}
             onCancel={state.cancel}
+            companionName={companion.name}
+            companionPreferences={companion.preferences}
           />
-          <div className="quick-task">
-            <Icon name="work" size={14} />
-            <span>{background.length ? `${background.length} 个后台任务进行中` : '暂时没有后台任务'}</span>
-          </div>
+          {background.length > 0 && (
+            <div className="quick-task">
+              <Icon name="work" size={14} />
+              <span>{background.length} 个后台任务进行中</span>
+            </div>
+          )}
           <VoiceControls session={state.selected} create={state.create} />
-          <Composer compact key={state.selected} disabled={!state.connected} onSend={state.send} />
+          <Composer
+            compact
+            key={state.selected}
+            disabled={!state.connected}
+            onSend={state.send}
+            projectSlot={<ProjectSelector inline compact sessionId={state.selected} connected={state.connected} />}
+          />
         </>
       )}
       <ApprovalDialog approval={state.approvals[0]} onResolve={state.approve} />

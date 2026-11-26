@@ -196,6 +196,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     },
     'companionship.poll': () => { delivery.poll(); return companionship.poll(focus.active,tasks.busy || voiceActive() || tasks.approvals.list().length > 0); },
     'companion.get': () => appearance.value, 'companion.save': p => appearance.save(p), 'companion.import': p => appearance.importImage(p.path),
+    'companion.import_avatar': p => appearance.importAvatar(p.path),
     'theme.list': () => themes.list(), 'theme.save': p => themes.save(p),
     'theme.apply': async p => { await themes.apply(p.theme_id); return { applied: true }; },
     'theme.delete': p => ({ deleted: themes.remove(p.theme_id) }), 'theme.from_image': p => themes.fromImage(p.image_id),

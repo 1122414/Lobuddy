@@ -210,6 +210,9 @@ export async function createApplicationService(input: unknown, publish: (event: 
     };
     const broadcastConfig = [
       'companion.save',
+      'companion.import',
+      'companion.import_avatar',
+      'settings.patch',
       'theme.apply',
       'companionship.configure',
       'care.configure',

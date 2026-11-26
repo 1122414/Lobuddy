@@ -1,25 +1,120 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectView, SourceShare, SourceView } from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
+import { Icon } from './Icon';
 import { Actions, Card, Chip, Empty, Field, Group, Meta, PageShell, Row } from './ui';
 
 const labels = { material: '资料', recent: '明确近况', decision: '决定', pending: '未完事项', shared: '共同经历' };
 const status = { active: '可使用', changed: '文件已变更', missing: '来源不可用', expired: '已到期', forgotten: '已遗忘' };
 
-export function ProjectSelector({ sessionId, connected = true }: { sessionId: string; connected?: boolean }) {
+export function ProjectSelector({
+  sessionId,
+  connected = true,
+  inline = false,
+  compact = false,
+}: {
+  sessionId: string;
+  connected?: boolean;
+  inline?: boolean;
+  compact?: boolean;
+}) {
   const [projects, setProjects] = useState<ProjectView[]>([]);
   const [selected, setSelected] = useState('');
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
+  const [open, setOpen] = useState(false);
+
   useEffect(() => {
     if (!connected) return;
     let alive = true;
-    void Promise.all([request('project.list', {}), sessionId ? request('project.selection', { session_id: sessionId }) : Promise.resolve({ project_id: '', revision: 0 })])
-      .then(([values, bound]) => { if (alive) { setProjects(values); setSelected(bound.project_id); setRevision(bound.revision); setError(''); } })
+    void Promise.all([
+      request('project.list', {}),
+      sessionId ? request('project.selection', { session_id: sessionId }) : Promise.resolve({ project_id: '', revision: 0 }),
+    ])
+      .then(([values, bound]) => {
+        if (alive) {
+          setProjects(values);
+          setSelected(bound.project_id);
+          setRevision(bound.revision);
+          setError('');
+        }
+      })
       .catch(e => { if (alive) setError(errorText(e)); });
     return () => { alive = false; };
   }, [sessionId, connected]);
-  return <div className="project-selector"><label>本次关联项目<select aria-label="本次关联项目" disabled={!sessionId} value={selected} onChange={event => { const id = event.target.value; void request('project.bind', { session_id: sessionId, project_id: id, revision }).then(value => { setRevision(value.revision); setSelected(id); setError(''); }).catch(e => setError(errorText(e))); }}><option value="">不关联项目</option>{projects.map(item => <option key={item.id} value={item.id}>{item.name} · {item.id.slice(0, 6)}{item.status !== 'active' ? '（暂停或结束）' : ''}</option>)}</select></label>{error && <p role="alert">{error}</p>}</div>;
+
+  const bind = (id: string) => {
+    void request('project.bind', { session_id: sessionId, project_id: id, revision })
+      .then(value => {
+        setRevision(value.revision);
+        setSelected(id);
+        setError('');
+        setOpen(false);
+      })
+      .catch(e => setError(errorText(e)));
+  };
+
+  if (inline) {
+    const current = projects.find(item => item.id === selected);
+    return (
+      <div className={`project-inline${selected ? ' bound' : ''}`}>
+        <button
+          type="button"
+          className={`project-pill-btn${selected ? ' active' : ''}`}
+          aria-expanded={open}
+          aria-label="本次关联项目"
+          title={current ? `当前关联项目：${current.name}` : '关联项目上下文'}
+          disabled={!sessionId}
+          onClick={() => setOpen(v => !v)}
+        >
+          <Icon name="projects" size={14} />
+          {!compact && <span>{current ? current.name : '项目'}</span>}
+          {compact && current && <span className="project-pill-name">{current.name}</span>}
+        </button>
+        {open && (
+          <div className="project-popover" role="dialog" aria-label="选择关联项目">
+            <select
+              aria-label="本次关联项目"
+              disabled={!sessionId}
+              value={selected}
+              onChange={event => bind(event.target.value)}
+            >
+              <option value="">不关联项目</option>
+              {projects.map(item => (
+                <option key={item.id} value={item.id}>
+                  {item.name} · {item.id.slice(0, 6)}{item.status !== 'active' ? '（暂停或结束）' : ''}
+                </option>
+              ))}
+            </select>
+            {projects.length === 0 && <small className="quiet">暂无项目，可在「记忆与画像」中新建。</small>}
+            {error && <small role="alert" className="error-inline">{error}</small>}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="project-selector">
+      <label>
+        本次关联项目
+        <select
+          aria-label="本次关联项目"
+          disabled={!sessionId}
+          value={selected}
+          onChange={event => bind(event.target.value)}
+        >
+          <option value="">不关联项目</option>
+          {projects.map(item => (
+            <option key={item.id} value={item.id}>
+              {item.name} · {item.id.slice(0, 6)}{item.status !== 'active' ? '（暂停或结束）' : ''}
+            </option>
+          ))}
+        </select>
+      </label>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
 }
 
 export function ProjectsPanel({ sessionId }: { sessionId: string }) {

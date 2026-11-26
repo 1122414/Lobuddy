@@ -17,12 +17,14 @@ import {
   type PetAtlasMode,
   type UiThemePrefs,
 } from '../theme';
+import { CompanionAvatar } from './CompanionAvatar';
 import { Icon } from './Icon';
 import { Actions, Card, Field, PageShell, Row } from './ui';
 
 const previewStates: PetActivity[] = ['quiet', 'listening', 'thinking', 'speaking', 'executing', 'approval', 'error'];
 
 export function CompanionPanel() {
+  const { name: companionName } = useCompanion();
   const [draft, setDraft] = useState<CompanionPreferences>({});
   const [status, setStatus] = useState<WindowStatus>();
   const [notice, setNotice] = useState('');
@@ -232,6 +234,59 @@ export function CompanionPanel() {
                 )}
               </div>
             )}
+
+            <div className="avatar-config-box">
+              <CompanionAvatar preferences={draft} name={companionName} size="lg" />
+              <div className="avatar-config-copy">
+                <strong>聊天与侧栏头像</strong>
+                <small>
+                  {draft.avatar_image_id
+                    ? '当前使用自定义聊天头像；清空后将自动截取当前桌宠形象。'
+                    : `当前自动跟随桌宠形象；无图时兜底显示「${Array.from(companionName.trim())[0] || '伴'}」。`}
+                </small>
+                <div className="avatar-config-actions">
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    disabled={busy}
+                    onClick={() => {
+                      setBusy(true);
+                      void window.lobuddy?.pickAvatar()
+                        .then(value => {
+                          if (value) {
+                            setDraft(value);
+                            setNotice('聊天头像已更新，所有对话窗口已立即生效。');
+                          }
+                        })
+                        .catch(error => setNotice(errorText(error)))
+                        .finally(() => setBusy(false));
+                    }}
+                  >
+                    <Icon name="image" size={15} />
+                    {draft.avatar_image_id ? '更换聊天头像' : '上传聊天头像'}
+                  </button>
+                  {draft.avatar_image_id && (
+                    <button
+                      type="button"
+                      className="ghost-link"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        void request('companion.save', { ...draft, avatar_image_id: null })
+                          .then(saved => {
+                            setDraft(saved);
+                            setNotice('已恢复跟随当前桌宠形象作为头像。');
+                          })
+                          .catch(error => setNotice(errorText(error)))
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      恢复跟随桌宠
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
 
             <div className="rows">
               <Row label={<>大小 · {Math.round((draft.scale ?? 1) * 100)}%</>}>

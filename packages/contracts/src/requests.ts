@@ -16,6 +16,7 @@ import {
 } from './butler.js';
 
 export const requestSchemas = {
+  "companion.import_avatar": models.ImageImportSchema,
   "briefing.preferences.get": models.EmptySchema,
   "briefing.preferences.reset": BriefingPreferencesResetSchema,
   "watchlist.list": models.EmptySchema,

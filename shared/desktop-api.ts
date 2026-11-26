@@ -15,6 +15,7 @@ export interface DesktopAPI {
   windowStatus(): Promise<WindowStatus>;
   petHitTest(interactive: boolean): Promise<void>;
   pickPet(): Promise<CompanionPreferences | null>;
+  pickAvatar(): Promise<CompanionPreferences | null>;
   request<M extends keyof ParametersByMethod>(method: M, params: ParametersByMethod[M], id: string): Promise<ResultsByMethod[M]>;
   subscribe(listener: (event: ServiceEvent) => void): () => void;
   onStatus(listener: (connected: boolean) => void): () => void;

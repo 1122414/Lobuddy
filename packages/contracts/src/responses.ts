@@ -17,6 +17,7 @@ export const ApprovalSchema = z.strictObject({ "approval_id": z.string(), "turn_
 export const HealthSchema = z.strictObject({ "protocol": z.number(), "engine": z.string(), "connected": z.boolean(), "voice_available": z.boolean(), "model_configured": z.boolean() });
 export const FocusSchema = z.strictObject({ "completed_count": z.number().optional(), "state": z.string(), "seconds_remaining": z.number() });
 export const responseSchemas = {
+  "companion.import_avatar": models.CompanionPreferencesSchema,
   "briefing.preferences.get": BriefingPreferencesSchema,
   "briefing.preferences.reset": BriefingPreferencesSchema,
   "watchlist.list": z.array(WatchItemSchema).max(50),

@@ -10,6 +10,7 @@ const api: DesktopAPI = {
   windowStatus: () => ipcRenderer.invoke('window:status'),
   petHitTest: interactive => ipcRenderer.invoke('pet:hit', interactive),
   pickPet: () => ipcRenderer.invoke('pet:pick'),
+  pickAvatar: () => ipcRenderer.invoke('pet:pickAvatar'),
   configureCredential: account => ipcRenderer.invoke('credential:configure', account),
   restart: () => ipcRenderer.invoke('app:restart'),
   pickImage: () => ipcRenderer.invoke('image:pick'),

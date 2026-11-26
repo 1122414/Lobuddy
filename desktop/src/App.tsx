@@ -74,6 +74,8 @@ export function App() {
         page={page}
         connected={state.connected}
         activeTaskCount={activeTaskCount}
+        companionName={companion.name}
+        companionPreferences={companion.preferences}
         onSelect={select}
         onCreate={() => {
           void state.create().then(() => setPage('chat')).catch(() => undefined);
@@ -124,14 +126,20 @@ export function App() {
           <DelegationsPanel />
         ) : page === 'chat' ? (
           <div className="chat-workspace">
-            <ProjectSelector sessionId={state.selected} connected={state.connected} />
             <Conversation
               sessionId={state.selected}
               messages={state.messages}
               tasks={state.tasks.filter(task => task.session_id === state.selected)}
               onCancel={state.cancel}
+              companionName={companion.name}
+              companionPreferences={companion.preferences}
             />
-            <Composer key={state.selected} disabled={!state.connected} onSend={state.send} />
+            <Composer
+              key={state.selected}
+              disabled={!state.connected}
+              onSend={state.send}
+              projectSlot={<ProjectSelector inline sessionId={state.selected} connected={state.connected} />}
+            />
           </div>
         ) : page === 'tasks' ? (
           <TaskList tasks={state.tasks} onCancel={state.cancel} onSelect={select} />

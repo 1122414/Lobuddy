@@ -35,7 +35,7 @@ app.whenReady().then(async () => {
       const id = url.pathname.slice(1);
       try {
         const info = await service.request('companion.get', {}, crypto.randomUUID());
-        if (info.image_id !== id) return new Response('Not found', { status: 404 });
+        if (info.image_id !== id && info.avatar_image_id !== id) return new Response('Not found', { status: 404 });
         const file = await open(join(data, 'pet-images', id), constants.O_RDONLY | constants.O_NOFOLLOW);
         try {
           const stat = await file.stat();
@@ -88,7 +88,7 @@ app.whenReady().then(async () => {
       if (surface === 'pet' || !params || typeof params !== 'object') throw Error('Invalid activity');
       params = { ...params, client: surface === 'manage' ? 'manage' : 'quick' };
     }
-    if (['source.import_file', 'runtime.power', 'companionship.trigger', 'companionship.visibility', 'companion.import', 'image.import', 'credential.configure'].includes(method)) throw new Error('Use native configuration entry');
+    if (['source.import_file', 'runtime.power', 'companionship.trigger', 'companionship.visibility', 'companion.import', 'companion.import_avatar', 'image.import', 'credential.configure'].includes(method)) throw new Error('Use native configuration entry');
     return service.request(method, params, id);
   });
   ipcMain.handle('credential:configure', (event, account: unknown) => {
@@ -114,6 +114,13 @@ app.whenReady().then(async () => {
     if (result.canceled || !result.filePaths[0]) return null;
     trusted(event);
     return service.request('companion.import', { path: result.filePaths[0] }, crypto.randomUUID());
+  });
+  ipcMain.handle('pet:pickAvatar', async event => {
+    trusted(event);
+    const result = await dialog.showOpenDialog(windows.senderWindow(event), { title: '选择聊天头像图片（不超过 5 MB）', properties: ['openFile'], filters: [{ name: '图片与动图', extensions: ['png', 'apng', 'jpg', 'jpeg', 'gif', 'webp'] }] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    trusted(event);
+    return service.request('companion.import_avatar', { path: result.filePaths[0] }, crypto.randomUUID());
   });
   ipcMain.handle('image:pick', async event => {
     trusted(event);

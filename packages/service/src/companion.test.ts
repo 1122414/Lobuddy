@@ -7,8 +7,10 @@ import { MemoryItemSchema, CompanionPolicySchema } from '@lobuddy/contracts';
 import { FocusTimer } from '@lobuddy/domain';
 import { Store } from './storage/database.js';
 import { MemoryRepository } from './storage/memory.js';
+import sharp from 'sharp';
 import { MemoryProjection } from './knowledge/projection.js';
 import { Companionship, proactiveInstruction } from './companion/policy.js';
+import { CompanionAppearance } from './companion/appearance.js';
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'lobuddy-companion-ts-'));
   const store = new Store(join(root, 'data/lobuddy.db'), { create: true }); await mkdir(join(root, 'workspace'));
@@ -173,5 +175,22 @@ test('generated memory projections clear the last fact, preserve handwritten emp
     await rm(join(f.root, 'data/memory'), { recursive: true }); await mkdir(join(f.root, 'outside'));
     await symlink(join(f.root, 'outside'), join(f.root, 'data/memory'));
     assert.throws(() => p.refresh([item]), /符号链接/);
+  } finally { await f.close(); }
+});
+test('dedicated chat avatar can be imported independently of pet sprite, validated and cleared', async () => {
+  const f = await fixture();
+  try {
+    const appearance = new CompanionAppearance(f.store, join(f.root, 'data'));
+    await appearance.initialize();
+    const avatarPath = join(f.root, 'avatar.png');
+    await sharp({ create: { width: 64, height: 64, channels: 4, background: { r: 120, g: 180, b: 220, alpha: 1 } } }).png().toFile(avatarPath);
+    const saved = await appearance.importAvatar(avatarPath);
+    assert.equal(saved.sprite, 'skadi-v2');
+    assert.match(saved.avatar_image_id ?? '', /^[a-f0-9]{64}$/);
+    const reloaded = new CompanionAppearance(f.store, join(f.root, 'data'));
+    assert.equal(reloaded.value.avatar_image_id, saved.avatar_image_id);
+    await assert.rejects(() => appearance.save({ ...saved, avatar_image_id: 'a'.repeat(64) }));
+    const cleared = await appearance.save({ ...saved, avatar_image_id: null });
+    assert.equal(cleared.avatar_image_id, null);
   } finally { await f.close(); }
 });

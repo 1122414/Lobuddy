@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { ChatSession } from '../../../shared/desktop-protocol';
+import type { ChatSession, CompanionPreferences } from '../../../shared/desktop-protocol';
 import { request } from '../api';
 import { activeAtmosphere, ATMOSPHERE_THEMES, readUiThemePrefs, subscribeUiPrefs, writeUiThemePrefs } from '../theme';
+import { CompanionAvatar } from './CompanionAvatar';
 import { Icon, type IconName } from './Icon';
 import type { Page } from './KnowledgePanel';
 
@@ -28,6 +29,8 @@ export function Sidebar({
   page,
   connected,
   activeTaskCount = 0,
+  companionName = 'Lobuddy',
+  companionPreferences,
   onCreate,
   onSelect,
   onPage,
@@ -37,6 +40,8 @@ export function Sidebar({
   page: Page;
   connected: boolean;
   activeTaskCount?: number;
+  companionName?: string;
+  companionPreferences?: CompanionPreferences;
   onCreate: () => void;
   onSelect: (id: string) => void;
   onPage: (page: Page) => void;
@@ -64,8 +69,8 @@ export function Sidebar({
     <aside className="sidebar">
       <div className="sidebar-brand-row">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">L</span>
-          <span>Lobuddy</span>
+          <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" className="brand-avatar" />
+          <span className="brand-name">{companionName}</span>
         </div>
         <div className="sidebar-tools">
           <button
