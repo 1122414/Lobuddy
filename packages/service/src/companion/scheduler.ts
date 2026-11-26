@@ -16,8 +16,11 @@ export class LocalScheduler {
   private closed = false;
   private timer?: ReturnType<typeof setInterval>;
   private pending?: Promise<void>;
+  private readonly startedAt = Date.now();
   voiceActive = () => false;
   stopVoice = async () => {};
+  onIdleTick?: () => Promise<unknown>;
+  onPower?: (suspended: boolean) => void;
   constructor(readonly tasks: TaskCoordinator,readonly companion: Awaited<ReturnType<typeof createCompanionServices>>,
     readonly settings: () => RuntimeSettings,credentials: () => { key: string; secrets: string[] },client?: JevClient) {
     this.notifications = new NotificationRepository(tasks.delegations.store);
@@ -59,12 +62,16 @@ export class LocalScheduler {
       } catch { this.tasks.delegations.review(dispatch.delegationId,'调度条件已变化，未自动重试，请核对范围和授权'); }
       finally { this.repo.dispatched(dispatch.trigger); }
     }
+    if (this.onIdleTick && Date.now() - this.startedAt >= 30_000) {
+      void this.onIdleTick().catch(() => {});
+    }
   }
   async power(suspended: boolean): Promise<void> {
     this.suspended = suspended;
     this.companion.delivery.suspended = suspended;
     if (suspended) this.companion.delivery.hide();
     this.companion.discovery.power(suspended);
+    this.onPower?.(suspended);
     if (suspended) {
       await this.decisions.stop(); await this.stopVoice();
       for (const state of this.tasks.activeStates()) await this.tasks.cancel(state.turn_id);
@@ -73,6 +80,7 @@ export class LocalScheduler {
   }
   async close(): Promise<void> {
     this.closed = true; if (this.timer) clearInterval(this.timer);
+    this.onPower?.(true);
     await this.decisions.stop(true); await this.pending; this.repo.release();
   }
 }

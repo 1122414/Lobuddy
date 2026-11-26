@@ -1,4 +1,7 @@
 import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import {
   MediaLensConfigSchema,
   MediaLensHealthSchema,
@@ -16,8 +19,47 @@ export interface MediaProfileEntry {
   published_at?: number;
 }
 
-const MAX_RESPONSE_BYTES = 64 * 1024;
+const MAX_RESPONSE_BYTES = 256 * 1024;
 const UNSAFE_COMMAND = /[\r\n\0|;&`$<>]/;
+const BLOCKED_PLUGIN_ENV_KEYS = new Set([
+  'LLM_API_KEY',
+  'LLM_MULTIMODAL_API_KEY',
+  'FISH_API_KEY',
+  'TYPESAFE_API_KEY',
+  'BOCHA_API_KEY',
+  'TAVILY_API_KEY',
+  'OPENAI_API_KEY',
+  'DEEPSEEK_API_KEY',
+  'ANTHROPIC_API_KEY',
+]);
+
+export function buildSafePluginEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue;
+    if (BLOCKED_PLUGIN_ENV_KEYS.has(key.toUpperCase())) continue;
+    env[key] = value;
+  }
+  const extraPaths = [
+    join(homedir(), '.local', 'bin'),
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+  ];
+  const existing = (env.PATH ?? '/usr/bin:/bin').split(':').filter(Boolean);
+  for (const dir of extraPaths) {
+    if (!existing.includes(dir)) existing.unshift(dir);
+  }
+  env.PATH = existing.join(':');
+  return env;
+}
+
+export function resolvePluginCommand(rawCommand: string): string {
+  const cmd = rawCommand.trim();
+  if (!cmd || cmd.includes('/') || cmd.includes('\\')) return cmd;
+  const localBin = join(homedir(), '.local', 'bin', cmd);
+  if (existsSync(localBin)) return localBin;
+  return cmd;
+}
 
 interface JsonRpcResponse {
   id?: number | string;
@@ -114,7 +156,7 @@ export class AgentMediaLensService {
   }
 
   async listProfile(target: string, limit = 5, signal?: AbortSignal): Promise<MediaProfileEntry[]> {
-    const raw = await this.callTool('media_list_profile', { target, limit }, signal);
+    const raw = await this.callTool('media_list_profile', { url: target, count: limit }, signal);
     try {
       const parsed = JSON.parse(raw) as unknown;
       const list = Array.isArray(parsed)
@@ -127,17 +169,33 @@ export class AgentMediaLensService {
         if (!item || typeof item !== 'object') continue;
         const record = item as Record<string, unknown>;
         const title = typeof record.title === 'string' ? record.title.trim() : '';
-        const summary = typeof record.summary === 'string'
+        let summary = typeof record.summary === 'string'
           ? record.summary.trim()
           : typeof record.description === 'string'
             ? record.description.trim()
             : '';
+        if (!summary) {
+          const meta: string[] = [];
+          if (typeof record.author === 'string' && record.author.trim()) meta.push(`作者：${record.author.trim()}`);
+          if (typeof record.duration === 'number' && Number.isFinite(record.duration) && record.duration > 0) {
+            const mins = Math.floor(record.duration / 60);
+            const secs = Math.round(record.duration % 60);
+            meta.push(`时长：${mins > 0 ? `${mins}分${secs}秒` : `${secs}秒`}`);
+          }
+          const stats = record.stats && typeof record.stats === 'object' ? (record.stats as Record<string, unknown>) : null;
+          if (stats) {
+            if (typeof stats.views === 'number') meta.push(`播放：${stats.views}`);
+            if (typeof stats.likes === 'number') meta.push(`点赞：${stats.likes}`);
+          }
+          summary = meta.join(' · ');
+        }
         const url = typeof record.url === 'string' ? record.url.trim() : '';
         if (!title || SECRETS.test(`${title}\n${summary}`)) continue;
-        const published = typeof record.published_at === 'number'
-          ? record.published_at
-          : typeof record.published_at === 'string' && Number.isFinite(Date.parse(record.published_at))
-            ? Math.floor(Date.parse(record.published_at) / 1000)
+        const rawPublished = record.published_at ?? record.publishedAt;
+        const published = typeof rawPublished === 'number'
+          ? (rawPublished > 1e12 ? Math.floor(rawPublished / 1000) : Math.floor(rawPublished))
+          : typeof rawPublished === 'string' && Number.isFinite(Date.parse(rawPublished))
+            ? Math.floor(Date.parse(rawPublished) / 1000)
             : undefined;
         entries.push({ title, summary, url, published_at: published });
       }
@@ -150,7 +208,7 @@ export class AgentMediaLensService {
   }
 
   async inspect(
-    action: 'list_profile' | 'analyze' | 'get_moment',
+    action: 'list_profile' | 'analyze' | 'get_moment' | 'resolve' | 'get_task' | 'get_result' | 'get_transcript',
     target: string,
     limit = 5,
     timestampSeconds?: number,
@@ -165,16 +223,16 @@ export class AgentMediaLensService {
       });
     }
     try {
-      const toolName = action === 'list_profile'
-        ? 'media_list_profile'
-        : action === 'analyze'
-          ? 'media_analyze'
-          : 'media_get_moment';
-      const args: Record<string, unknown> = action === 'list_profile'
-        ? { target, limit }
-        : action === 'get_moment'
-          ? { target, ...(timestampSeconds !== undefined ? { timestamp_seconds: timestampSeconds } : {}) }
-          : { target };
+      const toolMap: Record<typeof action, { name: string; args: Record<string, unknown> }> = {
+        list_profile: { name: 'media_list_profile', args: { url: target, count: limit } },
+        resolve: { name: 'media_resolve', args: { url: target } },
+        analyze: { name: 'media_analyze', args: { url: target } },
+        get_task: { name: 'media_get_task', args: { taskId: target } },
+        get_result: { name: 'media_get_result', args: { taskId: target } },
+        get_transcript: { name: 'media_get_transcript', args: { taskId: target } },
+        get_moment: { name: 'media_get_moment', args: { taskId: target, timestamp: timestampSeconds ?? 0 } },
+      };
+      const { name: toolName, args } = toolMap[action];
       const text = await this.callTool(toolName, args, signal);
       if (SECRETS.test(text)) throw Error('返回内容包含敏感凭据模式，已拦截');
       return JSON.stringify({
@@ -211,8 +269,9 @@ export class AgentMediaLensService {
         reject(Error('操作已取消'));
         return;
       }
-      const child = spawn(cfg.command.trim(), cfg.args, {
+      const child = spawn(resolvePluginCommand(cfg.command), cfg.args, {
         shell: false,
+        env: buildSafePluginEnv(),
         stdio: ['pipe', 'pipe', 'pipe'],
       });
       let settled = false;

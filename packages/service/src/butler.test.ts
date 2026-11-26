@@ -589,3 +589,160 @@ test('WatchlistService performs cross-watch deduplication, parallel error isolat
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('AgentMediaLensService sends v0.6 parameter names (url/count/taskId/timestamp) and parses publishedAt and stats', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'lobuddy-lens-v06-'));
+  const store = new Store(join(root, 'lobuddy.db'), { create: true });
+  try {
+    const mockServer = join(root, 'mock-v06.mjs');
+    await writeFile(mockServer, `
+      import { createInterface } from 'node:readline';
+      const rl = createInterface({ input: process.stdin });
+      rl.on('line', line => {
+        if (!line.trim()) return;
+        const msg = JSON.parse(line);
+        if (msg.method === 'initialize') {
+          process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result: { protocolVersion: '2024-11-05', capabilities: { tools: {} } } }) + '\\n');
+        } else if (msg.method === 'tools/call') {
+          const { name, arguments: args } = msg.params;
+          if (name === 'media_list_profile') {
+            if (typeof args.url !== 'string' || typeof args.count !== 'number') {
+              process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { message: 'missing url/count' } }) + '\\n');
+              return;
+            }
+            process.stdout.write(JSON.stringify({
+              jsonrpc: '2.0',
+              id: msg.id,
+              result: {
+                content: [{ type: 'text', text: JSON.stringify({
+                  items: [{
+                    id: 'BV1ark',
+                    title: '明日方舟新SideStory前瞻PV',
+                    url: 'https://www.bilibili.com/video/BV1ark/',
+                    author: '明日方舟',
+                    publishedAt: '2026-11-25T10:00:00Z',
+                    duration: 185,
+                    stats: { views: 120000, likes: 18000 },
+                  }],
+                }) }],
+              },
+            }) + '\\n');
+          } else if (name === 'media_get_moment') {
+            if (typeof args.taskId !== 'string' || typeof args.timestamp !== 'number') {
+              process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { message: 'missing taskId/timestamp' } }) + '\\n');
+              return;
+            }
+            process.stdout.write(JSON.stringify({
+              jsonrpc: '2.0',
+              id: msg.id,
+              result: { content: [{ type: 'text', text: JSON.stringify({ taskId: args.taskId, timestamp: args.timestamp }) }] },
+            }) + '\\n');
+          } else {
+            process.stdout.write(JSON.stringify({
+              jsonrpc: '2.0',
+              id: msg.id,
+              result: { content: [{ type: 'text', text: JSON.stringify({ called: name, args }) }] },
+            }) + '\\n');
+          }
+        }
+      });
+    `);
+    const lens = new AgentMediaLensService(store);
+    lens.configure({ enabled: true, command: process.execPath, args: [mockServer], timeout_seconds: 15 });
+
+    const items = await lens.listProfile('https://space.bilibili.com/161775300', 4);
+    assert.equal(items.length, 1);
+    assert.equal(items[0]!.title, '明日方舟新SideStory前瞻PV');
+    assert.match(items[0]!.summary, /明日方舟/);
+    assert.match(items[0]!.summary, /3分5秒/);
+    assert.equal(items[0]!.published_at, Math.floor(Date.parse('2026-11-25T10:00:00Z') / 1000));
+
+    const moment = JSON.parse(await lens.inspect('get_moment', 'task-123', 5, 32)) as { available: boolean; result: string };
+    assert.equal(moment.available, true);
+    assert.match(moment.result, /"taskId":"task-123"/);
+    assert.match(moment.result, /"timestamp":32/);
+
+    const resolved = JSON.parse(await lens.inspect('resolve', 'https://www.bilibili.com/video/BV1ark/')) as { available: boolean; result: string };
+    assert.equal(resolved.available, true);
+    assert.match(resolved.result, /"called":"media_resolve"/);
+  } finally {
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('WatchlistService maybeAutoRefresh schedules 4h intervals, respects quiet/suspend and backs off on failure', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'lobuddy-watch-auto-'));
+  const store = new Store(join(root, 'lobuddy.db'), { create: true });
+  try {
+    let now = 1764100000;
+    let shouldFail = false;
+    let fetchCount = 0;
+    const service = new WatchlistService(store, {
+      clock: () => now,
+      fetcher: async url => {
+        fetchCount++;
+        if (shouldFail) throw Error('network down');
+        return {
+          url,
+          contentType: 'application/rss+xml',
+          text: `<rss version="2.0"><channel><title>泰拉公告</title>
+            <item><title>新版本活动公告 ${fetchCount}</title><link>https://example.com/ark/${fetchCount}</link><description>详情</description></item>
+          </channel></rss>`,
+        };
+      },
+    });
+    service.save({
+      id: '',
+      title: '明日方舟',
+      domain: '游戏',
+      keywords: ['活动'],
+      sources: [{ kind: 'rss_atom', target: 'https://example.com/ark.xml', label: '泰拉公告' }],
+      enabled: true,
+    });
+
+    // Quiet mode skips background refresh
+    assert.equal(await service.maybeAutoRefresh({ quiet: true }), null);
+    assert.equal(fetchCount, 0);
+
+    // First due run succeeds and schedules +4h
+    const first = await service.maybeAutoRefresh();
+    assert.ok(first);
+    assert.equal(first!.added, 1);
+    assert.equal(service.autoRefreshState().next_due_at, now + 4 * 3600);
+    assert.equal(service.autoRefreshState().consecutive_failures, 0);
+
+    // Before +4h, subsequent ticks are no-ops
+    now += 3600;
+    assert.equal(await service.maybeAutoRefresh(), null);
+    assert.equal(fetchCount, 1);
+
+    // After +4h with upstream failure, backs off +2h then +6h
+    now += 3 * 3600;
+    shouldFail = true;
+    const failed1 = await service.maybeAutoRefresh();
+    assert.ok(failed1);
+    assert.equal(failed1!.errors.length, 1);
+    assert.equal(service.autoRefreshState().consecutive_failures, 1);
+    assert.equal(service.autoRefreshState().next_due_at, now + 2 * 3600);
+
+    now += 2 * 3600;
+    await service.maybeAutoRefresh();
+    assert.equal(service.autoRefreshState().consecutive_failures, 2);
+    assert.equal(service.autoRefreshState().next_due_at, now + 6 * 3600);
+
+    // Suspend skips background refresh until resumed
+    now += 6 * 3600;
+    shouldFail = false;
+    service.power(true);
+    assert.equal(await service.maybeAutoRefresh(), null);
+    service.power(false);
+    const recovered = await service.maybeAutoRefresh();
+    assert.ok(recovered);
+    assert.equal(recovered!.added, 1);
+    assert.equal(service.autoRefreshState().consecutive_failures, 0);
+  } finally {
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

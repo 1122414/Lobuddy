@@ -145,6 +145,8 @@ export async function createApplicationService(input: unknown, publish: (event: 
       cancel: id => coordinator.cancel(id),
     });
     await speech.initialize(); schedule.voiceActive = () => speech.active; schedule.stopVoice = async () => { await speech.stop(); };
+    schedule.onIdleTick = () => watchlist.maybeAutoRefresh({ quiet: schedule.quiet() });
+    schedule.onPower = suspended => watchlist.power(suspended);
     const recovery = new DelegationRecovery(coordinator,() => storage.settings.effective());
     const handlers: Handlers = { ...storage.handlers, ...companionship.handlers,
       'voice.get': () => speech.view(), 'voice.configure': p => speech.configure(p), 'voice.download': () => speech.download(),

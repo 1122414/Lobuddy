@@ -173,7 +173,7 @@ export const WatchlistToolArgumentsSchema = z.strictObject({
 export type WatchlistToolArguments = z.infer<typeof WatchlistToolArgumentsSchema>;
 
 export const MediaInspectArgumentsSchema = z.strictObject({
-  action: z.enum(['list_profile', 'analyze', 'get_moment']),
+  action: z.enum(['list_profile', 'analyze', 'get_moment', 'resolve', 'get_task', 'get_result', 'get_transcript']),
   target: text(512),
   limit: z.number().int().min(1).max(10).default(5),
   timestamp_seconds: z.number().min(0).max(86400).optional(),

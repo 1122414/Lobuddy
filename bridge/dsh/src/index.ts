@@ -277,7 +277,7 @@ export async function apply(ctx: Context): Promise<void> {
           }, additionalProperties: false }
         : toolName === 'lobuddy_media_inspect'
         ? { type: 'object', properties: {
-            action: { type: 'string', enum: ['list_profile', 'analyze', 'get_moment'] },
+            action: { type: 'string', enum: ['list_profile', 'resolve', 'analyze', 'get_task', 'get_result', 'get_transcript', 'get_moment'] },
             target: { type: 'string', maxLength: 512 },
             limit: { type: 'integer', minimum: 1, maximum: 10 },
             timestamp_seconds: { type: 'number', minimum: 0, maximum: 86400 },

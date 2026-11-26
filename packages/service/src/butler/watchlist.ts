@@ -27,6 +27,15 @@ const MAX_CARDS_PER_WATCH = 40;
 const AUTO_MUTE_DISMISSALS = 3;
 const AUTO_MUTE_SECONDS = 24 * 3600;
 const REFRESH_CONCURRENCY = 2;
+const AUTO_REFRESH_STATE_KEY = 'watchlist_auto_refresh';
+const AUTO_REFRESH_INTERVAL_SECONDS = 4 * 3600;
+const AUTO_REFRESH_BACKOFF_SECONDS = [2 * 3600, 6 * 3600, 12 * 3600] as const;
+
+export interface WatchlistAutoRefreshState {
+  last_refresh_at: number;
+  next_due_at: number;
+  consecutive_failures: number;
+}
 
 const TRACKING_PARAMS = new Set([
   'utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content',
@@ -72,6 +81,9 @@ function clamp(value: number, min: number, max: number): number {
 
 export class WatchlistService {
   private readonly prefs: Preferences;
+  private autoRefreshAbort?: AbortController;
+  private autoRefreshInFlight?: Promise<WatchRefreshResult | null>;
+  private suspended = false;
 
   constructor(
     private readonly store: Store,
@@ -88,6 +100,76 @@ export class WatchlistService {
 
   private now(): number {
     return this.options.clock ? this.options.clock() : Math.floor(Date.now() / 1000);
+  }
+
+  autoRefreshState(): WatchlistAutoRefreshState {
+    const raw = this.prefs.json(AUTO_REFRESH_STATE_KEY);
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+      const record = raw as Record<string, unknown>;
+      return {
+        last_refresh_at: typeof record.last_refresh_at === 'number' && Number.isFinite(record.last_refresh_at) ? record.last_refresh_at : 0,
+        next_due_at: typeof record.next_due_at === 'number' && Number.isFinite(record.next_due_at) ? record.next_due_at : 0,
+        consecutive_failures: typeof record.consecutive_failures === 'number' && Number.isInteger(record.consecutive_failures) && record.consecutive_failures >= 0 ? record.consecutive_failures : 0,
+      };
+    }
+    return { last_refresh_at: 0, next_due_at: 0, consecutive_failures: 0 };
+  }
+
+  private saveAutoRefreshState(state: WatchlistAutoRefreshState): void {
+    this.prefs.set(AUTO_REFRESH_STATE_KEY, JSON.stringify(state));
+  }
+
+  power(suspended: boolean): void {
+    this.suspended = suspended;
+    if (suspended) this.autoRefreshAbort?.abort();
+  }
+
+  maybeAutoRefresh(options: { quiet?: boolean } = {}): Promise<WatchRefreshResult | null> {
+    if (this.autoRefreshInFlight) return this.autoRefreshInFlight;
+    if (this.suspended || options.quiet) return Promise.resolve(null);
+    const enabledCount = this.list().filter(item => item.enabled).length;
+    if (enabledCount === 0) return Promise.resolve(null);
+    const now = this.now();
+    const state = this.autoRefreshState();
+    if (now < state.next_due_at) return Promise.resolve(null);
+
+    const abort = new AbortController();
+    this.autoRefreshAbort = abort;
+    const task = (async (): Promise<WatchRefreshResult | null> => {
+      try {
+        const result = await this.refresh('', abort.signal);
+        if (abort.signal.aborted || this.suspended) return null;
+        const finishedAt = this.now();
+        const totalFailure = result.errors.length > 0 && result.added === 0 && result.skipped === 0 && result.deduplicated === 0;
+        const failures = totalFailure ? state.consecutive_failures + 1 : 0;
+        const delay = totalFailure
+          ? AUTO_REFRESH_BACKOFF_SECONDS[Math.min(failures - 1, AUTO_REFRESH_BACKOFF_SECONDS.length - 1)]!
+          : AUTO_REFRESH_INTERVAL_SECONDS;
+        this.saveAutoRefreshState({
+          last_refresh_at: finishedAt,
+          next_due_at: finishedAt + delay,
+          consecutive_failures: failures,
+        });
+        return result;
+      } catch {
+        if (!abort.signal.aborted && !this.suspended) {
+          const finishedAt = this.now();
+          const failures = state.consecutive_failures + 1;
+          const delay = AUTO_REFRESH_BACKOFF_SECONDS[Math.min(failures - 1, AUTO_REFRESH_BACKOFF_SECONDS.length - 1)]!;
+          this.saveAutoRefreshState({
+            last_refresh_at: state.last_refresh_at,
+            next_due_at: finishedAt + delay,
+            consecutive_failures: failures,
+          });
+        }
+        return null;
+      } finally {
+        if (this.autoRefreshAbort === abort) this.autoRefreshAbort = undefined;
+        this.autoRefreshInFlight = undefined;
+      }
+    })();
+    this.autoRefreshInFlight = task;
+    return task;
   }
 
   preferences(): BriefingPreferences {
