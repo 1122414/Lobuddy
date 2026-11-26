@@ -2,10 +2,42 @@ import { RememberedNotice } from './RelationshipPanel';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { errorText, request } from '../api';
 import Markdown from 'react-markdown';
-import type { ChatMessage, CompanionPreferences, ConfigChangeRecord, TurnState } from '../../../shared/desktop-protocol';
+import type { ChatMessage, CompanionPreferences, ConfigChangeRecord, OnboardingView, PersonaPreset, TurnState } from '../../../shared/desktop-protocol';
 import { CompanionAvatar } from './CompanionAvatar';
 import { ConfigReceiptCard } from './ConfigReceiptCard';
 import { active } from './TaskList';
+
+function friendGreeting(name: string, persona: PersonaPreset, hour: number): { title: string; subtitle: string; quick: string } {
+  const period = hour < 6 ? 'late' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
+  if (persona === 'banter') {
+    if (period === 'late') return { title: `${name} 还醒着呢`, subtitle: '这么晚不睡，在折腾啥呢？来吐槽两句。', quick: '这么晚还醒着，在折腾啥呢？' };
+    if (period === 'morning') return { title: `早呀，${name} 上线了`, subtitle: '今天准备先啃哪块硬骨头？丢给我一起看也行。', quick: '早呀，今天准备先忙啥？' };
+    if (period === 'afternoon') return { title: `${name} 在角落摸鱼呢`, subtitle: '写累了就来聊两句，或者把杂事直接甩给我。', quick: '写累了？来聊两句或者甩个事给我。' };
+    return { title: `忙一天了，${name} 在呢`, subtitle: '要复盘一下今天，还是随便吐槽两句？', quick: '忙一天了，要吐槽还是复盘下？' };
+  }
+  if (persona === 'calm') {
+    if (period === 'late') return { title: `${name} 在`, subtitle: '时间不早了，有事直接说，弄完早点歇着。', quick: '在。有事直接说，弄完早点歇着。' };
+    return { title: `${name} 在`, subtitle: '有事直接丢过来，或者随便聊两句。', quick: '在，说重点或者随便聊聊都行。' };
+  }
+  if (period === 'late') return { title: `夜深啦，${name} 陪着你`, subtitle: '还在忙的话随时喊我，忙完记得早点休息呀。', quick: '这么晚还在忙呀，随时喊我。' };
+  if (period === 'morning') return { title: `早上好，${name} 在呢`, subtitle: '今天想先看点关注的动态，还是直接开始忙？', quick: '早上好呀，今天想先聊点什么？' };
+  if (period === 'afternoon') return { title: `${name} 在桌角蹲着呢`, subtitle: '随口聊两句、丢个提醒，或者一起专注一会儿都行。', quick: '在呢，想聊点什么还是丢件事给我？' };
+  return { title: `晚上好，${name} 在呢`, subtitle: '今天过得怎么样？想聊聊还是让我帮你理理近期进度？', quick: '晚上好呀，今天过得怎么样？' };
+}
+
+function buildStarterChips(onboarding?: OnboardingView | null): string[] {
+  const chips: string[] = [];
+  if ((onboarding?.watchlist_count ?? 0) > 0) {
+    chips.push('看看我关注的今天有啥新动态');
+  }
+  const firstFocus = onboarding?.profile.user_focus?.[0];
+  if (firstFocus) {
+    chips.push(`聊聊最近在忙的「${firstFocus}」`);
+  }
+  chips.push('我这周都干了些啥');
+  chips.push('陪我专注 25 分钟');
+  return chips.slice(0, 3);
+}
 
 function Content({ text }: { text: string }) {
   return (
@@ -92,6 +124,8 @@ export function Conversation({
   compact = false,
   companionName = 'Lobuddy',
   companionPreferences,
+  onboarding,
+  onQuickSend,
 }: {
   sessionId: string;
   compact?: boolean;
@@ -100,6 +134,8 @@ export function Conversation({
   onCancel: (id: string) => void;
   companionName?: string;
   companionPreferences?: CompanionPreferences;
+  onboarding?: OnboardingView | null;
+  onQuickSend?: (text: string) => void;
 }) {
   const viewport = useRef<HTMLElement>(null);
   const following = useRef(true);
@@ -107,6 +143,8 @@ export function Conversation({
   const [receipts, setReceipts] = useState<ConfigChangeRecord[]>([]);
   const live = tasks.filter(task => active(task) || task.status === 'cancelled' || (task.status === 'failed' && Boolean(task.error))).reverse();
   const avatarSize = compact ? 'sm' : 'md';
+  const greeting = friendGreeting(companionName, onboarding?.profile.persona_preset ?? 'buddy', new Date().getHours());
+  const starters = buildStarterChips(onboarding);
 
   useEffect(() => {
     let alive = true;
@@ -163,17 +201,37 @@ export function Conversation({
     >
       <RememberedNotice sessionId={sessionId} />
       {!messages.length && !live.length && (
-        <div className={compact ? 'quick-empty message' : 'empty'}>
+        <div className={compact ? 'quick-empty-wrap' : 'empty'}>
           {compact ? (
             <>
-              <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" />
-              <div className="message-content">在呢，想聊点什么？</div>
+              <div className="quick-empty message">
+                <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" />
+                <div className="message-content">{greeting.quick}</div>
+              </div>
+              {onQuickSend && (
+                <div className="starter-chips compact" role="group" aria-label="快捷开场">
+                  {starters.map(prompt => (
+                    <button key={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              )}
             </>
           ) : (
             <div className="empty-friend-hero">
               <CompanionAvatar preferences={companionPreferences} name={companionName} size="lg" />
-              <h2>{companionName} 在呢</h2>
-              <p>随口聊两句，或者丢件事给我帮你盯着都行。</p>
+              <h2>{greeting.title}</h2>
+              <p>{greeting.subtitle}</p>
+              {onQuickSend && (
+                <div className="starter-chips" role="group" aria-label="快捷开场">
+                  {starters.map(prompt => (
+                    <button key={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
+                      {prompt}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

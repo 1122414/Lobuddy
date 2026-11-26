@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ActivityReview, BriefingCard, CompanionNotice, CompanionPreferences, DelegationView, NotificationView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
+import type { ActivityReview, BriefingCard, CompanionNotice, CompanionPreferences, DelegationView, NotificationView, OnboardingView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
 import type { Focus } from '../../shared/desktop-api';
 import { errorText, request } from './api';
 import { ApprovalDialog } from './components/ApprovalDialog';
@@ -50,6 +50,7 @@ export function useCompanion() {
   const [activity, setActivity] = useState<PetActivity>('quiet');
   const [focus, setFocus] = useState<Focus>({ state: 'idle', seconds_remaining: 0 });
   const [notice, setNotice] = useState<CompanionNotice | null>(null);
+  const [onboarding, setOnboarding] = useState<OnboardingView | null>(null);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export function useCompanion() {
       if (loading) return;
       loading = true;
       try {
-        const [config, uiTheme, pet, tasks, approvals, timer, invitation, voice] = await Promise.all([
+        const [config, uiTheme, pet, tasks, approvals, timer, invitation, voice, profileView] = await Promise.all([
           request('companion.get', {}),
           request('config.ui.get', {}).catch(() => null),
           request('pet.get', {}),
@@ -73,8 +74,10 @@ export function useCompanion() {
           request('focus.get', {}),
           document.documentElement.dataset.surface === 'pet' ? request('companionship.poll', {}) : Promise.resolve(null),
           request('voice.get', {}),
+          request('profile.onboarding.get', {}).catch(() => null),
         ]);
         if (!alive) return;
+        if (profileView) setOnboarding(profileView);
         if (uiTheme) {
           const current = readUiThemePrefs();
           if (current.atmosphereId !== uiTheme.atmosphere_id || Math.abs(current.intensity - uiTheme.intensity) > 0.001) {
@@ -124,6 +127,8 @@ export function useCompanion() {
     focus,
     error,
     notice,
+    onboarding,
+    setOnboarding,
     feedback: (action: 'opened' | 'ignored' | 'later' | 'never') => {
       if (notice) {
         setNotice(null);
@@ -322,7 +327,8 @@ export function PetSurface() {
   const prevFocusState = useRef(state.focus.state);
 
   const triggerReaction = (kind: ReactionKind) => {
-    const text = pickReaction(kind, 'buddy', recentReactions.current);
+    const persona = state.onboarding?.profile.persona_preset ?? 'buddy';
+    const text = pickReaction(kind, persona, recentReactions.current);
     recentReactions.current = [...recentReactions.current.slice(-2), text];
     setReaction({ text, id: Date.now() });
     setReactionAnim('speaking');
@@ -532,7 +538,8 @@ export function PetSurface() {
             if (clickTimer.current) {
               clearTimeout(clickTimer.current);
               clickTimer.current = null;
-              triggerReaction(isLateNight(new Date().getHours()) ? 'late_night' : 'poke');
+              const rhythm = state.onboarding?.profile.schedule_rhythm ?? 'regular';
+              triggerReaction(isLateNight(new Date().getHours(), rhythm) ? 'late_night' : 'poke');
             } else {
               clickTimer.current = setTimeout(() => {
                 clickTimer.current = null;
@@ -772,6 +779,8 @@ export function QuickChat() {
             onCancel={state.cancel}
             companionName={companion.name}
             companionPreferences={companion.preferences}
+            onboarding={companion.onboarding}
+            onQuickSend={text => { void state.send(text, 'foreground').catch(() => undefined); }}
           />
           {background.length > 0 && (
             <div className="quick-task">

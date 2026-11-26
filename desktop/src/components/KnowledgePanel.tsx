@@ -3,9 +3,13 @@ import { SkillVersions } from './SkillVersions';
 import { TopicPanel } from './TopicPanel';
 import { RelationshipPanel } from './RelationshipPanel';
 import { useEffect, useState } from 'react';
-import type { MemoryItem, MemoryType, SkillCandidate, SkillDetail, SkillRecord } from '../../../shared/desktop-protocol';
+import type { MemoryItem, MemoryType, OnboardingView, SkillCandidate, SkillDetail, SkillRecord } from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
 import { Actions, Card, Chip, Disclosure, Empty, Field, Meta, PageShell } from './ui';
+
+const PERSONA_NAMES = { banter: '松弛损友', buddy: '日常搭子', calm: '冷静老友' } as const;
+const SCHEDULE_NAMES = { early: '早起型', regular: '常规作息', night_owl: '夜猫子' } as const;
+const CHECKIN_NAMES = { quiet: '安静为主', twice_daily: '早晚碰头', casual: '随缘聊几句' } as const;
 
 const kinds: Record<MemoryType, string> = {
   user_profile: '关于你', system_profile: '关于我', project_memory: '项目',
@@ -16,7 +20,15 @@ const statuses: Record<string, string> = { active: '已启用', disabled: '已�
 const statusTone = (status?: string) => status === 'active' ? 'success' : status === 'needs_review' ? 'warning' : 'neutral';
 export type Page = 'briefing' | 'projects' | 'notifications' | 'delegations' | 'chat' | 'tasks' | 'memory' | 'skills' | 'history' | 'progress' | 'settings' | 'focus' | 'appearance' | 'companionship';
 
-export function KnowledgePanel({ page }: { page: 'memory' | 'skills' }) {
+export function KnowledgePanel({
+  page,
+  onboarding,
+  onEditOnboarding,
+}: {
+  page: 'memory' | 'skills';
+  onboarding?: OnboardingView | null;
+  onEditOnboarding?: () => void;
+}) {
   const [memories, setMemories] = useState<MemoryItem[]>([]);
   const [skills, setSkills] = useState<SkillRecord[]>([]);
   const [candidates, setCandidates] = useState<SkillCandidate[]>([]);
@@ -105,6 +117,28 @@ export function KnowledgePanel({ page }: { page: 'memory' | 'skills' }) {
     description={isMemory ? '你可以随时纠正或删除我记住的内容。' : '只有已启用的技能会参与对话，停用后仍可恢复。'}
     actions={<button className="primary" onClick={create}>{isMemory ? '添加记忆' : '添加技能'}</button>}>
     {error && <p className="error" role="alert">{error}</p>}{notice && <p className="notice" role="status">{notice}</p>}
+    {isMemory && onboarding && (
+      <Card
+        title="初始画像与朋友气质"
+        description={
+          onboarding.profile.completed
+            ? `伙伴「${onboarding.pet_name}」· ${PERSONA_NAMES[onboarding.profile.persona_preset]} · ${SCHEDULE_NAMES[onboarding.profile.schedule_rhythm]} · ${CHECKIN_NAMES[onboarding.profile.checkin_rhythm]}`
+            : '还没完成 30 秒初始画像。定好朋友气质与关注方向后，日常聊起来和主动冒泡都会更合拍。'
+        }
+        actions={onEditOnboarding ? (
+          <button type="button" className="secondary-btn" onClick={onEditOnboarding}>
+            {onboarding.profile.completed ? '编辑初始画像' : '开始设置画像'}
+          </button>
+        ) : undefined}
+      >
+        {onboarding.profile.user_focus.length > 0 && (
+          <div className="tag-picker">
+            {onboarding.profile.user_focus.map(tag => <Chip key={tag} tone="accent">{tag}</Chip>)}
+          </div>
+        )}
+        {onboarding.profile.user_bio && <Meta>近期近况：{onboarding.profile.user_bio}</Meta>}
+      </Card>
+    )}
     <div className="split">
       <div className="detail-stack">
         <input className="search-input" type="search" aria-label="筛选" placeholder={isMemory ? '查找记忆内容' : '查找技能'} value={query} onChange={event => setQuery(event.target.value)} />

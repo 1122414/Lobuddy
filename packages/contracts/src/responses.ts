@@ -4,6 +4,7 @@ import type { Method } from "./requests.js";
 import { DiscoveryViewSchema } from './discovery.js';
 import { CarePolicySchema, CareItemSchema, CareViewSchema } from './care.js';
 import { ConfigChangeRecordSchema, UiThemePreferencesSchema } from './configure.js';
+import { OnboardingViewSchema } from './profile.js';
 import {
   ActivityReviewSchema,
   BriefingCardSchema,
@@ -17,6 +18,8 @@ export const ApprovalSchema = z.strictObject({ "approval_id": z.string(), "turn_
 export const HealthSchema = z.strictObject({ "protocol": z.number(), "engine": z.string(), "connected": z.boolean(), "voice_available": z.boolean(), "model_configured": z.boolean() });
 export const FocusSchema = z.strictObject({ "completed_count": z.number().optional(), "state": z.string(), "seconds_remaining": z.number() });
 export const responseSchemas = {
+  "profile.onboarding.get": OnboardingViewSchema,
+  "profile.onboarding.save": OnboardingViewSchema,
   "companion.import_avatar": models.CompanionPreferencesSchema,
   "briefing.preferences.get": BriefingPreferencesSchema,
   "briefing.preferences.reset": BriefingPreferencesSchema,

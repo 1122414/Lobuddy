@@ -8,6 +8,7 @@ import { DshRuntime, type Engine } from './engine/runtime.js';
 import { RpcFault } from './fault.js';
 import type { Handlers } from './rpc-server.js';
 import { KnowledgeService } from './knowledge/service.js';
+import { OnboardingService } from './knowledge/onboarding.js';
 import { createCompanionServices } from './companion-service.js';
 import { LocalScheduler } from './companion/scheduler.js';
 import { resolveWallTime } from '@lobuddy/domain';
@@ -117,6 +118,13 @@ export async function createApplicationService(input: unknown, publish: (event: 
       publish,
     });
     const configService = configTool;
+    const onboarding = new OnboardingService(storage.store, {
+      settings: storage.settings,
+      knowledge,
+      companionship: companionship.companionship,
+      watchlist,
+      onChanged: scope => configService.emitChanged(scope),
+    });
     const delegations = schedule.delegations;
     delegationTool = new DelegationToolService(delegations, {
       onChanged: scope => configService.emitChanged(scope),
@@ -161,6 +169,11 @@ export async function createApplicationService(input: unknown, publish: (event: 
         const result = storage.settings.patch(params); knowledge.bootstrap();
         configService.emitChanged('settings', { restart_required: result.restart_required });
         return result;
+      },
+      'profile.onboarding.get': () => onboarding.get(),
+      'profile.onboarding.save': async p => {
+        await companionship.learning.activity();
+        return onboarding.save(p);
       },
       'config.ui.get': () => configService.uiPreferences(),
       'config.ui.set': p => configService.setUiPreferences(p),
@@ -212,7 +225,6 @@ export async function createApplicationService(input: unknown, publish: (event: 
       'companion.save',
       'companion.import',
       'companion.import_avatar',
-      'settings.patch',
       'theme.apply',
       'companionship.configure',
       'care.configure',

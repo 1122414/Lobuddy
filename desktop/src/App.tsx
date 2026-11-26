@@ -10,6 +10,7 @@ import { DelegationsPanel } from './components/DelegationsPanel';
 import { HistoryPanel } from './components/HistoryPanel';
 import { KnowledgePanel, type Page } from './components/KnowledgePanel';
 import { NotificationsPanel } from './components/NotificationsPanel';
+import { OnboardingWizard } from './components/OnboardingWizard';
 import { ProgressPanel } from './components/ProgressPanel';
 import { ProjectsPanel, ProjectSelector } from './components/ProjectsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -50,6 +51,7 @@ export function App() {
   const state = useDesktop();
   const companion = useCompanion();
   const [page, setPage] = useState<Page>('chat');
+  const [editingOnboarding, setEditingOnboarding] = useState(false);
   useEngagement(page === 'chat');
 
   const select = (id: string) => {
@@ -126,14 +128,37 @@ export function App() {
           <DelegationsPanel />
         ) : page === 'chat' ? (
           <div className="chat-workspace">
-            <Conversation
-              sessionId={state.selected}
-              messages={state.messages}
-              tasks={state.tasks.filter(task => task.session_id === state.selected)}
-              onCancel={state.cancel}
-              companionName={companion.name}
-              companionPreferences={companion.preferences}
-            />
+            {state.connected
+              && companion.onboarding
+              && !companion.onboarding.profile.completed
+              && !companion.onboarding.profile.dismissed
+              && state.messages.length === 0
+              && state.tasks.filter(task => task.session_id === state.selected).length === 0 ? (
+                <div className="onboarding-stage">
+                  <OnboardingWizard
+                    initial={companion.onboarding}
+                    preferences={companion.preferences}
+                    mode="inline"
+                    onDone={updated => companion.setOnboarding(updated)}
+                    onSkip={() => {
+                      companion.setOnboarding(current => (
+                        current ? { ...current, profile: { ...current.profile, dismissed: true } } : current
+                      ));
+                    }}
+                  />
+                </div>
+              ) : (
+                <Conversation
+                  sessionId={state.selected}
+                  messages={state.messages}
+                  tasks={state.tasks.filter(task => task.session_id === state.selected)}
+                  onCancel={state.cancel}
+                  companionName={companion.name}
+                  companionPreferences={companion.preferences}
+                  onboarding={companion.onboarding}
+                  onQuickSend={text => { void state.send(text, 'foreground').catch(() => undefined); }}
+                />
+              )}
             <Composer
               key={state.selected}
               disabled={!state.connected}
@@ -156,9 +181,26 @@ export function App() {
         ) : page === 'settings' ? (
           <SettingsPanel />
         ) : (
-          <KnowledgePanel key={page} page={page} />
+          <KnowledgePanel
+            key={page}
+            page={page}
+            onboarding={companion.onboarding}
+            onEditOnboarding={() => setEditingOnboarding(true)}
+          />
         )}
       </main>
+      {editingOnboarding && companion.onboarding && (
+        <OnboardingWizard
+          initial={companion.onboarding}
+          preferences={companion.preferences}
+          mode="modal"
+          onDone={updated => {
+            companion.setOnboarding(updated);
+            setEditingOnboarding(false);
+          }}
+          onSkip={() => setEditingOnboarding(false)}
+        />
+      )}
       <ApprovalDialog approval={state.approvals[0]} onResolve={state.approve} />
     </div>
   );

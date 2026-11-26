@@ -16,3 +16,4 @@ export * from './tools.js';
 export * from './jev.js';
 export * from './configure.js';
 export * from './butler.js';
+export * from './profile.js';
