@@ -1,8 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis';
-import { createUserMessage } from '@deepseek-ai/dsh-llm';
+import { createUserMessage, ReasoningEffortId } from '@deepseek-ai/dsh-llm';
 import { text, type ObjectValue } from './transport.js';
 
-/** One auxiliary call, no tools, history or agent retry loop. Python owns its budget. */
+/** One auxiliary call, no tools, history or agent retry loop. The service owns its budget. */
 export class AnalysisCalls {
   private active = new Map<string, AbortController>();
   constructor(private ctx: Context) {}
@@ -12,7 +12,11 @@ export class AnalysisCalls {
   async run(params: ObjectValue): Promise<ObjectValue> {
     const id = text(params.id, 128);
     const prompt = text(params.prompt, 8000);
-    if (Buffer.byteLength(prompt, 'utf8') > 7000 || this.active.size) throw Error('Analysis unavailable');
+    const instructions = params.instructions === undefined ? undefined : text(params.instructions,8000);
+    if (Buffer.byteLength((instructions === undefined ? '' : instructions + '\n') + prompt, 'utf8') > 7000 || this.active.size) throw Error('Analysis unavailable');
+    const maxTokens = params.maxTokens ?? 1024;
+    if (maxTokens !== 1024 && maxTokens !== 2048) throw Error('Analysis unavailable');
+    if (params.reasoningEffort !== undefined && params.reasoningEffort !== 'off') throw Error('Analysis unavailable');
     const controller = new AbortController();
     this.active.set(id, controller);
     const timer = setTimeout(() => controller.abort(), 45000);
@@ -20,12 +24,15 @@ export class AnalysisCalls {
       let output = ''; let complete = false;
       for await (const chunk of this.ctx.llm.stream({
         provider: text(process.env.LOBUDDY_DSH_PROVIDER), model: text(process.env.LOBUDDY_DSH_MODEL),
+        ...(params.reasoningEffort === 'off' ? { reasoningEffort: ReasoningEffortId('off') } : {}),
+        ...(instructions === undefined ? {} : { system: instructions }),
         messages: [createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: prompt }] })],
-        maxTokens: 1024, tools: [], signal: controller.signal,
+        maxTokens, tools: [], signal: controller.signal,
       })) {
         if (chunk.type === 'text-delta') output += chunk.text;
         if (output.length > 16000) throw Error('Analysis output exceeded');
         if (chunk.type === 'finish') {
+          if (chunk.reason.kind === 'max-tokens') throw Error('Analysis truncated');
           if (chunk.reason.kind !== 'stop') throw Error('Analysis incomplete');
           complete = true;
         }

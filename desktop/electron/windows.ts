@@ -25,7 +25,7 @@ export class Windows {
   private areas() { return screen.getAllDisplays().map(display => display.workArea); }
   private petBounds(): Rect {
     const area = screen.getPrimaryDisplay().workArea;
-    let bounds = { x: area.x + area.width - 290, y: area.y + area.height - 330, width: 260, height: 300 };
+    let bounds = { x: area.x + area.width - 330, y: area.y + area.height - 370, width: 300, height: 340 };
     try {
       const saved: unknown = JSON.parse(readFileSync(this.stateFile, 'utf8'));
       if (saved && typeof saved === 'object' && 'x' in saved && 'y' in saved && typeof saved.x === 'number' && typeof saved.y === 'number' && Number.isFinite(saved.x) && Number.isFinite(saved.y)) bounds = { ...bounds, x: saved.x, y: saved.y };
@@ -46,6 +46,7 @@ export class Windows {
     }
     throw Error('Untrusted sender');
   }
+  isQuick(contents: Electron.WebContents) { return !!this.windows.get('quick')?.isVisible() && this.windows.get('quick')?.webContents === contents && contents.getURL() === windowURL('quick'); }
   senderWindow(event: Electron.IpcMainInvokeEvent): BrowserWindow { return this.windows.get(this.trusted(event))!; }
   broadcast(channel: string, value: unknown) {
     for (const window of this.windows.values()) if (!window.isDestroyed()) window.webContents.send(channel, value);
@@ -58,11 +59,15 @@ export class Windows {
       return window;
     }
     const manage = surface === 'manage', pet = surface === 'pet';
+    const macVibrancy = manage && process.platform === 'darwin';
     const geometry = pet ? this.petBounds() : surface === 'quick' ? chatBounds(this.show('pet').getBounds(), this.areas()) : { width: 1200, height: 800 };
     window = new BrowserWindow({
       title: manage ? 'Lobuddy' : pet ? 'Lobuddy 桌宠' : 'Lobuddy 快速聊天', ...geometry,
       minWidth: manage ? 900 : undefined, minHeight: manage ? 620 : undefined,
-      frame: manage, transparent: !manage, backgroundColor: manage ? '#f8fafb' : '#00000000',
+      frame: manage, transparent: !manage,
+      backgroundColor: macVibrancy ? '#00000000' : manage ? '#f7f9fa' : '#00000000',
+      vibrancy: macVibrancy ? 'sidebar' : undefined,
+      visualEffectState: macVibrancy ? 'active' : undefined,
       titleBarStyle: manage ? 'hiddenInset' : undefined, trafficLightPosition: manage ? { x: 20, y: 18 } : undefined,
       resizable: manage, maximizable: manage, fullscreenable: manage, focusable: !pet,
       skipTaskbar: !manage, alwaysOnTop: !manage, hasShadow: !pet, show: false,
@@ -73,12 +78,18 @@ export class Windows {
     this.windows.set(surface, window);
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', event => event.preventDefault());
+    const endVoice = () => { if (surface === 'quick') { owned.webContents.send('voice:stop'); void this.service.request('voice.stop', {}, crypto.randomUUID()).catch(() => undefined); } };
+    const endDelivery = () => { if (pet) void this.service.request('companionship.visibility',{visible:false},crypto.randomUUID()).catch(() => undefined); };
+    window.on('hide',endDelivery);
+    window.on('closed',endDelivery);
+    window.webContents.on('render-process-gone',endDelivery);
+    window.on('hide', endVoice);
     let loaded = false;
-    window.webContents.on('did-start-loading', () => { if (loaded) void this.service.denyApprovals(); });
+    window.webContents.on('did-start-loading', () => { if (loaded) { void this.service.denyApprovals(); endVoice(); } });
     window.webContents.on('did-finish-load', () => { loaded = true; });
-    window.webContents.on('render-process-gone', () => { void this.service.denyApprovals(); });
+    window.webContents.on('render-process-gone', () => { void this.service.denyApprovals(); endVoice(); });
     if (!pet) window.on('focus', () => { void this.service.request('companionship.trigger', { event: 'app_returned' }, crypto.randomUUID()).catch(() => undefined); });
-    window.on('close', () => { void this.service.denyApprovals(); if (pet) this.savePosition(); });
+    window.on('close', () => { endVoice(); void this.service.denyApprovals(); if (pet) this.savePosition(); });
     window.on('closed', () => { this.windows.delete(surface); });
     window.once('ready-to-show', () => { if (pet) { owned.showInactive(); void this.refresh(); } else owned.show(); });
     if (pet) { window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); window.setIgnoreMouseEvents(true, { forward: true }); }
@@ -131,7 +142,7 @@ export class Windows {
       if (pet && JSON.stringify(preferences) !== JSON.stringify(this.preferences)) {
         this.preferences = preferences;
         const scale = preferences.scale ?? 1;
-        pet.setBounds(clampWindow({ ...pet.getBounds(), width: Math.max(260, Math.round(192 * scale + 40)), height: Math.round(180 * scale + 120) }, this.areas()));
+        pet.setBounds(clampWindow({ ...pet.getBounds(), width: Math.max(300, Math.round(192 * scale + 72)), height: Math.max(340, Math.round(180 * scale + 168)) }, this.areas()));
         pet.setAlwaysOnTop(preferences.always_on_top ?? true);
       }
     } catch { /* Renderers expose service errors; never start another runtime. */ }

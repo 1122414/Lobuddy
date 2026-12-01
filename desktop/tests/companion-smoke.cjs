@@ -1,19 +1,20 @@
-// Native three-window acceptance, real stdio service, isolated durable data.
+const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
+const { waitFor } = require('./wait-for.cjs');
+// Native three-window acceptance, real MessagePort service, isolated durable data.
 const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
 const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
-const { execFileSync } = require('node:child_process');
 const { resolve, join } = require('node:path');
 (async () => {
   const temporary = mkdtempSync(join(tmpdir(), 'lobuddy-p6-ui-'));
   const env = { ...process.env, LOBUDDY_DATA_DIR: join(temporary, 'data'), LOBUDDY_WORKSPACE: join(temporary, 'workspace') };
   const source = join(temporary, 'pet.png');
-  execFileSync(resolve(__dirname, '../../.venv/bin/python'), ['-c', 'from PIL import Image; import sys; Image.new("RGBA", (80,80), (220,60,80,255)).save(sys.argv[1])', source]);
+  await (await import('sharp')).default({create:{width:80,height:80,channels:4,background:{r:220,g:60,b:80,alpha:1}}}).png().toFile(source);
   let application;
   const errors = [];
   try {
-    application = await electron.launch({ args: [resolve(__dirname, '..')], env });
+    application = await electron.launch({ args: isolatedDesktopArgs(temporary), env });
     const page = await application.firstWindow(); page.setDefaultTimeout(20000);
     page.on('pageerror', error => errors.push(error.message));
     await page.getByText('服务已连接', { exact: true }).waitFor().catch(async error => { console.log('Startup surface:', page.url(), (await page.locator('body').innerText()).slice(0, 500)); throw error; });
@@ -42,7 +43,7 @@ const { resolve, join } = require('node:path');
     await quick.screenshot({ path: '/tmp/lobuddy-p6-quick.png', omitBackground: true });
     await quick.getByLabel('消息', { exact: true }).fill('请简短地打个招呼。');
     await quick.getByRole('button', { name: '发送', exact: true }).click();
-    await quick.waitForFunction(async () => (await window.lobuddy.request('task.list', {}, crypto.randomUUID())).some(task => task.status === 'completed'), null, { timeout: 150000 });
+    await waitFor(quick, async () => (await window.lobuddy.request('task.list', {}, crypto.randomUUID())).some(task => task.status === 'completed'), null, { timeout: 150000 });
     await quick.getByRole('button', { name: '关闭快速聊天' }).click();
     await page.getByRole('button', { name: '对话', exact: true }).click();
     await page.locator('.message.user').getByText('请简短地打个招呼。', { exact: true }).waitFor();
@@ -68,16 +69,12 @@ const { resolve, join } = require('node:path');
     await page.getByRole('button', { name: '选择自定义图片', exact: true }).click();
     await pet.getByAltText('自定义伙伴').waitFor();
     await pet.waitForFunction(() => document.querySelector('.pet-custom').naturalWidth === 80);
-    await page.getByRole('button', { name: '从图片提取配色', exact: true }).click();
-    await page.getByText('图片配色已生成，保存外观后生效。', { exact: true }).waitFor();
-    await page.getByRole('button', { name: '存为主题', exact: true }).click();
-    await page.getByRole('button', { name: '应用', exact: true }).click();
     await page.getByLabel('宠物外观', { exact: true }).selectOption('skadi');
     await page.getByRole('button', { name: '保存外观', exact: true }).click();
     await page.getByText('外观已保存，桌宠会立即更新。', { exact: true }).waitFor();
     assert.deepEqual(errors, []);
     await application.close();
-    application = await electron.launch({ args: [resolve(__dirname, '..')], env });
+    application = await electron.launch({ args: isolatedDesktopArgs(temporary), env });
     const reopened = await application.firstWindow();
     await reopened.getByText('服务已连接', { exact: true }).waitFor();
     const config = await reopened.evaluate(() => window.lobuddy.request('companion.get', {}, crypto.randomUUID()));

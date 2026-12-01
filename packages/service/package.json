@@ -1,0 +1,28 @@
+{
+  "name": "@lobuddy/service",
+  "version": "0.4.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "4.0.2",
+    "@deepseek-ai/cordis-plugin-group": "1.0.2",
+    "@deepseek-ai/cordis-plugin-hmr": "1.0.17",
+    "@deepseek-ai/cordis-plugin-include": "1.0.7",
+    "@deepseek-ai/cordis-plugin-loader": "1.0.3",
+    "@deepseek-ai/cordis-plugin-timer": "1.1.4",
+    "@deepseek-ai/dsh-sdk-client": "0.1.5-rc.1",
+    "@lobuddy/contracts": "0.4.0",
+    "@lobuddy/domain": "0.4.0",
+    "@js-temporal/polyfill": "0.5.1",
+    "htmlparser2": "12.0.0",
+    "koffi": "3.3.3",
+    "sharp": "0.35.5",
+    "@lobuddy/speech": "0.4.0"
+  }
+}

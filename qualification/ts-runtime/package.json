@@ -1,0 +1,19 @@
+{
+  "name": "@lobuddy/runtime-qualification",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "npm run build && node dist/verify-dependencies.js && node --test dist/*.test.js && node ../../scripts/ts/verify-baseline.mjs",
+    "qualify": "node dist/run.js"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-sdk-client": "0.1.5-rc.1",
+    "@huggingface/transformers": "4.3.1",
+    "fflate": "0.8.3",
+    "onnxruntime-node": "1.30.0",
+    "@lobuddy/service": "0.4.0",
+    "@lobuddy/speech": "0.4.0"
+  }
+}

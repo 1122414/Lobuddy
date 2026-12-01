@@ -1,5 +1,5 @@
-import { powerMonitor, app, dialog, ipcMain, net, protocol, session, shell } from 'electron';
-import { constants, readFileSync, realpathSync } from 'node:fs';
+import { powerMonitor, app, dialog, ipcMain, net, protocol, session, shell, systemPreferences } from 'electron';
+import { constants, realpathSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import type { WindowAction } from '../../shared/desktop-api';
@@ -9,6 +9,8 @@ import { pathToFileURL } from 'node:url';
 import type { ParametersByMethod } from '../../shared/desktop-protocol';
 import { assetPath, externalURL } from './policy';
 import { ServiceClient } from './service-client';
+import { desktopStartup } from './startup';
+import { configureCredential } from './credential-vault';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'lobuddy', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.enableSandbox();
@@ -23,7 +25,8 @@ function trusted(event: Electron.IpcMainInvokeEvent): void { windows.trusted(eve
 
 app.whenReady().then(async () => {
   const bundle = join(app.getAppPath(), 'dist');
-  const data = process.env.LOBUDDY_DATA_DIR || join(app.getPath('userData'), 'service');
+  const startup = await desktopStartup();
+  const data = startup.data;
   windows = new Windows(service, bundle, data);
   protocol.handle('lobuddy', async request => {
     const url = new URL(request.url);
@@ -32,7 +35,7 @@ app.whenReady().then(async () => {
       const id = url.pathname.slice(1);
       try {
         const info = await service.request('companion.get', {}, crypto.randomUUID());
-        if (info.image_id !== id) return new Response('Not found', { status: 404 });
+        if (info.image_id !== id && info.avatar_image_id !== id) return new Response('Not found', { status: 404 });
         const file = await open(join(data, 'pet-images', id), constants.O_RDONLY | constants.O_NOFOLLOW);
         try {
           const stat = await file.stat();
@@ -47,26 +50,51 @@ app.whenReady().then(async () => {
     try { return net.fetch(pathToFileURL(assetPath(request.url, bundle)).href); }
     catch { return new Response('Not found', { status: 404 }); }
   });
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-  session.defaultSession.setPermissionCheckHandler(() => false);
+  const mediaOwners = new Set<number>();
+  const mediaHooks = new WeakSet<Electron.WebContents>();
+  const mediaOwner = (contents: Electron.WebContents | null) => !!contents && mediaOwners.has(contents.id) && windows.isQuick(contents);
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const media = details as Electron.MediaAccessPermissionRequest;
+    callback(permission === 'media' && mediaOwner(contents) && media.isMainFrame && !!media.mediaTypes?.length && media.mediaTypes.every(type => type === 'audio'));
+  });
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => permission === 'media' && mediaOwner(contents) && details.isMainFrame && details.mediaType === 'audio');
+  ipcMain.handle('voice:permission', async event => {
+    if (windows.trusted(event) !== 'quick' || !windows.isQuick(event.sender)) throw Error('Only visible quick chat owns microphone');
+    const granted = process.platform !== 'darwin' || await systemPreferences.askForMediaAccess('microphone');
+    if (granted && windows.trusted(event) === 'quick') {
+      mediaOwners.add(event.sender.id);
+      if (!mediaHooks.has(event.sender)) {
+        mediaHooks.add(event.sender);
+        const id = event.sender.id;
+        event.sender.on('did-start-navigation', () => mediaOwners.delete(id));
+        event.sender.once('destroyed', () => mediaOwners.delete(id));
+        windows.senderWindow(event).on('hide', () => mediaOwners.delete(id));
+      }
+    }
+    return granted;
+  });
   ipcMain.handle('business:request', (event, method: keyof ParametersByMethod, params: unknown, id: string) => {
     const surface = windows.trusted(event);
+    if (['voice.start', 'voice.mute', 'voice.frame', 'voice.poll'].includes(method) && surface !== 'quick') throw Error('Only quick chat owns voice');
+    if (method === 'voice.stop') mediaOwners.delete(event.sender.id);
     if (['notification.next', 'notification.displayed'].includes(method)) {
       if (surface !== 'pet') throw Error('Only pet owns notification delivery');
       if (!windows.senderWindow(event).isVisible()) return method === 'notification.next' ? null : { accepted: false };
     }
-    if (method === 'companionship.poll' && surface !== 'pet') throw Error('Only pet receives proactive invitations');
+    if (method === 'companionship.poll') { if (surface !== 'pet') throw Error('Only pet receives proactive invitations'); if (!windows.senderWindow(event).isVisible()) return null; }
+    if (method === 'companionship.presented') { if (surface !== 'pet' || !windows.senderWindow(event).isVisible()) return {accepted: false}; }
+    if (method === 'companionship.accept' && surface !== 'pet') throw Error('Only pet accepts proactive invitations');
     if (method === 'companionship.activity') {
       if (surface === 'pet' || !params || typeof params !== 'object') throw Error('Invalid activity');
       params = { ...params, client: surface === 'manage' ? 'manage' : 'quick' };
     }
-    if (['source.import_file', 'runtime.power', 'companionship.trigger', 'companion.import', 'image.import', 'credential.configure'].includes(method)) throw new Error('Use native configuration entry');
+    if (['source.import_file', 'runtime.power', 'companionship.trigger', 'companionship.visibility', 'companion.import', 'companion.import_avatar', 'image.import', 'credential.configure'].includes(method)) throw new Error('Use native configuration entry');
     return service.request(method, params, id);
   });
   ipcMain.handle('credential:configure', (event, account: unknown) => {
     trusted(event);
-    if (!['llm_api_key', 'llm_multimodal_api_key', 'fish_api_key', 'typesafe_api_key'].includes(String(account))) throw Error('Invalid credential account');
-    return service.request('credential.configure', { account }, crypto.randomUUID());
+    if (!['llm_api_key', 'llm_multimodal_api_key', 'fish_api_key', 'typesafe_api_key', 'bocha_api_key', 'tavily_api_key'].includes(String(account))) throw Error('Invalid credential account');
+    return configureCredential(startup.vault,String(account));
   });
   ipcMain.handle('app:restart', event => { trusted(event); restarting = true; app.relaunch(); app.quit(); });
   ipcMain.handle('window:action', (event, action: WindowAction) => windows.action(event, action));
@@ -82,10 +110,17 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('pet:pick', async event => {
     trusted(event);
-    const result = await dialog.showOpenDialog(windows.senderWindow(event), { title: '选择宠物图片（不超过 5 MB）', properties: ['openFile'], filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }] });
+    const result = await dialog.showOpenDialog(windows.senderWindow(event), { title: '选择宠物图片或精灵图（不超过 5 MB）', properties: ['openFile'], filters: [{ name: '图片与动图', extensions: ['png', 'apng', 'jpg', 'jpeg', 'gif', 'webp'] }] });
     if (result.canceled || !result.filePaths[0]) return null;
     trusted(event);
     return service.request('companion.import', { path: result.filePaths[0] }, crypto.randomUUID());
+  });
+  ipcMain.handle('pet:pickAvatar', async event => {
+    trusted(event);
+    const result = await dialog.showOpenDialog(windows.senderWindow(event), { title: '选择聊天头像图片（不超过 5 MB）', properties: ['openFile'], filters: [{ name: '图片与动图', extensions: ['png', 'apng', 'jpg', 'jpeg', 'gif', 'webp'] }] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    trusted(event);
+    return service.request('companion.import_avatar', { path: result.filePaths[0] }, crypto.randomUUID());
   });
   ipcMain.handle('image:pick', async event => {
     trusted(event);
@@ -97,13 +132,15 @@ app.whenReady().then(async () => {
   ipcMain.handle('external:open', (event, url: unknown) => { trusted(event); return shell.openExternal(externalURL(url)); });
   service.on('event', event => windows.broadcast('business:event', event));
   service.on('status', connected => windows.broadcast('business:status', connected));
-  const development = app.isPackaged ? JSON.parse(readFileSync(join(process.resourcesPath, 'development-runtime.json'), 'utf8')) as { root: string; python: string } : { root: join(app.getAppPath(), '..'), python: process.env.LOBUDDY_PYTHON || join(app.getAppPath(), '../.venv/bin/python') };
-  service.start(development.python, development.root, data, process.env.LOBUDDY_WORKSPACE || join(data, 'workspace'));
+  service.start(startup.options);
   windows.start();
   powerMonitor.on('suspend', () => { void service.request('runtime.power', { suspended: true }, crypto.randomUUID()).catch(() => undefined); });
   powerMonitor.on('resume', () => { void service.request('runtime.power', { suspended: false }, crypto.randomUUID()).catch(() => undefined); });
   try { await service.handshake(); } catch { /* Health requests display the disconnected state. */ }
-}).catch(() => { app.exit(1); });
+}).catch(() => {
+  dialog.showErrorBox('Lobuddy 启动未完成','资料或系统凭据未能安全读取。原资料已保留，请确认旧版已经退出，并检查钥匙串授权后重试。');
+  app.exit(1);
+});
 app.on('second-instance', () => windows?.show('manage'));
 app.on('activate', () => windows?.show('manage'));
 app.on('window-all-closed', () => { /* Explicit quit owns shutdown; closed windows leave the tray running. */ });

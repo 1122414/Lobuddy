@@ -1,218 +1,80 @@
 # Lobuddy
 
-🐱 **Lobuddy** - AI 桌面宠物助手 (AI Desktop Pet Assistant)
+浊蒂桌宠陪伴的桌面个人助手，使用 **Electron + React + TypeScript + SQLite + DSH**。支持文字与图片对话、受控工具、关系记忆、主动气泡、持续委托、Jev 判断、技能学习、可验证的工作流改进与本地连续语音。
 
-基于 [nanobot](https://github.com/1122414/nanobot) 打造的智能桌宠，让 AI 助手以可爱的宠物形态常驻桌面。
+当前为 macOS Apple Silicon（macOS 14+）发布候选。默认开发、检查、打包和运行不调用 Python。真人十轮、耳机与扬声器回声、完整语音长稳和最终发布验收仍单独记录，不能把自动检查通过视为全部体验验收通过。
 
-## ✨ 特性
+## 开发
 
-- 🐈 **桌宠形态** - 可爱的虚拟宠物常驻桌面
-- 🤖 **AI 助手** - 基于 nanobot 的强大任务执行能力
-- 📋 **任务管理** - 输入任务，自动执行并反馈
-- 📈 **成长系统** - 完成任务获得经验，升级进化
-- 💾 **本地持久化** - 所有数据本地存储
-- 🖼️ **多模态图片分析** - 子 Agent 支持视觉理解，超大图片自动压缩后分析
-- 🖥️ **跨平台** - Windows / macOS / Linux 支持
-- ⚡ **可靠退出** - 托盘右键 Exit 可彻底关闭应用，带超时保护机制
+使用 Node 24（需要内置 `node:sqlite`），在仓库根目录操作：
 
-## 🚀 快速开始
-
-### 环境要求
-
-- Python 3.11+
-- Conda 环境（推荐）
-- OpenAI 兼容的 API Key
-
-### 安装
-
-1. **克隆仓库**（包含 nanobot submodule）
-
-```bash
-git clone --recursive https://github.com/1122414/Lobuddy.git
-cd Lobuddy
+```sh
+npm ci
+npm run setup:native
+npm run build:packages
+npm run --workspace @lobuddy/dsh-bridge build
+npm run --workspace lobuddy-desktop build
+npm start
 ```
 
-2. **创建并激活 Conda 环境**
+只有一个根 `package-lock.json`。`.npmrc` 禁止安装脚本，`setup:native` 仅安装锁定的 Electron 分发物；SQLite、ONNX、sharp 和 DSH 使用原生二进制。开发模型配置可放在本机 `.env`（参考 `.env.example`），不要提交密钥。应用设置提供受系统保护的凭据入口；开发 `.env` 不随包分发。
 
-```bash
-conda create -n lobuddy python=3.11
-conda activate lobuddy
+首次使用开发环境的真实 DSH 引擎，先运行 `npm run --workspace @lobuddy/runtime-qualification build`，再运行 `node qualification/ts-runtime/dist/download-assets.js .local-upgrade/ts-assets --runtime-only` 下载并校验锁定的运行时。无需全局 DSH 或 Python。语音模型在应用设置中由用户明确下载；未下载时文字功能可用。旧 faster-whisper 模型不能直接供 ONNX 使用。
+
+## 工程结构
+
+| 路径 | 职责 |
+|---|---|
+| `desktop/` | React 桌宠与管理界面、受限 preload、Electron 窗口/凭据/进程管理 |
+| `packages/contracts/` | 110 个 RPC 方法、事件、配置与持久化数据的 Zod 校验和 TS 类型 |
+| `packages/domain/` | 纯业务规则、状态机、日期/时区、记忆规则与工作流定义 |
+| `packages/service/` | 独立业务进程，SQLite 唯一写入者、任务治理、记忆、学习与调度 |
+| `packages/speech/` | 独立 Silero VAD / Whisper small ONNX q8 语音进程 |
+| `bridge/dsh/` | 锁定 DSH 的受控插件桥，HTTP 命令与 SSE 事件 |
+| `qualification/ts-runtime/` | 固定运行时/模型来源、哈希、许可证与原生验证工具 |
+| `migration/` | 冻结旧行为样例及逐项迁移去向 |
+| `reports/` | 实际验证结果和未关闭门槛 |
+
+数据流是 React → preload → Electron → MessagePort → TS 业务进程 → DSH／Fish／Jev。业务进程写 SQLite；原始麦克风音频只在内存中进入本地语音进程。转写文字交给配置的模型服务，回复文字交给 Fish 合成；它仍是联网助手。
+
+工具执行须经过路径、网络、预算与审批边界；未知写入结果不自动重放。工作流晋升仅改变受控工作方式，不扩大授权，也不允许模型修改评测规则或应用源码。学习状态、来源与回退可在管理界面查询。
+
+## 验证和打包
+
+```sh
+npm run check
+npm run check:retirement
+npm run test:integration
+npm run test:desktop
+npm run package:mac
+npm run verify:package
+npm run test:soak
+npm run test:voice-soak
 ```
 
-3. **安装依赖**
+`check` 不使用模型凭据；原生桌面真实模型检查需要本机配置。长稳默认分别计满 7200 秒，隐藏窗口会按设计结束语音；中断不能按累计时长判通过。打包生成未公开签名/公证的本地 arm64 `.app`，路径写在 `desktop/release/latest.txt`。包包含 Electron、DSH 和必要原生依赖，识别模型仍需显式下载。
 
-```bash
-# 安装 nanobot（本地 editable 模式）
-pip install -e lib/nanobot
+验收最终包时，将 `LOBUDDY_SOAK_PACKAGE` 设置为该 `.app` 的绝对路径再运行 `npm run test:soak`；脚本会搬迁安装包、使用隔离资料并记录包清单哈希。`LOBUDDY_SOAK_REPORT` 可指定新的报告路径，短测不会标记为两小时通过。`node desktop/tests/package-migration-smoke.cjs` 检查最终包自动导入合成旧库、重启幂等和备份恢复；重复运行用 `LOBUDDY_MIGRATION_REPORT` 指定新文件，保留先前证据。
 
-# 安装 Lobuddy
-pip install -e .
+## 数据升级与回退
+
+首次启动会将旧应用资料备份后导入独立 TS 目录，保留实体 ID、来源和版本证据。旧进程必须先退出，损坏库或未知版本会阻止升级；不会悄悄创建空库代替。TS 存储版本为 3，旧程序不能直接打开。
+
+默认新资料在 Electron 用户资料目录的 `typescript/` 下，旧资料和升级备份保留。本工程应用名为 `lobuddy-desktop`，默认 macOS 路径为 `~/Library/Application Support/lobuddy-desktop/typescript/`；开发或测试可显式指定隔离目录。凭据使用 Electron safeStorage 系统保护并读回校验，不可用时报错。第一次迁移保留旧凭据来源，以便回退。
+
+手动工具只写入新的目标目录：
+
+```sh
+npm run storage -- backup DATA WORKSPACE BACKUP
+npm run storage -- verify BACKUP
+npm run storage -- import BACKUP NEW_TS_DIRECTORY
+npm run storage -- restore BACKUP NEW_ROLLBACK_DIRECTORY
 ```
 
-4. **配置环境变量**
+回退采用 Git 历史中的旧程序和升级前备份。先保存新版快照，再恢复旧版本；新版期间新增聊天不会自动反向合并。旧 Python／Qt／nanobot 源码和对照脚本保留在 Git 历史，不属于当前默认工程。
 
-```bash
-cp .env.example .env
-# 编辑 .env 文件，填入你的 API Key
-```
-
-`.env` 文件示例：
-
-```env
-# 必需：API Key（支持 OpenAI、OpenRouter 等兼容 OpenAI 协议的提供商）
-LLM_API_KEY=sk-your-api-key-here
-
-# 可选：API 基础 URL（默认使用 OpenAI）
-LLM_BASE_URL=https://api.openai.com/v1
-
-# 可选：模型名称
-LLM_MODEL=gpt-4o-mini
-
-# 可选：宠物名称
-PET_NAME=Lobuddy
-```
-
-5. **运行**
-
-```bash
-# 启动应用
-python -m app.main
-
-# 或运行健康检查
-lobuddy-health
-```
-
-## 📁 项目结构
-
-```
-Lobuddy/
-├── app/                    # 应用层
-│   ├── main.py            # 应用入口
-│   ├── bootstrap.py       # 启动引导
-│   ├── config.py          # 配置管理
-│   └── health.py          # 健康检查
-├── core/                   # 核心业务层
-│   ├── agent/             # nanobot 适配器
-│   ├── models/            # 数据模型
-│   ├── tasks/             # 任务管理
-│   ├── game/              # 成长系统
-│   ├── storage/           # 持久化层
-│   └── services/          # 服务层
-├── ui/                     # UI 层（Stage 3 实现）
-│   ├── pet_window.py
-│   ├── task_panel.py
-│   └── assets/
-├── lib/                    # 第三方依赖
-│   └── nanobot/           # git submodule
-├── workspace/             # nanobot 工作目录
-├── data/                  # 数据存储
-├── logs/                  # 日志文件
-├── tests/                 # 测试
-├── pyproject.toml         # 项目配置
-└── README.md
-```
-
-## 🎯 开发阶段
-
-当前：**Stage 8** 🔄 容错、日志、打磨（进行中）
-
-所有 8 个 Stage 基础设施已实现，当前专注于打磨和优化。
-
-### 已完成功能
-
-- [x] **Stage 1**: 工程骨架与 nanobot 集成
-- [x] **Stage 2**: 数据模型与持久化（SQLite + Repository 模式）
-- [x] **Stage 3**: 桌宠 UI（PySide6 无边框窗口/系统托盘/全局快捷键）
-- [x] **Stage 4**: 任务编排与状态流转（串行队列/超时控制/历史压缩）
-- [-] **Stage 5**: 成长系统（经验/等级/进化/能力解锁/个性引擎）— 功能完成，成长反馈 UI 待完善（升级/进化动画）
-- [-] **Stage 6**: 事件总线（轻量异步 EventBus）— EventBus 实现，UI 层仍主要用 Qt Signal
-- [-] **Stage 7**: 设置系统（配置窗口/SQLite 持久化）— 基础实现完成，UI 待完善
-- [-] **Stage 8**: 容错、日志、打磨（退出可靠性/code-simplifier 重构）
-
-### 计划外已实现功能
-
-- [x] 聊天历史系统（多会话/消息持久化）
-- [x] 多模态图片分析（独立子进程 + Pillow 压缩）
-- [x] 个性进化系统（五维属性自动调整）
-- [x] 能力解锁系统（7 种可解锁能力）
-- [x] 安全加固（Guardrails/API Key 加密/日志脱敏）
-- [x] 224 测试覆盖
-
-## 🆕 最近更新
-
-### 子 Agent 多模态图片分析
-
-Lobuddy 现在支持通过独立的子 Agent 对图片进行视觉分析：
-
-- **工具入口**：`analyze_image` - Agent 可在需要时自动调用
-- **独立进程**：图片分析在单独的子进程中运行，避免阻塞主程序 UI
-- **自动压缩**：当图片超过 5MB 时，会自动通过 Pillow 压缩/降采样，减少 API 调用成本
-- **配置项**：通过 `LLM_MULTIMODAL_MODEL` 设置多模态模型（如 `qwen3.5-omni-plus`），为空则禁用该功能
-- **测试覆盖**：包含端到端集成测试（`tests/test_image_analysis_integration.py`）与工具层单元测试（`tests/test_analyze_image_tool.py`）
-
-### 应用退出可靠性修复
-
-修复了托盘右键点击 "Exit" 后应用无法正常退出的问题：
-
-- **彻底清理**：退出时取消所有未完成的 asyncio 任务、清空任务队列、停止热键监听线程
-- **窗口关闭**：`pet_window` 支持 `force_close()` 绕过拦截，`task_panel` 正常关闭
-- **超时保护**：若 3 秒内异步线程未结束，则强制终止；最终 4 秒兜底 `os._exit(0)` 确保进程一定退出
-- **回归测试**：新增 `tests/test_shutdown_regression.py` 与 `tests/test_exit_wiring.py` 防止问题复发
-
-### 依赖清理说明
-
-如果你之前通过 `pip install -e .` 安装过 Lobuddy，可能会误装 PyPI 上的同名 `nanobot` 包（与 `lib/nanobot` 子模块无关）。请执行以下命令清理：
-
-```bash
-pip uninstall nanobot
-pip install -e lib/nanobot
-pip install -e .
-```
-
-## 🧪 测试
-
-如需运行测试，请先安装开发依赖：
-
-```bash
-pip install -e ".[dev]"
-```
-
-```bash
-# 运行所有测试
-pytest
-
-# 运行特定测试
-pytest tests/test_nanobot_adapter.py -v
-
-# 带覆盖率报告
-pytest --cov=app --cov=core tests/
-```
-
-## 📝 配置说明
-
-所有配置通过环境变量或 `.env` 文件管理：
-
-| 变量 | 说明 | 默认值 |
-|------|------|--------|
-| `LLM_API_KEY` | LLM API 密钥 | **必需** |
-| `LLM_BASE_URL` | API 基础 URL | https://api.openai.com/v1 |
-| `LLM_MODEL` | 主 Agent 模型名称 | gpt-4o-mini |
-| `LLM_MULTIMODAL_MODEL` | 子 Agent 多模态模型（图片分析） | 空（为空则禁用图片分析） |
-| `LLM_MULTIMODAL_BASE_URL` | 子 Agent 专用 API 端点 | 回退到 `LLM_BASE_URL` |
-| `LLM_MULTIMODAL_API_KEY` | 子 Agent 专用 API 密钥 | 回退到 `LLM_API_KEY` |
-| `TASK_TIMEOUT` | 任务超时时间（秒） | 120 |
-| `PET_NAME` | 宠物显示名称 | Lobuddy |
-| `DATA_DIR` | 数据存储目录 | ./data |
-| `LOGS_DIR` | 日志目录 | ./logs |
-
-## 🤝 贡献
-
-欢迎提交 Issue 和 PR！
-
-## 📄 许可证
-
-MIT License - 详见 [LICENSE](LICENSE)
-
----
-
-🐱 **Lobuddy** - 你的智能桌宠搭子
+- [完整 TS 重构计划](plan_/10.21/2026-10-21_lobuddy_full_typescript_rebuild_plan.md)
+- [T9 切换记录与剩余验收](reports/2026-10-21_t9_typescript_cutover.md)
+- [T10 安装包验收进度](reports/2026-10-21_t10_release_candidate.md)
+- [行为迁移清单说明](migration/README.md)
+- [项目经验索引](docs/experience/README.md)

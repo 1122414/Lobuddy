@@ -74,6 +74,7 @@ dmypy.json
 
 # Local dependency cache and development artifacts
 node_modules/
+*.tsbuildinfo
 data/memory/USER.md.bak*
 
 # PyCharm (already covered in IDE section above)
@@ -90,3 +91,7 @@ Desktop.ini
 
 # Private upgrade snapshots and migration rehearsal
 /.local-upgrade/
+
+# Retired local checkouts and environments are not current source
+/lib/nanobot/
+data/memory/USER.*.md.bak

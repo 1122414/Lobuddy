@@ -30,6 +30,7 @@ export function useDesktop() {
         const [newSessions, newTasks, newApprovals, health] = await Promise.all([request('session.list', {}), request('task.list', {}), request('approval.list', {}), request('service.health', {})]);
         if (!alive) return;
         if (!health.model_configured) setError('模型尚未配置，请在设置中配置模型与凭据后重新启动应用。');
+        else setError('');
         setConnected(true); setSessions(newSessions); setTasks(newTasks); setApprovals(newApprovals);
         if (selectedAtStart === selectedRef.current && !newSessions.some(item => item.id === selectedRef.current)) select(newSessions[0]?.id || '');
         const id = selectedRef.current;
@@ -49,10 +50,11 @@ export function useDesktop() {
     const stopStatus = window.lobuddy?.onStatus(value => { setConnected(value); if (value) schedule(); });
     const sharedSelection = (event: StorageEvent) => { if (event.key === 'lobuddy-session' && event.newValue !== selectedRef.current) select(event.newValue || ''); };
     window.addEventListener('storage', sharedSelection);
+    window.addEventListener('focus', schedule);
     void refresh();
     // Reconcile expired approvals and tasks when no renderer event was received.
     const reconcile = setInterval(schedule, 5000);
-    return () => { window.removeEventListener('storage', sharedSelection); alive = false; clearTimeout(timer); clearInterval(reconcile); stopEvents?.(); stopStatus?.(); };
+    return () => { window.removeEventListener('storage', sharedSelection); window.removeEventListener('focus', schedule); alive = false; clearTimeout(timer); clearInterval(reconcile); stopEvents?.(); stopStatus?.(); };
   }, [select]);
   const perform = async <T,>(action: () => Promise<T>): Promise<T> => {
     try { const result = await action(); setError(''); refreshRef.current(); return result; }
