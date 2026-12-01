@@ -902,6 +902,7 @@ export const CompanionPreferencesSchema = z.strictObject({
   "sprite": z.enum(["skadi-v2","skadi","custom"]).default("skadi-v2"),
   "image_id": z.union([unicodeString({"pattern":"^[a-f0-9]{64}$"}), z.null()]).default(null),
   "avatar_image_id": z.union([unicodeString({"pattern":"^[a-f0-9]{64}$"}), z.null()]).optional(),
+  "roam_enabled": z.boolean().optional(),
   "scale": z.number().min(0.5).max(2).default(1),
   "opacity": z.number().min(0.3).max(1).default(1),
   "always_on_top": z.boolean().default(true),

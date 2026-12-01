@@ -89,7 +89,11 @@ app.whenReady().then(async () => {
       params = { ...params, client: surface === 'manage' ? 'manage' : 'quick' };
     }
     if (['source.import_file', 'runtime.power', 'companionship.trigger', 'companionship.visibility', 'companion.import', 'companion.import_avatar', 'image.import', 'credential.configure'].includes(method)) throw new Error('Use native configuration entry');
-    return service.request(method, params, id);
+    const result = service.request(method, params, id);
+    if (method === 'companion.save' || method === 'config.ui.set') {
+      void result.then(() => windows.refreshNow()).catch(() => undefined);
+    }
+    return result;
   });
   ipcMain.handle('credential:configure', (event, account: unknown) => {
     trusted(event);
@@ -100,6 +104,8 @@ app.whenReady().then(async () => {
   ipcMain.handle('window:action', (event, action: WindowAction) => windows.action(event, action));
   ipcMain.handle('window:status', event => { trusted(event); return windows.status(); });
   ipcMain.handle('pet:hit', (event, interactive: unknown) => windows.hit(event, interactive));
+  ipcMain.handle('pet:atlasHint', (event, hint: unknown) => { trusted(event); return windows.setPetAtlasHint(hint); });
+  ipcMain.handle('pet:appIconPreview', event => { trusted(event); return windows.appIconPreview(); });
   ipcMain.handle('source:pick', async (event, options: unknown) => {
     trusted(event);
     if (!options || typeof options !== 'object' || Array.isArray(options)) throw Error('Invalid share scope');
@@ -113,7 +119,9 @@ app.whenReady().then(async () => {
     const result = await dialog.showOpenDialog(windows.senderWindow(event), { title: '选择宠物图片或精灵图（不超过 5 MB）', properties: ['openFile'], filters: [{ name: '图片与动图', extensions: ['png', 'apng', 'jpg', 'jpeg', 'gif', 'webp'] }] });
     if (result.canceled || !result.filePaths[0]) return null;
     trusted(event);
-    return service.request('companion.import', { path: result.filePaths[0] }, crypto.randomUUID());
+    const saved = await service.request('companion.import', { path: result.filePaths[0] }, crypto.randomUUID());
+    windows.refreshNow();
+    return saved;
   });
   ipcMain.handle('pet:pickAvatar', async event => {
     trusted(event);
@@ -130,7 +138,10 @@ app.whenReady().then(async () => {
     return service.request('image.import', { path: result.filePaths[0] }, crypto.randomUUID());
   });
   ipcMain.handle('external:open', (event, url: unknown) => { trusted(event); return shell.openExternal(externalURL(url)); });
-  service.on('event', event => windows.broadcast('business:event', event));
+  service.on('event', event => {
+    windows.broadcast('business:event', event);
+    if (event.kind === 'config.changed') windows.refreshNow();
+  });
   service.on('status', connected => windows.broadcast('business:status', connected));
   service.start(startup.options);
   windows.start();

@@ -188,6 +188,61 @@
   object-fit: contain;
 }
 
+.pet-roam-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.22s ease;
+  will-change: transform;
+}
+
+.pet-roam-wrap.pet-facing-left {
+  transform: scaleX(-1);
+}
+
+.pet-roam-wrap.pet-roam-walking {
+  animation: pet-walk-bob 0.44s ease-in-out infinite;
+}
+
+.pet-roam-wrap.pet-roam-walking.pet-facing-left {
+  animation: pet-walk-bob-left 0.44s ease-in-out infinite;
+}
+
+.pet-roam-wrap.pet-roam-peeking {
+  animation: pet-peek-tilt 1.8s ease-in-out infinite;
+}
+
+.pet-roam-wrap.pet-roam-peeking.pet-facing-left {
+  animation: pet-peek-tilt-left 1.8s ease-in-out infinite;
+}
+
+@keyframes pet-walk-bob {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-5px) rotate(1.5deg); }
+}
+
+@keyframes pet-walk-bob-left {
+  0%, 100% { transform: scaleX(-1) translateY(0) rotate(-1.5deg); }
+  50% { transform: scaleX(-1) translateY(-5px) rotate(1.5deg); }
+}
+
+@keyframes pet-peek-tilt {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  35% { transform: translateY(3px) rotate(5deg); }
+  70% { transform: translateY(2px) rotate(-3deg); }
+}
+
+@keyframes pet-peek-tilt-left {
+  0%, 100% { transform: scaleX(-1) translateY(0) rotate(0deg); }
+  35% { transform: scaleX(-1) translateY(3px) rotate(5deg); }
+  70% { transform: scaleX(-1) translateY(2px) rotate(-3deg); }
+}
+
+.pet-quick-strip button.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .pet-quick-strip {
   position: absolute;
   bottom: 4px;

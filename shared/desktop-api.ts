@@ -7,13 +7,29 @@ export type Focus = ResultsByMethod['focus.get'];
 
 export interface WindowStatus { shortcuts: Record<string, boolean>; petVisible: boolean }
 export type WindowAction = 'chat' | 'manage' | 'hide' | 'pet' | 'drag-start' | 'drag-move' | 'drag-end';
+export interface PetAtlasHint {
+  imageId: string;
+  mode: 'auto' | 'single' | 'atlas-8x11' | 'atlas-custom';
+  cols?: number;
+  rows?: number;
+}
+export interface PetRoamState {
+  phase: 'idle' | 'walking' | 'peeking';
+  facing: 'left' | 'right';
+  targetApp?: string;
+  dockEdge?: 'bottom' | 'left' | 'right';
+  eventId: number;
+}
 export interface DesktopAPI {
   onVoiceStop(listener: () => void): () => void;
+  onPetRoam(listener: (state: PetRoamState) => void): () => void;
   voicePermission(): Promise<boolean>;
   pickSource(options: Omit<SourceShare, "kind" | "locator" | "text">): Promise<SourceView | null>;
   windowAction(action: WindowAction): Promise<void>;
   windowStatus(): Promise<WindowStatus>;
   petHitTest(interactive: boolean): Promise<void>;
+  setPetAtlasHint(hint: PetAtlasHint): Promise<void>;
+  petAppIconPreview(): Promise<string | null>;
   pickPet(): Promise<CompanionPreferences | null>;
   pickAvatar(): Promise<CompanionPreferences | null>;
   request<M extends keyof ParametersByMethod>(method: M, params: ParametersByMethod[M], id: string): Promise<ResultsByMethod[M]>;

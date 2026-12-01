@@ -33,6 +33,13 @@ export function CompanionPanel() {
   const [uiPrefs, setUiPrefs] = useState(() => readUiThemePrefs());
   const [atlas, setAtlas] = useState<PetAtlasConfig>(() => readPetAtlasConfig(undefined));
   const [imageDims, setImageDims] = useState<{ width: number; height: number } | null>(null);
+  const [appIconUrl, setAppIconUrl] = useState<string | null>(null);
+
+  const refreshAppIconPreview = () => {
+    void window.lobuddy?.petAppIconPreview()
+      .then(url => { if (url) setAppIconUrl(url); })
+      .catch(() => undefined);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -41,6 +48,7 @@ export function CompanionPanel() {
         if (alive) {
           setDraft(value);
           setAtlas(readPetAtlasConfig(value.image_id));
+          refreshAppIconPreview();
         }
       }).catch(error => { if (alive) setNotice(errorText(error)); });
     };
@@ -72,6 +80,19 @@ export function CompanionPanel() {
     setUiPrefs(next);
     applyThemeTokens(next);
     void request('config.ui.set', { atmosphere_id: next.atmosphereId as 'golden' | 'snow' | 'mirror' | 'afterglow' | 'galaxy', intensity: next.intensity }).catch(() => undefined);
+    if (patch.atmosphereId) {
+      const picked = ATMOSPHERE_THEMES.find(item => item.id === patch.atmosphereId);
+      if (picked) {
+        const nextDraft = { ...draft, accent: picked.palette.accent, side: picked.palette.side };
+        setDraft(nextDraft);
+        void request('companion.save', nextDraft)
+          .then(saved => {
+            setDraft(saved);
+            setTimeout(refreshAppIconPreview, 220);
+          })
+          .catch(() => undefined);
+      }
+    }
   };
 
   const updateAtlas = (patch: Partial<PetAtlasConfig>) => {
@@ -79,7 +100,15 @@ export function CompanionPanel() {
     setAtlas(next);
     if (draft.image_id) {
       writePetAtlasConfig(draft.image_id, next);
-      setNotice('自定义图片播放方式已更新并同步到桌宠。');
+      void window.lobuddy?.setPetAtlasHint({
+        imageId: draft.image_id,
+        mode: next.mode,
+        cols: next.cols,
+        rows: next.rows,
+      })
+        .then(() => refreshAppIconPreview())
+        .catch(() => undefined);
+      setNotice('自定义图片播放方式已更新并同步到桌宠与应用图标。');
     }
   };
 
@@ -88,7 +117,23 @@ export function CompanionPanel() {
     try {
       const saved = await request('companion.save', draft);
       setDraft(saved);
-      setNotice('外观已保存，桌宠会立即更新。');
+      setTimeout(refreshAppIconPreview, 220);
+      setNotice('外观已保存，桌宠与应用图标会立即更新。');
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleRoam = async (enabled: boolean) => {
+    const nextDraft = { ...draft, roam_enabled: enabled };
+    setDraft(nextDraft);
+    setBusy(true);
+    try {
+      const saved = await request('companion.save', nextDraft);
+      setDraft(saved);
+      setNotice(enabled ? '已开启桌面闲逛：空闲时桌宠会散步并好奇凑近其他应用图标看看。' : '已关闭桌面闲逛：桌宠会安静待在当前位置。');
     } catch (error) {
       setNotice(errorText(error));
     } finally {
@@ -189,7 +234,8 @@ export function CompanionPanel() {
                     .then(value => {
                       if (value) {
                         setDraft(value);
-                        setNotice('自定义外观已保存。若上传的是 8×11 精灵图将自动按多状态播放。');
+                        setTimeout(refreshAppIconPreview, 240);
+                        setNotice('自定义外观已保存，应用图标已同步更新。若上传的是 8×11 精灵图将自动按多状态播放。');
                       }
                     })
                     .catch(error => setNotice(errorText(error)))
@@ -288,6 +334,27 @@ export function CompanionPanel() {
               </div>
             </div>
 
+            <div className="avatar-config-box">
+              {appIconUrl ? (
+                <img
+                  src={appIconUrl}
+                  alt="当前联动的应用图标"
+                  width={56}
+                  height={56}
+                  draggable={false}
+                  style={{ width: 56, height: 56, borderRadius: 12, flexShrink: 0 }}
+                />
+              ) : (
+                <CompanionAvatar preferences={draft} name={companionName} size="lg" />
+              )}
+              <div className="avatar-config-copy">
+                <strong>应用图标联动（Dock 与菜单栏）</strong>
+                <small>
+                  每个人的应用图标都会自动跟随当前虚拟宠物形象与情绪主题生成；切换宠物、上传自定义形象或更换主题后会即时更新。
+                </small>
+              </div>
+            </div>
+
             <div className="rows">
               <Row label={<>大小 · {Math.round((draft.scale ?? 1) * 100)}%</>}>
                 <input type="range" min="0.5" max="2" step="0.05" value={draft.scale ?? 1} onChange={event => setDraft({ ...draft, scale: Number(event.target.value) })} />
@@ -297,6 +364,18 @@ export function CompanionPanel() {
               </Row>
               <Row label="桌宠保持在最前">
                 <input type="checkbox" checked={draft.always_on_top ?? true} onChange={event => setDraft({ ...draft, always_on_top: event.target.checked })} />
+              </Row>
+              <Row
+                label="桌面闲逛与好奇探索"
+                hint="空闲时在桌面散步，并好奇地跑到其他应用图标旁边凑近看看；专注、拖拽、悬停或对话时会自动停下。"
+              >
+                <input
+                  type="checkbox"
+                  aria-label="桌面闲逛与好奇探索"
+                  disabled={busy}
+                  checked={draft.roam_enabled ?? true}
+                  onChange={event => { void toggleRoam(event.target.checked); }}
+                />
               </Row>
             </div>
             <Actions>

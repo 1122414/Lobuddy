@@ -60,6 +60,7 @@ const FIELD_LABELS: Record<keyof ConfigureChanges, string> = {
   pet_scale: '桌宠大小',
   pet_opacity: '桌宠透明度',
   pet_always_on_top: '桌宠置顶',
+  pet_roam_enabled: '桌宠桌面闲逛与好奇探索',
   user_name: '用户称呼',
   pet_name: '伙伴名字',
   companionship_enabled: '主动陪伴',
@@ -180,6 +181,7 @@ export class ConfigToolService {
         scale: appearance.scale,
         opacity: appearance.opacity,
         always_on_top: appearance.always_on_top,
+        roam_enabled: appearance.roam_enabled ?? true,
         has_custom_image: Boolean(appearance.image_id),
       },
       companionship: {
@@ -307,7 +309,8 @@ export class ConfigToolService {
       changes.pet_sprite !== undefined ||
       changes.pet_scale !== undefined ||
       changes.pet_opacity !== undefined ||
-      changes.pet_always_on_top !== undefined;
+      changes.pet_always_on_top !== undefined ||
+      changes.pet_roam_enabled !== undefined;
 
     if (appearanceTouched) {
       before.appearance = { ...appBefore };
@@ -318,6 +321,7 @@ export class ConfigToolService {
         ...(changes.pet_scale !== undefined ? { scale: changes.pet_scale } : {}),
         ...(changes.pet_opacity !== undefined ? { opacity: changes.pet_opacity } : {}),
         ...(changes.pet_always_on_top !== undefined ? { always_on_top: changes.pet_always_on_top } : {}),
+        ...(changes.pet_roam_enabled !== undefined ? { roam_enabled: changes.pet_roam_enabled } : {}),
       });
       await this.deps.appearance.save(nextAppearance);
       after.appearance = { ...nextAppearance };
@@ -332,6 +336,11 @@ export class ConfigToolService {
       }
       if (changes.pet_always_on_top !== undefined && changes.pet_always_on_top !== appBefore.always_on_top) {
         diffs.push({ field: 'pet_always_on_top', label: FIELD_LABELS.pet_always_on_top, before: appBefore.always_on_top, after: nextAppearance.always_on_top });
+      }
+      const prevRoam = appBefore.roam_enabled ?? true;
+      const nextRoam = nextAppearance.roam_enabled ?? true;
+      if (changes.pet_roam_enabled !== undefined && nextRoam !== prevRoam) {
+        diffs.push({ field: 'pet_roam_enabled', label: FIELD_LABELS.pet_roam_enabled, before: prevRoam, after: nextRoam });
       }
     }
 

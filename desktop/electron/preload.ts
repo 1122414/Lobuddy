@@ -1,14 +1,21 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopAPI } from '../../shared/desktop-api';
+import type { DesktopAPI, PetRoamState } from '../../shared/desktop-api';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
 const api: DesktopAPI = {
   onVoiceStop: listener => { ipcRenderer.on('voice:stop', listener); return () => { ipcRenderer.removeListener('voice:stop', listener); }; },
+  onPetRoam: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, state: PetRoamState) => listener(state);
+    ipcRenderer.on('pet:roam', handler);
+    return () => { ipcRenderer.removeListener('pet:roam', handler); };
+  },
   voicePermission: () => ipcRenderer.invoke("voice:permission"),
   pickSource: options => ipcRenderer.invoke("source:pick", options),
   windowAction: action => ipcRenderer.invoke('window:action', action),
   windowStatus: () => ipcRenderer.invoke('window:status'),
   petHitTest: interactive => ipcRenderer.invoke('pet:hit', interactive),
+  setPetAtlasHint: hint => ipcRenderer.invoke('pet:atlasHint', hint),
+  petAppIconPreview: () => ipcRenderer.invoke('pet:appIconPreview'),
   pickPet: () => ipcRenderer.invoke('pet:pick'),
   pickAvatar: () => ipcRenderer.invoke('pet:pickAvatar'),
   configureCredential: account => ipcRenderer.invoke('credential:configure', account),

@@ -2,8 +2,10 @@ import { app, BrowserWindow, globalShortcut, Menu, nativeImage, screen, Tray } f
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { CompanionPreferences } from '../../shared/desktop-protocol';
-import type { WindowAction, WindowStatus } from '../../shared/desktop-api';
+import type { PetAtlasHint, WindowAction, WindowStatus } from '../../shared/desktop-api';
 import { clampWindow, chatBounds, type Rect } from './geometry';
+import { petIconSignature, renderPetAppIcons, validatePetAtlasHint } from './pet-icon';
+import { PetRoamController } from './pet-roam';
 import { ServiceClient } from './service-client';
 
 type Surface = 'manage' | 'quick' | 'pet';
@@ -16,11 +18,67 @@ export class Windows {
   private refreshing = false;
   private preferences?: CompanionPreferences;
   private focusState = 'idle';
+  private roamEnabled = true;
   private drag?: { cursor: Electron.Point; bounds: Rect };
   private shortcuts: Record<string, boolean> = {};
   private readonly stateFile: string;
+  private readonly data: string;
+  private readonly roam: PetRoamController;
+  private atlasHint?: PetAtlasHint;
+  private iconSignature = '';
+  private appIconDataUrl: string | null = null;
+  private iconSyncPending?: Promise<void>;
   constructor(private service: ServiceClient, private bundle: string, data: string) {
+    this.data = data;
     this.stateFile = join(data, 'window-state.json');
+    this.roam = new PetRoamController({
+      getPetBounds: () => {
+        const pet = this.windows.get('pet');
+        if (!pet || pet.isDestroyed() || !pet.isVisible()) return null;
+        return pet.getBounds();
+      },
+      setPetPosition: (x, y) => {
+        const pet = this.windows.get('pet');
+        if (!pet || pet.isDestroyed() || !pet.isVisible() || this.drag) return;
+        pet.setPosition(x, y);
+      },
+      getActiveDisplay: () => {
+        const pet = this.windows.get('pet');
+        const display = pet && !pet.isDestroyed()
+          ? screen.getDisplayMatching(pet.getBounds())
+          : screen.getPrimaryDisplay();
+        return { bounds: display.bounds, workArea: display.workArea };
+      },
+      isCursorOverPet: () => {
+        const pet = this.windows.get('pet');
+        if (!pet || pet.isDestroyed() || !pet.isVisible()) return false;
+        const bounds = pet.getBounds();
+        const cursor = screen.getCursorScreenPoint();
+        return (
+          cursor.x >= bounds.x - 6 &&
+          cursor.x <= bounds.x + bounds.width + 6 &&
+          cursor.y >= bounds.y - 6 &&
+          cursor.y <= bounds.y + bounds.height + 6
+        );
+      },
+      isBusyOrBlocked: () => {
+        const pet = this.windows.get('pet');
+        const quick = this.windows.get('quick');
+        return (
+          Boolean(this.drag) ||
+          !pet ||
+          pet.isDestroyed() ||
+          !pet.isVisible() ||
+          Boolean(quick && !quick.isDestroyed() && quick.isVisible()) ||
+          this.focusState === 'focusing'
+        );
+      },
+      onState: state => {
+        const pet = this.windows.get('pet');
+        if (pet && !pet.isDestroyed()) pet.webContents.send('pet:roam', state);
+      },
+      onSavePosition: () => this.savePosition(),
+    });
   }
   private areas() { return screen.getAllDisplays().map(display => display.workArea); }
   private petBounds(): Rect {
@@ -103,21 +161,60 @@ export class Windows {
   action(event: Electron.IpcMainInvokeEvent, action: WindowAction) {
     const surface = this.trusted(event);
     switch (action) {
-      case 'chat': this.show('quick'); break;
+      case 'chat': this.roam.notifyUserInteraction(15_000); this.show('quick'); break;
       case 'manage': this.show('manage'); break;
       case 'pet': this.show('pet'); break;
       case 'hide': this.windows.get(surface)!.hide(); void this.service.denyApprovals(); break;
       case 'drag-start':
         if (surface !== 'pet') throw Error('Only pet can drag');
+        this.roam.notifyUserInteraction(18_000);
         this.drag = { cursor: screen.getCursorScreenPoint(), bounds: this.windows.get('pet')!.getBounds() }; break;
       case 'drag-move':
         if (surface !== 'pet' || !this.drag) return;
         { const cursor = screen.getCursorScreenPoint(); this.windows.get('pet')!.setBounds(clampWindow({ ...this.drag.bounds, x: this.drag.bounds.x + cursor.x - this.drag.cursor.x, y: this.drag.bounds.y + cursor.y - this.drag.cursor.y }, this.areas())); } break;
       case 'drag-end':
         if (surface !== 'pet') throw Error('Only pet can drag');
-        this.drag = undefined; this.savePosition(); break;
+        this.drag = undefined; this.savePosition(); this.roam.notifyUserInteraction(18_000); break;
       default: throw Error('Invalid window action');
     }
+  }
+  async setPetAtlasHint(raw: unknown): Promise<void> {
+    this.atlasHint = validatePetAtlasHint(raw);
+    await this.syncAppIcons(this.preferences);
+  }
+  async appIconPreview(): Promise<string | null> {
+    if (this.iconSyncPending) await this.iconSyncPending;
+    if (!this.appIconDataUrl) await this.syncAppIcons(this.preferences);
+    return this.appIconDataUrl;
+  }
+  private async syncAppIcons(preferences?: CompanionPreferences): Promise<void> {
+    const signature = petIconSignature(preferences, this.atlasHint);
+    if (signature === this.iconSignature && this.appIconDataUrl) return;
+    const job = (async () => {
+      try {
+        const rendered = await renderPetAppIcons({
+          preferences,
+          bundle: this.bundle,
+          data: this.data,
+          atlasHint: this.atlasHint,
+        });
+        if (petIconSignature(this.preferences ?? preferences, this.atlasHint) !== rendered.signature) return;
+        this.iconSignature = rendered.signature;
+        this.appIconDataUrl = `data:image/png;base64,${rendered.dockPng.toString('base64')}`;
+        const dockImg = nativeImage.createFromBuffer(rendered.dockPng);
+        if (!dockImg.isEmpty() && process.platform === 'darwin' && app.dock) {
+          app.dock.setIcon(dockImg);
+        }
+        const trayImg = nativeImage.createFromBuffer(rendered.trayPng, { scaleFactor: 2 });
+        if (!trayImg.isEmpty() && this.tray && !this.tray.isDestroyed()) {
+          this.tray.setImage(trayImg);
+        }
+      } catch {
+        // Keep previous or bundled fallback icon if image decode fails.
+      }
+    })();
+    this.iconSyncPending = job;
+    await job;
   }
   status(): WindowStatus { return { shortcuts: this.shortcuts, petVisible: this.windows.get('pet')?.isVisible() ?? false }; }
   private async focusToggle() {
@@ -125,25 +222,48 @@ export class Windows {
     try { await this.service.request(method, method === 'focus.start' ? { minutes: 25 } : {}, crypto.randomUUID()); await this.refresh(); }
     catch { this.show('manage'); }
   }
+  private async roamToggle() {
+    const next = !this.roamEnabled;
+    try {
+      const current = this.preferences ?? await this.service.request('companion.get', {}, crypto.randomUUID());
+      const saved = await this.service.request('companion.save', { ...current, roam_enabled: next }, crypto.randomUUID());
+      this.preferences = saved;
+      this.roamEnabled = saved.roam_enabled ?? true;
+      this.roam.setEnabled(this.roamEnabled);
+      this.menu();
+    } catch {
+      this.show('manage');
+    }
+  }
   private menu() {
     this.tray?.setContextMenu(Menu.buildFromTemplate([
       { label: '快速聊天', click: () => this.show('quick') }, { label: '管理窗口', click: () => this.show('manage') },
       { label: this.focusState === 'focusing' ? '暂停专注' : this.focusState === 'paused' ? '继续专注' : '开始专注 · 25 分钟', click: () => { void this.focusToggle(); } },
+      { label: '桌面闲逛与好奇', type: 'checkbox', checked: this.roamEnabled, click: () => { void this.roamToggle(); } },
       { label: '显示桌宠', click: () => this.show('pet') }, { type: 'separator' }, { label: '退出 Lobuddy', click: () => app.quit() },
     ]));
   }
+  refreshNow(): void { void this.refresh(); }
   private async refresh() {
     if (this.refreshing) return;
     this.refreshing = true;
     try {
       const [preferences, focus] = await Promise.all([this.service.request('companion.get', {}, crypto.randomUUID()), this.service.request('focus.get', {}, crypto.randomUUID())]);
-      if (this.focusState !== focus.state) { this.focusState = focus.state; this.menu(); }
+      let menuDirty = false;
+      if (this.focusState !== focus.state) { this.focusState = focus.state; menuDirty = true; }
+      const nextRoam = preferences.roam_enabled ?? true;
+      if (this.roamEnabled !== nextRoam) { this.roamEnabled = nextRoam; menuDirty = true; }
+      this.roam.setEnabled(this.roamEnabled);
+      if (menuDirty) this.menu();
       const pet = this.windows.get('pet');
-      if (pet && JSON.stringify(preferences) !== JSON.stringify(this.preferences)) {
+      if (JSON.stringify(preferences) !== JSON.stringify(this.preferences)) {
         this.preferences = preferences;
-        const scale = preferences.scale ?? 1;
-        pet.setBounds(clampWindow({ ...pet.getBounds(), width: Math.max(300, Math.round(192 * scale + 72)), height: Math.max(340, Math.round(180 * scale + 168)) }, this.areas()));
-        pet.setAlwaysOnTop(preferences.always_on_top ?? true);
+        void this.syncAppIcons(preferences);
+        if (pet) {
+          const scale = preferences.scale ?? 1;
+          pet.setBounds(clampWindow({ ...pet.getBounds(), width: Math.max(300, Math.round(192 * scale + 72)), height: Math.max(340, Math.round(180 * scale + 168)) }, this.areas()));
+          pet.setAlwaysOnTop(preferences.always_on_top ?? true);
+        }
       }
     } catch { /* Renderers expose service errors; never start another runtime. */ }
     finally { this.refreshing = false; }
@@ -154,10 +274,11 @@ export class Windows {
     const icon = nativeImage.createFromPath(join(this.bundle, 'tray.png')).resize({ width: 18, height: 18 });
     this.tray = new Tray(icon); this.tray.setToolTip('Lobuddy'); this.menu();
     this.tray.on('click', () => this.show('quick'));
+    void this.syncAppIcons(this.preferences);
     for (const [key, action] of Object.entries({ 'CommandOrControl+Alt+Space': () => this.show('quick'), 'CommandOrControl+Alt+L': () => this.show('manage'), 'CommandOrControl+Alt+F': () => { void this.focusToggle(); } })) this.shortcuts[key] = globalShortcut.register(key, action);
     const reposition = () => { const pet = this.windows.get('pet'); if (pet) { pet.setBounds(clampWindow(pet.getBounds(), this.areas())); this.savePosition(); } const quick = this.windows.get('quick'); if (quick) quick.setBounds(clampWindow(quick.getBounds(), this.areas())); };
     screen.on('display-removed', reposition); screen.on('display-metrics-changed', reposition);
     this.timer = setInterval(() => { void this.refresh(); }, 1000);
   }
-  stop() { clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
+  stop() { this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
 }

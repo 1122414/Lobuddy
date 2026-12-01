@@ -63,6 +63,7 @@ export const ConfigureChangesSchema = z.strictObject({
   pet_scale: z.number().min(0.5).max(2).optional(),
   pet_opacity: z.number().min(0.3).max(1).optional(),
   pet_always_on_top: z.boolean().optional(),
+  pet_roam_enabled: z.boolean().optional(),
   user_name: text(60, 0).optional(),
   pet_name: text(60).optional(),
   companionship_enabled: z.boolean().optional(),

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ActivityReview, BriefingCard, CompanionNotice, CompanionPreferences, DelegationView, NotificationView, OnboardingView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
-import type { Focus } from '../../shared/desktop-api';
+import type { Focus, PetRoamState } from '../../shared/desktop-api';
 import { errorText, request } from './api';
 import { ApprovalDialog } from './components/ApprovalDialog';
 import { Composer } from './components/Composer';
@@ -17,7 +17,7 @@ import {
   writeUiThemePrefs,
   type PetAtlasConfig,
 } from './theme';
-import { isLateNight, pickReaction, type ReactionKind } from './petReactions';
+import { isLateNight, pickAppCuriosityLine, pickReaction, type ReactionKind } from './petReactions';
 import { useDesktop } from './useDesktop';
 import { useEngagement } from './useEngagement';
 import { useNotificationBubble } from './useNotificationBubble';
@@ -142,10 +142,14 @@ export function PetSprite({
   preferences,
   activity,
   atlasOverride,
+  roaming = 'idle',
+  facing = 'right',
 }: {
   preferences: CompanionPreferences;
   activity: PetActivity;
   atlasOverride?: PetAtlasConfig;
+  roaming?: PetRoamState['phase'];
+  facing?: PetRoamState['facing'];
 }) {
   const [frame, setFrame] = useState(0);
   const [failedImage, setFailedImage] = useState('');
@@ -187,7 +191,13 @@ export function PetSprite({
     return 'single' as const;
   })();
 
-  const [row8x11, durations8x11] = rows[activity];
+  const [row8x11, durations8x11] =
+    activity === 'quiet' && roaming === 'walking'
+      ? ([1, [110, 110, 110, 110, 110, 110]] as [number, number[]])
+      : activity === 'quiet' && roaming === 'peeking'
+        ? rows.listening
+        : rows[activity];
+  const roamWrapClass = `pet-roam-wrap${facing === 'left' ? ' pet-facing-left' : ''}${roaming === 'walking' ? ' pet-roam-walking' : roaming === 'peeking' ? ' pet-roam-peeking' : ''}`;
   const scale = preferences.scale ?? 1;
   const customCols = Math.max(1, atlas.cols || 8);
   const customRows = Math.max(1, atlas.rows || 11);
@@ -230,32 +240,36 @@ export function PetSprite({
 
   if (effectiveAtlasMode === 'single') {
     return (
-      <img
-        className="pet-custom"
-        onError={() => setFailedImage(preferences.image_id || '')}
-        draggable={false}
-        alt="自定义伙伴"
-        src={customSrc}
-        style={{ width: 144 * scale, height: 156 * scale, opacity: preferences.opacity }}
-      />
+      <span className={roamWrapClass}>
+        <img
+          className="pet-custom"
+          onError={() => setFailedImage(preferences.image_id || '')}
+          draggable={false}
+          alt="自定义伙伴"
+          src={customSrc}
+          style={{ width: 144 * scale, height: 156 * scale, opacity: preferences.opacity }}
+        />
+      </span>
     );
   }
 
   if (effectiveAtlasMode === 'atlas-8x11') {
     return (
-      <div
-        role="img"
-        aria-label="自定义伙伴"
-        className="pet-sprite pet-custom-atlas"
-        style={{
-          width: 144 * scale,
-          height: 156 * scale,
-          opacity: preferences.opacity,
-          backgroundImage: `url(${customSrc})`,
-          backgroundSize: `${1152 * scale}px ${1716 * scale}px`,
-          backgroundPosition: `${-Math.min(frame, durations8x11.length - 1) * 144 * scale}px ${-row8x11 * 156 * scale}px`,
-        }}
-      />
+      <span className={roamWrapClass}>
+        <div
+          role="img"
+          aria-label="自定义伙伴"
+          className="pet-sprite pet-custom-atlas"
+          style={{
+            width: 144 * scale,
+            height: 156 * scale,
+            opacity: preferences.opacity,
+            backgroundImage: `url(${customSrc})`,
+            backgroundSize: `${1152 * scale}px ${1716 * scale}px`,
+            backgroundPosition: `${-Math.min(frame, durations8x11.length - 1) * 144 * scale}px ${-row8x11 * 156 * scale}px`,
+          }}
+        />
+      </span>
     );
   }
 
@@ -264,37 +278,41 @@ export function PetSprite({
     const cellH = 156 * scale;
     const mappedRow = Math.min(row8x11, customRows - 1);
     return (
-      <div
-        role="img"
-        aria-label="自定义伙伴"
-        className="pet-sprite pet-custom-atlas"
-        style={{
-          width: cellW,
-          height: cellH,
-          opacity: preferences.opacity,
-          backgroundImage: `url(${customSrc})`,
-          backgroundSize: `${cellW * customCols}px ${cellH * customRows}px`,
-          backgroundPosition: `${-(frame % customCols) * cellW}px ${-mappedRow * cellH}px`,
-        }}
-      />
+      <span className={roamWrapClass}>
+        <div
+          role="img"
+          aria-label="自定义伙伴"
+          className="pet-sprite pet-custom-atlas"
+          style={{
+            width: cellW,
+            height: cellH,
+            opacity: preferences.opacity,
+            backgroundImage: `url(${customSrc})`,
+            backgroundSize: `${cellW * customCols}px ${cellH * customRows}px`,
+            backgroundPosition: `${-(frame % customCols) * cellW}px ${-mappedRow * cellH}px`,
+          }}
+        />
+      </span>
     );
   }
 
   return (
-    <div
-      role="img"
-      aria-label="浊蒂"
-      title={failedImage && failedImage === preferences.image_id ? '自定义外观暂不可读取，已显示浊蒂；可在外观中重新选择。' : undefined}
-      className="pet-sprite"
-      style={{
-        width: 144 * scale,
-        height: 156 * scale,
-        opacity: preferences.opacity,
-        backgroundImage: `url(/pets/${preferences.sprite === 'skadi' ? 'skadi' : 'skadi-v2'}.webp)`,
-        backgroundSize: `${1152 * scale}px ${1716 * scale}px`,
-        backgroundPosition: `${-Math.min(frame, durations8x11.length - 1) * 144 * scale}px ${-row8x11 * 156 * scale}px`,
-      }}
-    />
+    <span className={roamWrapClass}>
+      <div
+        role="img"
+        aria-label="浊蒂"
+        title={failedImage && failedImage === preferences.image_id ? '自定义外观暂不可读取，已显示浊蒂；可在外观中重新选择。' : undefined}
+        className="pet-sprite"
+        style={{
+          width: 144 * scale,
+          height: 156 * scale,
+          opacity: preferences.opacity,
+          backgroundImage: `url(/pets/${preferences.sprite === 'skadi' ? 'skadi' : 'skadi-v2'}.webp)`,
+          backgroundSize: `${1152 * scale}px ${1716 * scale}px`,
+          backgroundPosition: `${-Math.min(frame, durations8x11.length - 1) * 144 * scale}px ${-row8x11 * 156 * scale}px`,
+        }}
+      />
+    </span>
   );
 }
 
@@ -317,6 +335,7 @@ export function PetSurface() {
   const [hovered, setHovered] = useState(false);
   const [reaction, setReaction] = useState<{ text: string; id: number } | null>(null);
   const [reactionAnim, setReactionAnim] = useState<PetActivity | null>(null);
+  const [roamState, setRoamState] = useState<PetRoamState>({ phase: 'idle', facing: 'right', eventId: 0 });
   const openingRef = useRef(false);
   const retryNotice = useRef('');
   const recentReactions = useRef<string[]>([]);
@@ -324,19 +343,52 @@ export function PetSurface() {
   const animTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastShakeAt = useRef(0);
+  const lastCuriosityAt = useRef(0);
   const prevFocusState = useRef(state.focus.state);
+  const personaRef = useRef(state.onboarding?.profile.persona_preset ?? 'buddy');
+  personaRef.current = state.onboarding?.profile.persona_preset ?? 'buddy';
 
-  const triggerReaction = (kind: ReactionKind) => {
-    const persona = state.onboarding?.profile.persona_preset ?? 'buddy';
-    const text = pickReaction(kind, persona, recentReactions.current);
-    recentReactions.current = [...recentReactions.current.slice(-2), text];
+  const showTransientBubble = (text: string, durationMs = 3800, anim: PetActivity | null = 'speaking') => {
+    recentReactions.current = [...recentReactions.current.slice(-3), text];
     setReaction({ text, id: Date.now() });
-    setReactionAnim('speaking');
+    if (anim) setReactionAnim(anim);
     if (reactionTimer.current) clearTimeout(reactionTimer.current);
     if (animTimer.current) clearTimeout(animTimer.current);
-    animTimer.current = setTimeout(() => { setReactionAnim(null); animTimer.current = null; }, 1500);
-    reactionTimer.current = setTimeout(() => { setReaction(null); reactionTimer.current = null; }, 3800);
+    if (anim) animTimer.current = setTimeout(() => { setReactionAnim(null); animTimer.current = null; }, 1500);
+    reactionTimer.current = setTimeout(() => { setReaction(null); reactionTimer.current = null; }, durationMs);
   };
+
+  const triggerReaction = (kind: ReactionKind) => {
+    const text = pickReaction(kind, personaRef.current, recentReactions.current);
+    showTransientBubble(text, 3800, 'speaking');
+  };
+
+  useEffect(() => {
+    if (state.preferences.sprite !== 'custom' || !state.preferences.image_id) return;
+    const syncHint = () => {
+      const cfg = readPetAtlasConfig(state.preferences.image_id);
+      void window.lobuddy?.setPetAtlasHint({
+        imageId: state.preferences.image_id!,
+        mode: cfg.mode,
+        cols: cfg.cols,
+        rows: cfg.rows,
+      }).catch(() => undefined);
+    };
+    syncHint();
+    return subscribeUiPrefs(syncHint);
+  }, [state.preferences.sprite, state.preferences.image_id]);
+
+  useEffect(() => {
+    const stop = window.lobuddy?.onPetRoam(next => {
+      setRoamState(next);
+      if (next.phase === 'peeking' && next.targetApp && Date.now() - lastCuriosityAt.current > 18_000) {
+        lastCuriosityAt.current = Date.now();
+        const line = pickAppCuriosityLine(next.targetApp, personaRef.current, recentReactions.current);
+        showTransientBubble(line, 4400, null);
+      }
+    });
+    return () => { stop?.(); };
+  }, []);
 
   useEffect(() => () => {
     if (reactionTimer.current) clearTimeout(reactionTimer.current);
@@ -401,6 +453,20 @@ export function PetSurface() {
       call('manage');
     }
   };
+
+  const toggleRoam = async () => {
+    const next = !(state.preferences.roam_enabled ?? true);
+    try {
+      await request('companion.save', { ...state.preferences, roam_enabled: next });
+      showTransientBubble(next ? '好嘞，空闲时我去桌面上溜达逛逛～' : '好，我乖乖待在这里不乱跑啦。', 2800, 'speaking');
+    } catch {
+      call('manage');
+    }
+  };
+
+  const roamEnabled = state.preferences.roam_enabled ?? true;
+  const effectiveRoam: PetRoamState['phase'] =
+    roamEnabled && state.activity === 'quiet' && state.focus.state !== 'focusing' ? roamState.phase : 'idle';
 
   const previousHit = useRef(false);
   const hit = (interactive: boolean) => {
@@ -587,7 +653,12 @@ export function PetSurface() {
           onPointerCancel={() => { drag.current = null; call('drag-end'); }}
           onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') call('chat'); }}
         >
-          <PetSprite preferences={state.preferences} activity={displayActivity} />
+          <PetSprite
+            preferences={state.preferences}
+            activity={displayActivity}
+            roaming={effectiveRoam}
+            facing={roamState.facing}
+          />
         </button>
 
         {hovered && !drag.current && (
@@ -603,6 +674,15 @@ export function PetSurface() {
             >
               <Icon name="focus" size={13} />
             </button>
+            <button
+              type="button"
+              className={roamEnabled ? 'active' : undefined}
+              title={roamEnabled ? '关闭桌面闲逛' : '开启桌面闲逛'}
+              aria-label={roamEnabled ? '关闭桌面闲逛' : '开启桌面闲逛'}
+              onClick={() => void toggleRoam()}
+            >
+              <Icon name="compass" size={13} />
+            </button>
             <button type="button" title="打开管理窗口" aria-label="打开管理窗口" onClick={() => call('manage')}>
               <Icon name="briefing" size={13} />
             </button>
@@ -613,7 +693,11 @@ export function PetSurface() {
       <span className="pet-label">
         {state.focus.state === 'focusing'
           ? `陪你专注 · ${String(Math.floor(state.focus.seconds_remaining / 60)).padStart(2, '0')}:${String(state.focus.seconds_remaining % 60).padStart(2, '0')}`
-          : PET_ACTIVITY_LABELS[state.activity]}
+          : effectiveRoam === 'peeking' && roamState.targetApp
+            ? `好奇看看 · ${roamState.targetApp}`
+            : effectiveRoam === 'walking'
+              ? (roamState.targetApp ? `去看看 ${roamState.targetApp}` : '桌面闲逛中')
+              : PET_ACTIVITY_LABELS[state.activity]}
       </span>
     </div>
   );

@@ -17,3 +17,15 @@ test('pet transient reactions cover all personas and avoid immediate repetition'
   assert.equal(isLateNight(23, 'night_owl'), false);
   assert.equal(isLateNight(2, 'night_owl'), true);
 });
+
+test('app curiosity lines reference the target app and avoid immediate repetition', async () => {
+  const { pickAppCuriosityLine } = await import('../src/petReactions.ts');
+  for (const persona of ['banter', 'buddy', 'calm']) {
+    for (const appName of ['Google Chrome', 'Cursor', '微信', '网易云音乐', 'Obsidian', '访达', 'Calculator']) {
+      const first = pickAppCuriosityLine(appName, persona, [], () => 0);
+      assert.ok(first.includes(appName), `${persona}:${appName} missing app name: ${first}`);
+      const second = pickAppCuriosityLine(appName, persona, [first], () => 0);
+      assert.notEqual(second, first, `${persona}:${appName} repeated immediately`);
+    }
+  }
+});

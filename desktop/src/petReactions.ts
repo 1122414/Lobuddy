@@ -100,3 +100,61 @@ export function pickReaction(
   const index = Math.min(candidates.length - 1, Math.floor(random() * candidates.length));
   return candidates[index] ?? pool[0]!;
 }
+
+type AppCategory = 'browser' | 'code' | 'chat' | 'music' | 'notes' | 'finder' | 'general';
+
+function classifyApp(appName: string): AppCategory {
+  const lower = appName.toLowerCase();
+  if (/chrome|safari|firefox|arc|edge|brave|opera|browser|浏览器/.test(lower)) return 'browser';
+  if (/cursor|code|xcode|terminal|iterm|warp|ghostty|antigravity|idea|pycharm|webstorm|终端|goland/.test(lower)) return 'code';
+  if (/wechat|weixin|微信|qq|slack|telegram|discord|feishu|飞书|钉钉|dingtalk|企业微信|mail|邮件/.test(lower)) return 'chat';
+  if (/music|spotify|网易云|qq音乐|apple music|itunes|soundcloud|播客|podcast/.test(lower)) return 'music';
+  if (/obsidian|notion|notes|备忘录|预览|preview|文本编辑|textedit|pages|word|figma|craft/.test(lower)) return 'notes';
+  if (/finder|访达/.test(lower)) return 'finder';
+  return 'general';
+}
+
+export function pickAppCuriosityLine(
+  appName: string,
+  persona: PersonaPreset = 'buddy',
+  recent: readonly string[] = [],
+  random: () => number = Math.random,
+): string {
+  const clean = appName.trim() || '这个应用';
+  const category = classifyApp(clean);
+  const pools: Record<PersonaPreset, Record<AppCategory, readonly string[]>> = {
+    banter: {
+      browser: [`溜达到 ${clean} 旁边瞅一眼，开了多少标签页了？`, `趴在 ${clean} 图标旁围观，别又摸鱼刷太久哦。`],
+      code: [`凑近 ${clean} 看看，这会儿是在写神仙代码还是改 Bug？`, `蹲在 ${clean} 图标旁边监工一下～`],
+      chat: [`跑到 ${clean} 旁边听墙角…咳，看看有啥热闹消息没。`, `在 ${clean} 图标旁蹲一会儿，记得别漏回重要消息。`],
+      music: [`跑到 ${clean} 旁边蹭歌听，这首听着挺带感嘛。`, `在 ${clean} 图标旁晃悠，今天是什么 BGM？`],
+      notes: [`凑到 ${clean} 旁边偷瞄一眼，又记了啥大计划？`, `在 ${clean} 图标旁打个转，灵感挺足呀。`],
+      finder: [`扒着 ${clean} 图标瞅两眼，桌面文件整理好了没？`, `在 ${clean} 旁边巡逻一圈，安全！`],
+      general: [`咦，这是 ${clean} 吗？跑过来近距离围观一下。`, `在 ${clean} 图标旁边蹲一会儿，看看它在忙啥。`],
+    },
+    buddy: {
+      browser: [`好奇地跑到 ${clean} 图标旁边探个头，今天逛到什么有意思的啦？`, `在 ${clean} 旁边停下来看看，发现新东西记得叫我一起聊～`],
+      code: [`跑到 ${clean} 图标旁边悄悄看你工作，加油呀！`, `凑近 ${clean} 看看，写累了随时戳我歇一会儿。`],
+      chat: [`在 ${clean} 图标旁边蹲一会儿，今天大家聊得开心吗？`, `跑到 ${clean} 旁边瞅两眼，我乖乖不打扰你回消息。`],
+      music: [`凑到 ${clean} 图标旁边蹭点旋律，听歌干活更舒服呢～`, `在 ${clean} 旁边跟着节拍轻轻晃一会儿。`],
+      notes: [`好奇地看看 ${clean} 图标，里面一定藏着不少好想法吧。`, `跑到 ${clean} 旁边呆一会儿，需要帮忙整理随时喊我。`],
+      finder: [`在 ${clean} 图标旁边转悠，里面装了好多你的宝贝资料呀。`, `凑近 ${clean} 瞅瞅，帮你在桌角巡个逻～`],
+      general: [`咦，对 ${clean} 有点好奇，跑过来旁边看两眼～`, `在 ${clean} 图标旁边蹲会儿，感觉挺有趣的。`],
+    },
+    calm: {
+      browser: [`路过 ${clean} 图标，停下来看一眼。`, `在 ${clean} 旁边安静待一会儿。`],
+      code: [`在 ${clean} 图标旁静静看着，不打扰你思路。`, `凑近 ${clean} 看了一眼，节奏很稳。`],
+      chat: [`停在 ${clean} 图标旁边，慢慢处理消息就好。`, `在 ${clean} 旁边短暂停留。`],
+      music: [`在 ${clean} 图标旁听一会儿背景音。`, `路过 ${clean}，挺安静的氛围。`],
+      notes: [`在 ${clean} 图标旁边看两眼，很专注。`, `停在 ${clean} 旁边，安静陪着。`],
+      finder: [`巡查到 ${clean} 图标附近。`, `在 ${clean} 旁边转了一圈。`],
+      general: [`有点好奇 ${clean}，过来看看。`, `在 ${clean} 图标旁边安静观察一会儿。`],
+    },
+  };
+
+  const pool = pools[persona]?.[category] ?? pools.buddy[category];
+  const filtered = pool.filter(line => !recent.includes(line));
+  const candidates = filtered.length > 0 ? filtered : pool;
+  const index = Math.min(candidates.length - 1, Math.floor(random() * candidates.length));
+  return candidates[index] ?? pool[0]!;
+}
