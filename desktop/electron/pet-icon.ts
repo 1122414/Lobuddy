@@ -1,8 +1,8 @@
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { CompanionPreferences } from '../../shared/desktop-protocol';
 import type { PetAtlasHint } from '../../shared/desktop-api';
 
@@ -11,14 +11,32 @@ type SharpFactory = typeof import('sharp');
 let cachedSharp: SharpFactory | undefined;
 function loadSharp(): SharpFactory {
   if (cachedSharp) return cachedSharp;
-  try {
-    const servicePkg = require.resolve('@lobuddy/service/package.json');
-    cachedSharp = createRequire(servicePkg)('sharp') as SharpFactory;
-    return cachedSharp;
-  } catch {
-    cachedSharp = require('sharp') as SharpFactory;
-    return cachedSharp;
+  const candidates: Array<() => SharpFactory> = [
+    () => createRequire(require.resolve('@lobuddy/service'))('sharp') as SharpFactory,
+    () => {
+      const appRoot = resolve(__dirname, '../../../..');
+      const pkgPath = join(appRoot, 'node_modules/@lobuddy/service/package.json');
+      if (!existsSync(pkgPath)) throw Error('Missing @lobuddy/service');
+      return createRequire(pkgPath)('sharp') as SharpFactory;
+    },
+    () => {
+      const repoRoot = resolve(__dirname, '../../../../..');
+      const pkgPath = join(repoRoot, 'packages/service/package.json');
+      if (!existsSync(pkgPath)) throw Error('Missing workspace @lobuddy/service');
+      return createRequire(pkgPath)('sharp') as SharpFactory;
+    },
+    () => require('sharp') as SharpFactory,
+  ];
+  let lastError: unknown;
+  for (const attempt of candidates) {
+    try {
+      cachedSharp = attempt();
+      return cachedSharp;
+    } catch (error) {
+      lastError = error;
+    }
   }
+  throw lastError instanceof Error ? lastError : Error('Unable to load sharp');
 }
 
 export function isCodex8x11Atlas(width: number, height: number): boolean {

@@ -209,8 +209,8 @@ export class Windows {
         if (!trayImg.isEmpty() && this.tray && !this.tray.isDestroyed()) {
           this.tray.setImage(trayImg);
         }
-      } catch {
-        // Keep previous or bundled fallback icon if image decode fails.
+      } catch (error) {
+        console.error('Failed to sync pet app icons:', error instanceof Error ? error.message : error);
       }
     })();
     this.iconSyncPending = job;
