@@ -9,7 +9,7 @@ import { formatSearchResult, searchWeb, type SearchCredentials } from './search.
 import { OutcomeRepository } from '../storage/outcomes.js';
 import { Approvals } from '../tasks/approvals.js';
 import { forbidsCommandExecution } from '@lobuddy/domain';
-type KnowledgeRequest = Extract<ToolRequest, { name: 'lobuddy_session_search' | 'lobuddy_skill_read' | 'lobuddy_memory_propose' }>;
+type KnowledgeRequest = Extract<ToolRequest, { name: 'lobuddy_session_search' | 'lobuddy_skill_read' | 'lobuddy_memory_propose' | 'lobuddy_knowledge_archive' }>;
 type ConfigureRequest = Extract<ToolRequest, { name: 'lobuddy_settings_read' | 'lobuddy_configure' }>;
 type ButlerRequest = Extract<ToolRequest, { name: 'lobuddy_watchlist_manage' | 'lobuddy_activity_review' | 'lobuddy_media_inspect' | 'lobuddy_delegation_manage' | 'lobuddy_mcp_call' }>;
 export type KnowledgeTools = (request: KnowledgeRequest, state: TurnState, signal: AbortSignal, active: () => boolean) => Promise<string>;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { unicodeString } from './values.js';
 import { ConfigureArgumentsSchema, SettingsReadArgumentsSchema } from './configure.js';
-import { ActivityReviewRequestSchema, DelegationManageToolArgumentsSchema, McpCallToolArgumentsSchema, MediaInspectArgumentsSchema, WatchlistToolArgumentsSchema } from './butler.js';
+import { ActivityReviewRequestSchema, DelegationManageToolArgumentsSchema, KnowledgeArchiveRequestSchema, McpCallToolArgumentsSchema, MediaInspectArgumentsSchema, WatchlistToolArgumentsSchema } from './butler.js';
 const text = (max: number, min = 1) => unicodeString({ min, max });
 export const FileArgumentsSchema = z.strictObject({ path: text(4096), content: text(100000, 0).nullable().default(null) });
 export const SearchArgumentsSchema = z.strictObject({ query: text(200), scope: z.enum(['current_session','all_sessions']).default('current_session') });
@@ -14,6 +14,7 @@ export const ToolRequestSchema = z.discriminatedUnion('name', [
   request('lobuddy_read_file', FileArgumentsSchema), request('lobuddy_write_file', FileArgumentsSchema),
   request('lobuddy_local_open', FileArgumentsSchema), request('lobuddy_local_resolve', SearchArgumentsSchema),
   request('lobuddy_session_search', SearchArgumentsSchema), request('lobuddy_memory_propose', MemoryArgumentsSchema),
+  request('lobuddy_knowledge_archive', KnowledgeArchiveRequestSchema),
   request('lobuddy_skill_read', z.strictObject({ skill_id: text(128) })),
   request('lobuddy_exec', z.strictObject({ command: text(4000) })), request('lobuddy_web_fetch', z.strictObject({ url: text(4096) })),
   request('lobuddy_web_search', SearchArgumentsSchema), request('lobuddy_organize', OrganizeArgumentsSchema), request('lobuddy_digest', DigestArgumentsSchema),

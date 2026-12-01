@@ -34,12 +34,12 @@ const kindMeta: Record<MemoryType, { hint: string; tone: 'accent' | 'warning' | 
   user_profile: { hint: '你的偏好、兴趣与生活轮廓', tone: 'accent' },
   system_profile: { hint: '你给我的名字、角色与定位', tone: 'warning' },
   procedural_memory: { hint: '约定好的回复与协作习惯', tone: 'success' },
-  episodic_memory: { hint: '一起经历过的小事', tone: 'accent' },
+  episodic_memory: { hint: '一起经历过的小事，以及归档保存的搜索/速报资料（同步至 workspace/KNOWLEDGE.md）', tone: 'accent' },
   project_memory: { hint: '正在推进的事项背景', tone: 'accent' },
   conversation_summary: { hint: '长对话沉淀下来的脉络', tone: 'neutral' },
 };
 
-const sourceName = (source?: string) => ({ manual: '你亲自记录', app_event: '应用内共同经历', bootstrap: '初始设定', migration: '旧版导入', strong_signal: '对话中明确告知', ai_patch: '对话中确认', auto: '任务中积累', import: '导入' }[source || ''] || source || '未注明');
+const sourceName = (source?: string) => ({ manual: '你亲自记录', knowledge_archive: '资料知识库归档', app_event: '应用内共同经历', bootstrap: '初始设定', migration: '旧版导入', strong_signal: '对话中明确告知', ai_patch: '对话中确认', auto: '任务中积累', import: '导入' }[source || ''] || source || '未注明');
 const statuses: Record<string, string> = { active: '已启用', disabled: '已停用', draft: '草稿', needs_review: '待确认', archived: '已归档', deprecated: '已失效' };
 const statusTone = (status?: string) => status === 'active' ? 'success' : status === 'needs_review' ? 'warning' : 'neutral';
 const formatMemoryDate = (iso?: string) => {

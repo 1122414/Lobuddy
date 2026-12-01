@@ -215,3 +215,50 @@ test('context ranks hot memories by priority, excludes expired records and keeps
     assert.equal(f.knowledge.repo.list('system_profile').find(item => item.source === 'strong_signal')!.source_message_id, 't');
   } finally { await f.close(); }
 });
+
+test('knowledge archive writes KNOWLEDGE.md projections, enables future chat recall, deduplicates and respects deletion', async () => {
+  const f = await fixture();
+  try {
+    const prompt = f.knowledge.context({ ...f.state, input_text: '明日方舟出现新干员了' });
+    assert.match(prompt, /lobuddy_web_search/);
+    assert.match(prompt, /lobuddy_knowledge_archive/);
+
+    const first = f.knowledge.archiveKnowledge({
+      title: '明日方舟新干员情报',
+      summary: '六星特种干员已公布技能组，主打元素损伤与爆发输出。',
+      url: 'https://ak.hypergryph.com/news/202612#section',
+      source_label: '明日方舟官网',
+    });
+    assert.equal(first.deduplicated, false);
+    assert.equal(first.archived_path, 'workspace/KNOWLEDGE.md');
+    assert.equal(first.memory.source, 'knowledge_archive');
+    assert.equal(first.memory.title, '资料 · 明日方舟新干员情报');
+
+    const second = f.knowledge.archiveKnowledge({
+      title: '明日方舟新干员情报（更新）',
+      summary: '六星特种干员已公布技能组与天赋详情。',
+      url: 'https://ak.hypergryph.com/news/202612',
+      source_label: '明日方舟官网',
+    });
+    assert.equal(second.deduplicated, true);
+    assert.equal(second.memory.id, first.memory.id);
+
+    const workspaceDoc = await readFile(join(f.workspace, 'KNOWLEDGE.md'), 'utf8');
+    const dataDoc = await readFile(join(f.root, 'data/memory/KNOWLEDGE.md'), 'utf8');
+    assert.match(workspaceDoc, /资料 · 明日方舟新干员情报/);
+    assert.match(workspaceDoc, /六星特种干员已公布技能组与天赋详情/);
+    assert.match(workspaceDoc, /https:\/\/ak\.hypergryph\.com\/news\/202612/);
+    assert.equal(dataDoc.slice(dataDoc.indexOf('-->')), workspaceDoc.slice(workspaceDoc.indexOf('-->')));
+
+    const recalled = f.knowledge.context({ ...f.state, input_text: '明日方舟新干员技能怎么样？' });
+    assert.match(recalled, /Relevant Past Memory/);
+    assert.match(recalled, /六星特种干员已公布技能组与天赋详情/);
+
+    assert.throws(() => f.knowledge.archiveKnowledge({ title: 'bad', summary: 'x', url: 'file:///etc/passwd' }));
+    assert.throws(() => f.knowledge.archiveKnowledge({ title: 'bad', summary: 'sk-1234567890abcdefghijklmnop' }));
+
+    assert.equal(f.knowledge.deleteMemory(first.memory.id), true);
+    assert.doesNotMatch(await readFile(join(f.workspace, 'KNOWLEDGE.md'), 'utf8'), /明日方舟新干员/);
+    assert.doesNotMatch(f.knowledge.context({ ...f.state, input_text: '明日方舟新干员技能怎么样？' }), /六星特种干员/);
+  } finally { await f.close(); }
+});

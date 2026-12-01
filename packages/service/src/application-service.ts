@@ -211,6 +211,14 @@ export async function createApplicationService(input: unknown, publish: (event: 
       },
       'briefing.feed.list': p => watchlist.listCards(p.watch_id, p.status, p.limit),
       'briefing.feed.feedback': p => watchlist.feedback(p.card_id, p.action),
+      'knowledge.archive': p => {
+        const archived = knowledge.archiveKnowledge(p);
+        if (p.card_id) {
+          try { watchlist.feedback(p.card_id, 'save'); } catch { /* Card may already be removed. */ }
+        }
+        configService.emitChanged('knowledge.archive');
+        return archived;
+      },
       'briefing.preferences.get': () => watchlist.preferences(),
       'briefing.preferences.reset': p => watchlist.resetPreferences(p.key),
       'activity.review': p => activityReview.review(p),

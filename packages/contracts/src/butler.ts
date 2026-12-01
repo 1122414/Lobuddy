@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MemoryItemSchema } from './models.js';
 import { unicodeString } from './values.js';
 
 const text = (max: number, min = 1) => unicodeString({ min, max });
@@ -246,3 +247,19 @@ export const DelegationManageToolArgumentsSchema = z.strictObject({
   reason: text(300, 0).default(''),
 });
 export type DelegationManageToolArguments = z.infer<typeof DelegationManageToolArgumentsSchema>;
+
+export const KnowledgeArchiveRequestSchema = z.strictObject({
+  card_id: text(128, 0).optional(),
+  title: text(120),
+  summary: text(1600),
+  url: text(2048, 0).optional(),
+  source_label: text(120, 0).optional(),
+});
+export type KnowledgeArchiveRequest = z.infer<typeof KnowledgeArchiveRequestSchema>;
+
+export const KnowledgeArchiveResultSchema = z.strictObject({
+  memory: MemoryItemSchema,
+  archived_path: text(256),
+  deduplicated: z.boolean(),
+});
+export type KnowledgeArchiveResult = z.infer<typeof KnowledgeArchiveResultSchema>;

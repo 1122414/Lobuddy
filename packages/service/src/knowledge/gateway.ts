@@ -1,5 +1,5 @@
 import { MemoryItemSchema, ConversationSummarySchema, localTimestamp, type MemoryItem, type ConversationSummary } from '@lobuddy/contracts';
-import { sanitizeMemory, stableIdentity } from '@lobuddy/domain';
+import { sanitizeMemory, SECRETS, stableIdentity } from '@lobuddy/domain';
 import { MemoryRepository } from '../storage/memory.js';
 import { randomUUID } from 'node:crypto';
 
@@ -15,6 +15,34 @@ export class MemoryWriteGateway {
     const content = sanitizeMemory(input.content);
     if (!content || [...content].length > 2000) throw new Error('记忆内容长度无效');
     return this.save({ ...input, content, source: 'manual', confidence: 1, priority: 100 });
+  }
+  saveKnowledgeArchive(input: {
+    id: string;
+    title: string;
+    content: string;
+    sessionId?: string | null;
+    messageId?: string | null;
+  }): MemoryItem {
+    if (SECRETS.test(`${input.title}\n${input.content}`)) throw new Error('归档资料包含敏感凭据，已拒绝写入');
+    const title = sanitizeMemory(input.title);
+    const content = sanitizeMemory(input.content);
+    if (!title || !content || [...content].length > 2000) throw new Error('归档资料内容长度无效');
+    const existing = this.repository.get(input.id);
+    return this.save(MemoryItemSchema.parse({
+      ...(existing ?? { id: input.id }),
+      memory_type: 'episodic_memory',
+      scope: 'global',
+      title,
+      content,
+      source: 'knowledge_archive',
+      source_session_id: input.sessionId ?? existing?.source_session_id ?? null,
+      source_message_id: input.messageId ?? existing?.source_message_id ?? null,
+      confidence: 0.95,
+      importance: 0.82,
+      priority: 76,
+      status: 'active',
+      expires_at: null,
+    }));
   }
   saveRelationship(input: MemoryItem): MemoryItem {
     if (!input.content || [...input.content].length > 1000 || sanitizeMemory(input.content) !== input.content) {

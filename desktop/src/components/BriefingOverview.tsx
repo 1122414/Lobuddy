@@ -62,6 +62,7 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
   const [watchNotice, setWatchNotice] = useState('');
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
+  const [archivedCardIds, setArchivedCardIds] = useState<string[]>([]);
 
   const loadAll = async (days = reviewDays) => {
     const [n, c, d, disc, watches, cards, prefs, rev] = await Promise.all([
@@ -186,6 +187,31 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
       }
       const nextPrefs = await request('briefing.preferences.get', {});
       setFeedPrefs(nextPrefs);
+    } catch (failure) {
+      setError(errorText(failure));
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const archiveCard = async (card: BriefingCard) => {
+    setBusyId(card.id);
+    setError('');
+    try {
+      const res = await request('knowledge.archive', {
+        card_id: card.id,
+        title: card.title,
+        summary: card.summary || card.title,
+        url: card.url || undefined,
+        source_label: card.watch_title || card.source_label || undefined,
+      });
+      setArchivedCardIds(ids => (ids.includes(card.id) ? ids : [...ids, card.id]));
+      setFeedCards(items => items.map(item => (item.id === card.id ? { ...item, status: 'saved' } : item)));
+      setWatchNotice(
+        res.deduplicated
+          ? `已更新知识库中的「${card.title}」（${res.archived_path}），后续对话可自动召回。`
+          : `已将「${card.title}」归档到知识库（${res.archived_path}），后续对话会自动检索召回。`,
+      );
     } catch (failure) {
       setError(errorText(failure));
     } finally {
@@ -463,6 +489,14 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
                   {card.url && (
                     <button type="button" className="secondary-btn" onClick={() => openCardExternal(card)}>原文</button>
                   )}
+                  <button
+                    type="button"
+                    className="secondary-btn"
+                    disabled={busyId === card.id}
+                    onClick={() => void archiveCard(card)}
+                  >
+                    {archivedCardIds.includes(card.id) ? '已入库' : '存知识库'}
+                  </button>
                   <button
                     type="button"
                     className="ghost-link"
