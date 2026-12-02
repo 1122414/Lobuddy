@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { PassThrough } from 'node:stream';
+import { gzipSync } from 'node:zlib';
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage, RequestOptions, request } from 'node:http';
 import sharp from 'sharp';
@@ -165,9 +166,24 @@ test('web transport pins the validated address, checks each redirect and caps th
     req.end = () => {
       const response = new PassThrough() as unknown as IncomingMessage;
       response.statusCode = mode === 'redirect' ? 302 : 200;
-      response.headers = mode === 'redirect' ? { location: 'http://127.0.0.1/private' } : { 'content-type': mode === 'html' ? 'text/html' : mode === 'json' ? 'application/json' : 'text/plain' };
+      response.headers = mode === 'redirect'
+        ? { location: 'http://127.0.0.1/private' }
+        : mode === 'gzip' || mode === 'gzip-bomb'
+          ? { 'content-type': 'text/html; charset=utf-8', 'content-encoding': 'gzip' }
+          : { 'content-type': mode === 'html' ? 'text/html' : mode === 'json' ? 'application/json' : 'text/plain' };
       callback(response);
-      (response as unknown as PassThrough).end(mode === 'oversize' ? Buffer.alloc(512001) : mode === 'html' ? '<p>visible</p><script>hidden</script><a href="https://example.org">source</a>' + '字'.repeat(300) : mode === 'json' ? '{"release":"v1"}' : 'source');
+      const body = mode === 'oversize'
+        ? Buffer.alloc(512001)
+        : mode === 'gzip'
+          ? gzipSync('<p>compressed hello</p>')
+          : mode === 'gzip-bomb'
+            ? gzipSync(Buffer.alloc(600_000, 65))
+            : mode === 'html'
+              ? '<p>visible</p><script>hidden</script><a href="https://example.org">source</a>' + '字'.repeat(300)
+              : mode === 'json'
+                ? '{"release":"v1"}'
+                : 'source';
+      (response as unknown as PassThrough).end(body);
     };
     return req;
   }) as typeof request;
@@ -181,6 +197,8 @@ test('web transport pins the validated address, checks each redirect and caps th
   mode = 'json'; assert.deepEqual(await fetchDocument('https://example.com',signal,network),{
     url: 'https://example.com/',text: '{"release":"v1"}',contentType: 'application/json',
   });
+  mode = 'gzip'; assert.match(await fetchPage('https://example.com', 1000, signal, network), /compressed hello/);
+  mode = 'gzip-bomb'; await assert.rejects(fetchPage('https://example.com', 1000, signal, network), /上限/);
   mode = 'redirect'; await assert.rejects(fetchDocument('https://example.com',signal,network),/非公网/);
 });
 test('web cancellation also bounds a pending DNS lookup before any socket opens', { timeout: 1000 },async () => {
@@ -261,6 +279,7 @@ test('governance rejects unmapped tools, enforces read budgets and keeps command
   const state = TurnStateSchema.parse({ turn_id: 't', task_id: 'task', session_id: 's', engine_id: 'engine', input_text: '创建文件', lane: 'foreground', status: 'running' });
   const make = () => new GovernedTools(state, settings, approvals, new OutcomeRepository(store), new AbortController().signal, () => true, join(f.root, 'app'));
   try {
+    assert.equal(settings.execution_max_tool_calls_per_task, 50);
     f.files.write('read.txt', '内容'); settings.execution_max_tool_calls_per_task = 2;
     const limited = make();
     await assert.rejects(limited.execute({ callId: 'invalid', name: 'exec', arguments: {} }));
@@ -268,7 +287,7 @@ test('governance rejects unmapped tools, enforces read budgets and keeps command
       await assert.rejects(limited.execute({ callId: 'invalid-args', name: 'lobuddy_read_file', arguments: args }));
     }
     for (let i = 0; i < 2; i++) assert.equal(await limited.execute({ callId: String(i), name: 'lobuddy_read_file', arguments: { path: 'read.txt' } }), '内容');
-    await assert.rejects(limited.execute({ callId: 'third', name: 'lobuddy_write_file', arguments: { path: 'result', content: 'bad' } }));
+    await assert.rejects(limited.execute({ callId: 'third', name: 'lobuddy_write_file', arguments: { path: 'result', content: 'bad' } }), /单轮上限.*并非外部搜索 API 额度耗尽/);
     assert.equal(count, 0);
     settings.shell_enabled = true;
     const command = { callId: 'command', name: 'lobuddy_exec', arguments: { command: 'touch created.txt' } };

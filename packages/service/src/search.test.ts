@@ -113,6 +113,7 @@ test('searchWeb prioritizes Bocha -> Tavily -> CJK/English free fallback without
           url,
           contentType: 'application/json',
           text: JSON.stringify({
+            answer: '多家互联网公司已开放秋招补录通道。',
             results: [{ title: 'Tavily 秋招补录指南', url: 'https://example.org/fall', content: '补录时间线' }],
           }),
         };
@@ -127,6 +128,7 @@ test('searchWeb prioritizes Bocha -> Tavily -> CJK/English free fallback without
 
   const formatted = formatSearchResult('秋招补录', res, 500);
   assert.match(formatted, /Tavily 搜索/);
+  assert.match(formatted, /搜索摘要：多家互联网公司已开放秋招补录通道/);
   assert.match(formatted, /不可信网页搜索结果/);
   assert.match(formatted, /https:\/\/example\.org\/fall/);
 

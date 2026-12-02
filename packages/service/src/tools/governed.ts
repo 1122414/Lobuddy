@@ -52,7 +52,10 @@ export class GovernedTools {
   async execute(value: unknown): Promise<string> {
     const request = ToolRequestSchema.parse(value), name = request.name;
     if (this.calls.has(request.callId)) throw Error('重复工具调用被拒绝'); this.calls.add(request.callId);
-    if (this.signal.aborted || !this.active() || this.total >= this.settings.execution_max_tool_calls_per_task) throw Error('工具已取消或超出预算');
+    if (this.signal.aborted || !this.active()) throw Error('工具调用已取消');
+    if (this.total >= this.settings.execution_max_tool_calls_per_task) {
+      throw Error(`本轮工具调用次数已达单轮上限（${this.settings.execution_max_tool_calls_per_task} 次），这并非外部搜索 API 额度耗尽；请先基于已有信息回答，或让用户发起下一轮继续。`);
+    }
     if (['lobuddy_local_resolve','lobuddy_local_open'].includes(name) && !this.settings.execution_local_tools_enabled) throw Error('本地工具未启用');
     if (name === 'lobuddy_local_resolve' && this.lookups >= this.settings.execution_max_local_lookup_calls) throw Error('本地查找超过预算');
     if (name === 'lobuddy_local_open' && this.used.includes(name)) throw Error('本轮只允许打开一次');

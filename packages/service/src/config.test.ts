@@ -92,7 +92,10 @@ test('configuration defaults and coercion match frozen Python settings outcomes'
   try {
     const repository = new SettingsRepository(store, runtimeSettings({ data: root, workspace: root, logs: root }));
     const initial = repository.view();
-    for (const [field, value] of Object.entries(fixture.defaults)) assert.deepEqual(initial.values[field], value, field);
+    const intentionalDefaults: Record<string, unknown> = { execution_max_tool_calls_per_task: 50 };
+    for (const [field, value] of Object.entries(fixture.defaults)) {
+      assert.deepEqual(initial.values[field], Object.hasOwn(intentionalDefaults, field) ? intentionalDefaults[field] : value, field);
+    }
     for (const sample of fixture.cases) {
       if (sample.accepted) assert.deepEqual(repository.patch({ values: { [sample.field]: sample.input } }).values[sample.field], sample.value, sample.field);
       else assert.throws(() => repository.patch({ values: { [sample.field]: sample.input } }), sample.field);

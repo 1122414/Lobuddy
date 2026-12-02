@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
 import { request as httpRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
+import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 import { Parser } from 'htmlparser2';
 
 const blocked4 = new BlockList();
@@ -83,8 +84,9 @@ export async function fetchDocument(value: string, signal: AbortSignal,
     combined.throwIfAborted();
     const headers: Record<string, string> = {
       'User-Agent': 'Lobuddy/0.5',
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.5',
       ...extraHeaders,
-      'Accept-Encoding': 'identity',
+      'Accept-Encoding': 'gzip, deflate, br',
       Connection: 'close',
     };
     const payload = redirect === 0 && body !== undefined ? Buffer.from(body, 'utf8') : undefined;
@@ -113,10 +115,23 @@ export async function fetchDocument(value: string, signal: AbortSignal,
       if (response.statusCode !== 200) throw Error(`网页返回状态 ${response.statusCode ?? '未知'}`);
       const type = (response.headers['content-type'] ?? '').toLowerCase();
       if (!['text/html','text/plain','application/json','application/xhtml+xml','application/rss+xml','application/atom+xml','application/xml','text/xml'].some(kind => type.includes(kind))) throw Error('仅支持网页或文本内容');
-      if (response.headers['content-encoding'] && response.headers['content-encoding'] !== 'identity') throw Error('不接受未请求的压缩响应');
+      const encoding = (response.headers['content-encoding'] ?? 'identity').toLowerCase().trim();
+      if (!['identity', '', 'gzip', 'x-gzip', 'deflate', 'br'].includes(encoding)) throw Error('不支持的网页压缩格式');
       const chunks: Buffer[] = []; let size = 0;
       for await (const block of response) { size += block.length; if (size > maxBytes) throw Error('网页内容超过读取上限'); chunks.push(block); }
-      return { url: target.url.href,text: Buffer.concat(chunks).toString('utf8'),contentType: type };
+      let raw = Buffer.concat(chunks);
+      if (encoding === 'gzip' || encoding === 'x-gzip') {
+        try { raw = gunzipSync(raw, { maxOutputLength: maxBytes }); }
+        catch { throw Error('网页内容超过读取上限或解压失败'); }
+      } else if (encoding === 'deflate') {
+        try { raw = inflateSync(raw, { maxOutputLength: maxBytes }); }
+        catch { throw Error('网页内容超过读取上限或解压失败'); }
+      } else if (encoding === 'br') {
+        try { raw = brotliDecompressSync(raw, { maxOutputLength: maxBytes }); }
+        catch { throw Error('网页内容超过读取上限或解压失败'); }
+      }
+      if (raw.byteLength > maxBytes) throw Error('网页内容超过读取上限');
+      return { url: target.url.href,text: raw.toString('utf8'),contentType: type };
     } finally { response.destroy(); }
   }
   throw Error('网页跳转次数超过限制');

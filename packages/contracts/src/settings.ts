@@ -131,7 +131,7 @@ export const RuntimeSettingsSchema = z.strictObject({
   "hitl_approval_timeout_seconds": z.number().int().safe().min(10).max(600).default(120).describe("Timeout for human approval dialog before rejecting dangerous commands").meta({ title: "Hitl Approval Timeout Seconds" }),
   "execution_governance_enabled": z.boolean().default(true).describe("Enable execution governance for local tasks").meta({ title: "Execution Governance Enabled" }),
   "execution_local_tools_enabled": z.boolean().default(true).describe("Enable local_app_resolve and local_open tools").meta({ title: "Execution Local Tools Enabled" }),
-  "execution_max_tool_calls_per_task": z.number().int().safe().gt(0).default(6).describe("Max total tool calls per task").meta({ title: "Execution Max Tool Calls Per Task" }),
+  "execution_max_tool_calls_per_task": z.number().int().safe().gt(0).default(50).describe("Max total tool calls per task").meta({ title: "Execution Max Tool Calls Per Task" }),
   "execution_max_local_lookup_calls": z.number().int().safe().gt(0).default(2).describe("Max local_app_resolve calls per task").meta({ title: "Execution Max Local Lookup Calls" }),
   "execution_max_shell_calls_per_task": z.number().int().safe().gt(0).default(2).describe("Max exec tool calls per task").meta({ title: "Execution Max Shell Calls Per Task" }),
   "execution_block_shell_for_local_open": z.boolean().default(true).describe("Block exec when local_app_resolve is available").meta({ title: "Execution Block Shell For Local Open" }),
