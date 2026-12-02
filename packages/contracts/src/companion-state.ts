@@ -23,3 +23,14 @@ export const InvitationDraftSchema = z.strictObject({ source_id: z.string(), quo
 export const InvitationBodySchema = InvitationDraftSchema.omit({ source_id: true, quote: true }).extend({
   start: z.number().int().safe().min(0), length: z.number().int().safe().min(1).max(60),
 });
+export const CompanionChatterRequestSchema = z.strictObject({
+  kind: z.enum(['app_peek', 'stroll', 'idle_musing']),
+  app_name: unicodeString({ max: 60, min: 0 }).optional(),
+  recent_lines: z.array(unicodeString({ max: 120 })).max(5).default([]),
+});
+export type CompanionChatterRequest = z.infer<typeof CompanionChatterRequestSchema>;
+export const CompanionChatterResponseSchema = z.strictObject({
+  text: unicodeString({ min: 1, max: 120 }),
+  source: z.enum(['ai', 'local']),
+});
+export type CompanionChatterResponse = z.infer<typeof CompanionChatterResponseSchema>;

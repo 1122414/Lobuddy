@@ -16,6 +16,7 @@ import { Preferences } from './storage/preferences.js';
 import { INVITATION_BUDGET } from './companion/invitations.js';
 import { Companionship, proactiveInstruction } from './companion/policy.js';
 import { CompanionAppearance } from './companion/appearance.js';
+import { CompanionChatter } from './companion/chatter.js';
 import { ThemeService } from './companion/themes.js';
 import { memoryExpired } from './companion/topics.js';
 import { TaskCoordinator } from './tasks/coordinator.js';
@@ -109,6 +110,11 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     { setting: 'memory_profile_daily_consolidation',enabled: false,consumer: '未接入',behavior: '独立画像整理未启用；不以配置值冒充运行' },
   ];
   const appearance = new CompanionAppearance(store,settings().data_dir); await appearance.initialize();
+  const chatter = new CompanionChatter({
+    store,
+    analyze: (prompt, signal) => tasks.analyze(prompt, signal, 1024, 'off', true),
+    canRunAi: () => tasks.connected && !tasks.busy && !voiceActive() && !focus.active && !companionship.policy.do_not_disturb,
+  });
   const themes = new ThemeService(store,appearance,images,join(settings().data_dir,'images'));
   const focus = new FocusTimer(settings,session => {
     knowledge.recordFocus(session.id,session.minutes); companionship.trigger({ event: 'focus_finished' });
@@ -195,6 +201,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
       return handoffs.accept(p.notice_id,p.session_id);
     },
     'companionship.poll': () => { delivery.poll(); return companionship.poll(focus.active,tasks.busy || voiceActive() || tasks.approvals.list().length > 0); },
+    'companion.chatter': (p, c) => chatter.generate(p, c.signal),
     'companion.get': () => appearance.value, 'companion.save': p => appearance.save(p), 'companion.import': p => appearance.importImage(p.path),
     'companion.import_avatar': p => appearance.importAvatar(p.path),
     'theme.list': () => themes.list(), 'theme.save': p => themes.save(p),

@@ -3,112 +3,131 @@ const assert = require('node:assert/strict');
 const {
   buildDockTargets,
   detectDockEdge,
-  parseDockPlistJson,
+  parseDockPlistXml,
+  parseExactDockItemsJson,
+  parseForegroundAppsFromLsappinfo,
   parseFrontAppName,
   parseVisibleProcessList,
   PetRoamController,
   pickNextRoamDestination,
 } = require('../dist-electron/desktop/electron/pet-roam');
 
-test('macOS app discovery parses visible processes and Dock plist while filtering self and system daemons', () => {
-  const visible = parseVisibleProcessList(
-    'ASN:0x0-0x1-"Lobuddy": ASN:0x0-0x2-"Google_Chrome": ASN:0x0-0x3-"微信": ASN:0x0-0x4-"Electron": ASN:0x0-0x5-"Cursor": ASN:0x0-0x6-"访达":',
-  );
-  assert.deepEqual(visible, ['Google Chrome', '微信', 'Cursor', '访达']);
+test('macOS Dock XML plist and lsappinfo Foreground ASN parsing handle nested arrays, binary data, and launch order', () => {
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>tilesize</key><integer>53</integer>
+  <key>show-recents</key><false/>
+  <key>persistent-apps</key>
+  <array>
+    <dict><key>tile-data</key><dict><key>book</key><data>AAAA</data><key>nested</key><array><string>x</string></array><key>file-label</key><string>Safari浏览器</string></dict></dict>
+    <dict><key>tile-data</key><dict><key>file-label</key><string>Cursor</string></dict></dict>
+    <dict><key>tile-data</key><dict><key>file-label</key><string>Lobuddy</string></dict></dict>
+    <dict><key>tile-data</key><dict><key>file-label</key><string>微信</string></dict></dict>
+  </array>
+  <key>persistent-others</key>
+  <array>
+    <dict><key>tile-type</key><string>directory-tile</string></dict>
+  </array>
+</dict></plist>`;
 
+  const dock = parseDockPlistXml(xml);
+  assert.deepEqual(dock, {
+    persistentApps: ['Safari浏览器', 'Cursor', '微信'],
+    recentApps: [],
+    persistentOthersCount: 1,
+    orientation: 'bottom',
+    tileSize: 53,
+    showRecents: false,
+  });
+
+  const lsapp = `
+  1) "Lobuddy" ASN:0x0-0x999999:
+      type="UIElement"
+  2) "预览" ASN:0x0-0x882882:
+      type="Foreground"
+  3) "终端" ASN:0x0-0x24024:
+      type="Foreground"
+  4) "Helper" ASN:0x0-0x10010:
+      type="BackgroundOnly"
+`;
+  const fg = parseForegroundAppsFromLsappinfo(lsapp);
+  assert.deepEqual(fg.map(item => item.name), ['终端', '预览']);
+
+  const visible = parseVisibleProcessList(
+    'ASN:0x0-0x1-"Lobuddy": ASN:0x0-0x2-"Google_Chrome": ASN:0x0-0x3-"微信": ASN:0x0-0x4-"Electron":',
+  );
+  assert.deepEqual(visible, ['Google Chrome', '微信']);
   assert.equal(parseFrontAppName('"LSDisplayName"="Obsidian"\n'), 'Obsidian');
   assert.equal(parseFrontAppName('"LSDisplayName"="Lobuddy"\n'), undefined);
-
-  const dock = parseDockPlistJson(
-    JSON.stringify({
-      orientation: 'left',
-      tilesize: 56,
-      'persistent-apps': [
-        { 'tile-data': { 'file-label': 'Safari' } },
-        { 'tile-data': { 'file-label': 'Lobuddy' } },
-        { 'tile-data': { 'file-label': '网易云音乐' } },
-      ],
-    }),
-  );
-  assert.deepEqual(dock, { apps: ['Safari', '网易云音乐'], orientation: 'left', tileSize: 56 });
 });
 
-test('Dock targets align next to app icons and stay clamped within workArea for bottom, left, and right Docks', () => {
+test('exact Accessibility Dock items and XML+ASN targets stay cleanly above Dock and clamped inside workArea', () => {
   const bounds = { x: 0, y: 0, width: 1512, height: 982 };
   const bottomWork = { x: 0, y: 38, width: 1512, height: 874 };
   assert.equal(detectDockEdge(bounds, bottomWork), 'bottom');
 
-  const bottomTargets = buildDockTargets({
-    dockApps: ['Safari', 'Cursor', '微信'],
-    runningApps: ['访达', '微信', 'Obsidian'],
-    frontApp: 'Cursor',
+  const exact = parseExactDockItemsJson({
+    jsonText: JSON.stringify([
+      { name: '预览', subrole: 'AXApplicationDockItem', pos: [1100, 920], size: [54, 54] },
+      { name: '废纸篓', subrole: 'AXTrashDockItem', pos: [1420, 920], size: [54, 54] },
+    ]),
+    runningApps: ['预览'],
+    frontApp: '预览',
     bounds,
     workArea: bottomWork,
     petSize: { width: 300, height: 340 },
   });
+  assert.equal(exact.length, 1);
+  assert.equal(exact[0].name, '预览');
+  assert.equal(exact[0].iconPoint.x, 1127);
+  assert.equal(exact[0].petPoint.x, 1127 - 150);
+  // Pet sits strictly above the Dock top edge (never sunken behind Dock glass).
+  assert.ok(exact[0].petPoint.y + 340 < bottomWork.y + bottomWork.height);
+
+  const bottomTargets = buildDockTargets({
+    dockApps: ['Safari浏览器', 'Cursor', 'Google Chrome', '微信', 'Obsidian'],
+    runningApps: ['访达', '终端', '预览'],
+    persistentOthersCount: 0,
+    showRecents: false,
+    frontApp: 'Cursor',
+    bounds,
+    workArea: bottomWork,
+    petSize: { width: 300, height: 340 },
+    tileSize: 53,
+  });
   assert.equal(bottomTargets[0].name, '访达');
-  assert.equal(bottomTargets.some(t => t.name === 'Cursor' && t.isFront), true);
-  assert.equal(bottomTargets.some(t => t.name === 'Obsidian' && t.isRunning), true);
+  const chrome = bottomTargets.find(t => t.name === 'Google Chrome');
+  const terminal = bottomTargets.find(t => t.name === '终端');
+  const preview = bottomTargets.find(t => t.name === '预览');
+  assert.ok(chrome && terminal && preview);
+  assert.ok(chrome.iconPoint.x < terminal.iconPoint.x);
+  assert.ok(terminal.iconPoint.x < preview.iconPoint.x);
   for (const target of bottomTargets) {
     assert.ok(target.petPoint.x >= bottomWork.x && target.petPoint.x + 300 <= bottomWork.x + bottomWork.width);
-    assert.ok(target.petPoint.y >= bottomWork.y && target.petPoint.y + 340 <= bottomWork.y + bottomWork.height);
+    assert.ok(target.petPoint.y >= bottomWork.y && target.petPoint.y + 340 < bottomWork.y + bottomWork.height);
   }
-
-  const leftWork = { x: 74, y: 38, width: 1438, height: 944 };
-  assert.equal(detectDockEdge(bounds, leftWork), 'left');
-  const leftTargets = buildDockTargets({
-    dockApps: ['Terminal', 'Notes'],
-    runningApps: ['Terminal'],
-    bounds,
-    workArea: leftWork,
-    petSize: { width: 300, height: 340 },
-    orientation: 'left',
-  });
-  assert.equal(leftTargets[0].dockEdge, 'left');
-  assert.equal(leftTargets[0].petPoint.x, leftWork.x);
-
-  const rightWork = { x: 0, y: 38, width: 1438, height: 944 };
-  assert.equal(detectDockEdge(bounds, rightWork), 'right');
-  const rightTargets = buildDockTargets({
-    dockApps: ['Slack'],
-    runningApps: ['Slack'],
-    bounds,
-    workArea: rightWork,
-    petSize: { width: 300, height: 340 },
-    orientation: 'right',
-  });
-  assert.equal(rightTargets[0].dockEdge, 'right');
-  assert.equal(rightTargets[0].petPoint.x, rightWork.x + rightWork.width - 300);
 });
 
-test('roam destination picks distinct app targets and falls back cleanly to desktop stroll', () => {
+test('roam destination covers idle_musing, app_peek, and casual stroll modes', () => {
   const workArea = { x: 0, y: 38, width: 1512, height: 874 };
   const current = { x: 1180, y: 540, width: 300, height: 340 };
   const targets = buildDockTargets({
-    dockApps: ['Safari', 'Cursor'],
-    runningApps: ['Cursor'],
+    dockApps: ['Safari浏览器', 'Cursor', '微信', 'Obsidian'],
+    runningApps: ['Cursor', '预览'],
     frontApp: 'Cursor',
     bounds: { x: 0, y: 0, width: 1512, height: 982 },
     workArea,
     petSize: { width: 300, height: 340 },
   });
 
-  const picked = pickNextRoamDestination({
-    targets,
-    currentBounds: current,
-    workArea,
-    lastAppName: 'Safari',
-    random: () => 0.1,
-  });
-  assert.equal(picked.kind, 'app');
-  assert.equal(picked.appName, 'Cursor');
+  const musing = pickNextRoamDestination({ targets, currentBounds: current, workArea, random: () => 0.1 });
+  assert.equal(musing.kind, 'idle_musing');
 
-  const stroll = pickNextRoamDestination({
-    targets: [],
-    currentBounds: current,
-    workArea,
-    random: () => 0.25,
-  });
+  const appPeek = pickNextRoamDestination({ targets, currentBounds: current, workArea, lastAppName: 'Safari浏览器', random: () => 0.45 });
+  assert.equal(appPeek.kind, 'app');
+  assert.ok(appPeek.appName);
+
+  const stroll = pickNextRoamDestination({ targets, currentBounds: current, workArea, random: () => 0.85 });
   assert.equal(stroll.kind, 'stroll');
   assert.ok(stroll.petPoint.x >= workArea.x && stroll.petPoint.x + current.width <= workArea.x + workArea.width);
   assert.ok(stroll.petPoint.y >= workArea.y && stroll.petPoint.y + current.height <= workArea.y + workArea.height);

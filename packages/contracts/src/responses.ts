@@ -1,6 +1,7 @@
 import { z } from "zod";
 import * as models from "./models.js";
 import type { Method } from "./requests.js";
+import { CompanionChatterResponseSchema } from './companion-state.js';
 import { DiscoveryViewSchema } from './discovery.js';
 import { CarePolicySchema, CareItemSchema, CareViewSchema } from './care.js';
 import { ConfigChangeRecordSchema, UiThemePreferencesSchema } from './configure.js';
@@ -56,6 +57,7 @@ export const responseSchemas = {
   "discovery.configure": DiscoveryViewSchema,
   "discovery.refresh": DiscoveryViewSchema,
   "companionship.accept": z.strictObject({ session_id: z.string().min(1) }),
+  "companion.chatter": CompanionChatterResponseSchema,
   "dialogue.get": z.strictObject({ "state": z.union([models.DialogueStateSchema, z.null()]), "boundaries": z.array(models.QuietBoundarySchema) }),
   "dialogue.boundary.remove": z.strictObject({ "changed": z.boolean() }),
   "companionship.source": z.strictObject({ "label": z.string(), "reason": z.string() }),

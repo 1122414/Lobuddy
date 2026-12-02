@@ -14,8 +14,9 @@ export interface PetAtlasHint {
   rows?: number;
 }
 export interface PetRoamState {
-  phase: 'idle' | 'walking' | 'peeking';
+  phase: 'idle' | 'walking' | 'peeking' | 'musing';
   facing: 'left' | 'right';
+  momentKind?: 'app_peek' | 'stroll' | 'idle_musing';
   targetApp?: string;
   dockEdge?: 'bottom' | 'left' | 'right';
   eventId: number;

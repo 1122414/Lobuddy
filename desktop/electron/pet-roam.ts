@@ -14,12 +14,28 @@ export interface DockAppTarget {
   iconPoint: { x: number; y: number };
   petPoint: { x: number; y: number };
   dockEdge: DockEdge;
+  isPinned: boolean;
   isRunning: boolean;
   isFront: boolean;
+  exact?: boolean;
+}
+
+export interface DockPlistLayout {
+  persistentApps: string[];
+  recentApps: string[];
+  persistentOthersCount: number;
+  orientation: DockEdge;
+  tileSize: number;
+  showRecents: boolean;
+}
+
+export interface ForegroundAppInfo {
+  name: string;
+  asn: number;
 }
 
 export interface RoamDestination {
-  kind: 'app' | 'stroll';
+  kind: 'app' | 'stroll' | 'idle_musing';
   petPoint: { x: number; y: number };
   appName?: string;
   dockEdge?: DockEdge;
@@ -41,20 +57,119 @@ const IGNORED_APPS = new Set([
   'wallpaperagent',
   'screensaverengine',
   'talagent',
+  'launchpad',
+  '废纸篓',
+  'trash',
 ]);
 
 function normalizeAppKey(name: string): string {
   return name.trim().toLowerCase().replace(/[\s_-]+/g, '');
 }
 
+function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'");
+}
+
 export function cleanAppName(raw: string): string {
-  return raw.replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  return decodeXmlEntities(raw).replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export function isInspectableApp(name: string): boolean {
   const cleaned = cleanAppName(name);
   if (!cleaned || cleaned.length > 60) return false;
   return !IGNORED_APPS.has(normalizeAppKey(cleaned));
+}
+
+function extractTopLevelArray(xml: string, key: string): string {
+  const marker = `<key>${key}</key>`;
+  const idx = xml.indexOf(marker);
+  if (idx < 0) return '';
+  const start = xml.indexOf('<array>', idx + marker.length);
+  if (start < 0 || start - (idx + marker.length) > 64) return '';
+  let depth = 0;
+  let pos = start;
+  while (pos < xml.length) {
+    const nextOpen = xml.indexOf('<array>', pos);
+    const nextClose = xml.indexOf('</array>', pos);
+    if (nextClose < 0) break;
+    if (nextOpen >= 0 && nextOpen < nextClose) {
+      depth += 1;
+      pos = nextOpen + 7;
+    } else {
+      depth -= 1;
+      pos = nextClose + 8;
+      if (depth === 0) return xml.slice(start, pos);
+    }
+  }
+  return '';
+}
+
+function extractFileLabels(block: string): string[] {
+  const results: string[] = [];
+  const seen = new Set<string>();
+  for (const match of block.matchAll(/<key>file-label<\/key>\s*<string>([^<]+)<\/string>/g)) {
+    const cleaned = cleanAppName(match[1] || '');
+    if (!isInspectableApp(cleaned)) continue;
+    const key = normalizeAppKey(cleaned);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    results.push(cleaned);
+  }
+  return results;
+}
+
+export function parseDockPlistXml(xml: string): DockPlistLayout {
+  const orientationRaw = /<key>orientation<\/key>\s*<string>([^<]+)<\/string>/.exec(xml)?.[1];
+  const orientation: DockEdge =
+    orientationRaw === 'left' || orientationRaw === 'right' || orientationRaw === 'bottom'
+      ? orientationRaw
+      : 'bottom';
+  const tileRaw = Number(/<key>tilesize<\/key>\s*<(?:integer|real)>([^<]+)<\//.exec(xml)?.[1]);
+  const tileSize = Number.isFinite(tileRaw) && tileRaw >= 24 && tileRaw <= 128 ? tileRaw : 52;
+  const showRecentsMatch = /<key>show-recents<\/key>\s*<(true|false)\/>/.exec(xml);
+  const showRecents = showRecentsMatch ? showRecentsMatch[1] === 'true' : true;
+
+  const persistentApps = extractFileLabels(extractTopLevelArray(xml, 'persistent-apps'));
+  const recentApps = extractFileLabels(extractTopLevelArray(xml, 'recent-apps'));
+  const othersBlock = extractTopLevelArray(xml, 'persistent-others');
+  const persistentOthersCount = [...othersBlock.matchAll(/<key>tile-type<\/key>/g)].length;
+
+  return {
+    persistentApps,
+    recentApps,
+    persistentOthersCount,
+    orientation,
+    tileSize,
+    showRecents,
+  };
+}
+
+export function parseForegroundAppsFromLsappinfo(output: string): ForegroundAppInfo[] {
+  const blocks = output.split(/\n(?=\s*\d+\)\s+")/);
+  const apps: ForegroundAppInfo[] = [];
+  const seen = new Set<string>();
+
+  for (const block of blocks) {
+    if (!/type="Foreground"/.test(block)) continue;
+    const nameMatch = /^\s*\d+\)\s+"([^"]+)"/.exec(block);
+    if (!nameMatch?.[1]) continue;
+    const cleaned = cleanAppName(nameMatch[1]);
+    if (!isInspectableApp(cleaned)) continue;
+    const key = normalizeAppKey(cleaned);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const asnMatch = /ASN:0x[0-9a-fA-F]+-0x([0-9a-fA-F]+)/.exec(block);
+    const asn = asnMatch?.[1] ? parseInt(asnMatch[1], 16) : Number.MAX_SAFE_INTEGER;
+    apps.push({ name: cleaned, asn });
+  }
+
+  apps.sort((a, b) => a.asn - b.asn);
+  return apps;
 }
 
 export function parseVisibleProcessList(output: string): string[] {
@@ -80,42 +195,6 @@ export function parseFrontAppName(output: string): string | undefined {
   return isInspectableApp(cleaned) ? cleaned : undefined;
 }
 
-export function parseDockPlistJson(jsonText: string): {
-  apps: string[];
-  orientation: DockEdge;
-  tileSize: number;
-} {
-  try {
-    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
-    const rawOrientation = parsed.orientation;
-    const orientation: DockEdge =
-      rawOrientation === 'left' || rawOrientation === 'right' || rawOrientation === 'bottom'
-        ? rawOrientation
-        : 'bottom';
-    const rawTile = Number(parsed.tilesize);
-    const tileSize = Number.isFinite(rawTile) && rawTile >= 24 && rawTile <= 128 ? rawTile : 52;
-    const persistent = Array.isArray(parsed['persistent-apps']) ? parsed['persistent-apps'] : [];
-    const apps: string[] = [];
-    const seen = new Set<string>();
-    for (const entry of persistent) {
-      if (!entry || typeof entry !== 'object') continue;
-      const tileData = (entry as Record<string, unknown>)['tile-data'];
-      if (!tileData || typeof tileData !== 'object') continue;
-      const label = (tileData as Record<string, unknown>)['file-label'];
-      if (typeof label !== 'string') continue;
-      const cleaned = cleanAppName(label);
-      if (!isInspectableApp(cleaned)) continue;
-      const key = normalizeAppKey(cleaned);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      apps.push(cleaned);
-    }
-    return { apps, orientation, tileSize };
-  } catch {
-    return { apps: [], orientation: 'bottom', tileSize: 52 };
-  }
-}
-
 export function detectDockEdge(bounds: Rect, workArea: Rect, fallback: DockEdge = 'bottom'): DockEdge {
   const bottomInset = bounds.y + bounds.height - (workArea.y + workArea.height);
   const leftInset = workArea.x - bounds.x;
@@ -126,8 +205,93 @@ export function detectDockEdge(bounds: Rect, workArea: Rect, fallback: DockEdge 
   return fallback;
 }
 
+function petPositionForDockIcon(
+  iconPoint: { x: number; y: number },
+  dockEdge: DockEdge,
+  workArea: Rect,
+  petSize: { width: number; height: number },
+): { x: number; y: number } {
+  let rawPet: Rect;
+  if (dockEdge === 'bottom') {
+    // Sit cleanly above the macOS Dock glass so feet and label are never hidden behind the Dock.
+    rawPet = {
+      x: Math.round(iconPoint.x - petSize.width / 2),
+      y: Math.round(workArea.y + workArea.height - petSize.height - 6),
+      width: petSize.width,
+      height: petSize.height,
+    };
+  } else if (dockEdge === 'left') {
+    rawPet = {
+      x: workArea.x + 6,
+      y: Math.round(iconPoint.y - petSize.height / 2),
+      width: petSize.width,
+      height: petSize.height,
+    };
+  } else {
+    rawPet = {
+      x: workArea.x + workArea.width - petSize.width - 6,
+      y: Math.round(iconPoint.y - petSize.height / 2),
+      width: petSize.width,
+      height: petSize.height,
+    };
+  }
+  const clamped = clampWindow(rawPet, [workArea]);
+  return { x: clamped.x, y: clamped.y };
+}
+
+export function parseExactDockItemsJson(options: {
+  jsonText: string;
+  runningApps: string[];
+  frontApp?: string;
+  bounds: Rect;
+  workArea: Rect;
+  petSize: { width: number; height: number };
+  orientation?: DockEdge;
+}): DockAppTarget[] {
+  const parsed = JSON.parse(options.jsonText) as Array<{
+    name?: string;
+    subrole?: string;
+    pos?: [number, number];
+    size?: [number, number];
+  }>;
+  if (!Array.isArray(parsed)) return [];
+  const runningKeys = new Set(options.runningApps.map(normalizeAppKey));
+  const frontKey = options.frontApp ? normalizeAppKey(options.frontApp) : '';
+  const dockEdge = detectDockEdge(options.bounds, options.workArea, options.orientation ?? 'bottom');
+
+  const targets: DockAppTarget[] = [];
+  const seen = new Set<string>();
+  for (const item of parsed) {
+    if (item.subrole && item.subrole !== 'AXApplicationDockItem') continue;
+    if (!item.name || !Array.isArray(item.pos) || !Array.isArray(item.size)) continue;
+    const cleaned = cleanAppName(item.name);
+    if (!isInspectableApp(cleaned)) continue;
+    const key = normalizeAppKey(cleaned);
+    if (seen.has(key)) continue;
+    const [x, y] = item.pos;
+    const [w, h] = item.size;
+    if (![x, y, w, h].every(n => typeof n === 'number' && Number.isFinite(n)) || w <= 0 || h <= 0) continue;
+    seen.add(key);
+    const iconPoint = { x: Math.round(x + w / 2), y: Math.round(y + h / 2) };
+    targets.push({
+      name: cleaned,
+      iconPoint,
+      petPoint: petPositionForDockIcon(iconPoint, dockEdge, options.workArea, options.petSize),
+      dockEdge,
+      isPinned: true,
+      isRunning: runningKeys.has(key),
+      isFront: Boolean(frontKey) && key === frontKey,
+      exact: true,
+    });
+  }
+  return targets;
+}
+
 export function buildDockTargets(options: {
   dockApps: string[];
+  recentApps?: string[];
+  persistentOthersCount?: number;
+  showRecents?: boolean;
   runningApps: string[];
   frontApp?: string;
   bounds: Rect;
@@ -138,83 +302,84 @@ export function buildDockTargets(options: {
 }): DockAppTarget[] {
   const runningKeys = new Set(options.runningApps.map(normalizeAppKey));
   const frontKey = options.frontApp ? normalizeAppKey(options.frontApp) : '';
+  const pinnedKeys = new Set(options.dockApps.map(normalizeAppKey));
 
-  const ordered: string[] = [];
+  const slots: Array<{ name: string; unitOffset: number; isPinned: boolean }> = [];
   const seen = new Set<string>();
-  const add = (name: string) => {
+  let cursor = 0;
+
+  const pushApp = (name: string, isPinned: boolean) => {
     const cleaned = cleanAppName(name);
-    if (!isInspectableApp(cleaned)) return;
+    if (!isInspectableApp(cleaned)) return false;
     const key = normalizeAppKey(cleaned);
-    if (seen.has(key)) return;
+    if (seen.has(key)) return false;
     seen.add(key);
-    ordered.push(cleaned);
+    slots.push({ name: cleaned, unitOffset: cursor, isPinned });
+    cursor += 1;
+    return true;
   };
 
-  // Finder is always the first slot on macOS Dock when present.
+  // Slot 0 on macOS Dock is always Finder.
   const finderName =
     options.runningApps.find(app => ['finder', '访达'].includes(normalizeAppKey(app))) ||
-    options.dockApps.find(app => ['finder', '访达'].includes(normalizeAppKey(app)));
-  if (finderName) add(finderName);
-  for (const app of options.dockApps) add(app);
-  for (const app of options.runningApps) add(app);
-  if (options.frontApp) add(options.frontApp);
+    options.dockApps.find(app => ['finder', '访达'].includes(normalizeAppKey(app))) ||
+    '访达';
+  pushApp(finderName, true);
 
-  if (ordered.length === 0) return [];
+  // Pinned persistent apps in exact Dock order.
+  for (const app of options.dockApps) pushApp(app, true);
+
+  // Optional macOS Recents section separator + recent apps.
+  const recents = options.showRecents ? (options.recentApps ?? []).filter(a => !seen.has(normalizeAppKey(a))) : [];
+  if (recents.length > 0) {
+    cursor += 0.45;
+    for (const app of recents) pushApp(app, false);
+  }
+
+  // Non-persistent running Foreground apps (already sorted in ASN launch order).
+  for (const app of options.runningApps) {
+    const key = normalizeAppKey(app);
+    pushApp(app, pinnedKeys.has(key));
+  }
+  if (options.frontApp) {
+    const key = normalizeAppKey(options.frontApp);
+    pushApp(options.frontApp, pinnedKeys.has(key));
+  }
+
+  if (slots.length === 0) return [];
+
+  // Account for right-side divider + persistent-others + Trash icon so horizontal centering matches real macOS Dock.
+  const rightSectionUnits = 0.45 + Math.max(0, options.persistentOthersCount ?? 0) + 1;
+  const totalUnits = cursor + rightSectionUnits;
 
   const dockEdge = detectDockEdge(options.bounds, options.workArea, options.orientation ?? 'bottom');
   const tileSize = options.tileSize ?? 52;
-  const count = ordered.length;
   const { bounds, workArea, petSize } = options;
 
   const isHorizontal = dockEdge === 'bottom';
-  const spanLimit = (isHorizontal ? workArea.width : workArea.height) * 0.86;
-  const pitch = Math.min(tileSize + 10, Math.max(28, spanLimit / Math.max(1, count)));
-  const totalSpan = pitch * count;
+  const maxBarSpan = (isHorizontal ? bounds.width : bounds.height) - 28;
+  const pitch = Math.min(tileSize + 8, Math.max(26, maxBarSpan / Math.max(1, totalUnits)));
+  const totalSpan = totalUnits * pitch;
   const startCoord = isHorizontal
-    ? bounds.x + (bounds.width - totalSpan) / 2 + pitch / 2
-    : bounds.y + (bounds.height - totalSpan) / 2 + pitch / 2;
+    ? bounds.x + (bounds.width - totalSpan) / 2
+    : bounds.y + (bounds.height - totalSpan) / 2;
 
-  return ordered.map((name, index) => {
+  return slots.map(({ name, unitOffset, isPinned }) => {
     const key = normalizeAppKey(name);
-    const slotCenter = startCoord + index * pitch;
-    let iconPoint: { x: number; y: number };
-    let rawPet: Rect;
+    const slotCenter = startCoord + (unitOffset + 0.5) * pitch;
+    const iconPoint =
+      dockEdge === 'bottom'
+        ? { x: Math.round(slotCenter), y: Math.min(bounds.y + bounds.height - 26, workArea.y + workArea.height + 24) }
+        : dockEdge === 'left'
+          ? { x: Math.max(bounds.x + 26, workArea.x - 24), y: Math.round(slotCenter) }
+          : { x: Math.min(bounds.x + bounds.width - 26, workArea.x + workArea.width + 24), y: Math.round(slotCenter) };
 
-    if (dockEdge === 'bottom') {
-      const iconY = Math.min(bounds.y + bounds.height - 26, workArea.y + workArea.height + 24);
-      iconPoint = { x: Math.round(slotCenter), y: Math.round(iconY) };
-      rawPet = {
-        x: Math.round(slotCenter - petSize.width / 2),
-        y: Math.round(workArea.y + workArea.height - petSize.height + 4),
-        width: petSize.width,
-        height: petSize.height,
-      };
-    } else if (dockEdge === 'left') {
-      const iconX = Math.max(bounds.x + 26, workArea.x - 24);
-      iconPoint = { x: Math.round(iconX), y: Math.round(slotCenter) };
-      rawPet = {
-        x: workArea.x,
-        y: Math.round(slotCenter - petSize.height / 2),
-        width: petSize.width,
-        height: petSize.height,
-      };
-    } else {
-      const iconX = Math.min(bounds.x + bounds.width - 26, workArea.x + workArea.width + 24);
-      iconPoint = { x: Math.round(iconX), y: Math.round(slotCenter) };
-      rawPet = {
-        x: workArea.x + workArea.width - petSize.width,
-        y: Math.round(slotCenter - petSize.height / 2),
-        width: petSize.width,
-        height: petSize.height,
-      };
-    }
-
-    const clamped = clampWindow(rawPet, [workArea]);
     return {
       name,
       iconPoint,
-      petPoint: { x: clamped.x, y: clamped.y },
+      petPoint: petPositionForDockIcon(iconPoint, dockEdge, workArea, petSize),
       dockEdge,
+      isPinned,
       isRunning: runningKeys.has(key),
       isFront: Boolean(frontKey) && key === frontKey,
     };
@@ -234,16 +399,36 @@ export function pickNextRoamDestination(options: {
   const farEnough = (point: { x: number; y: number }) =>
     Math.hypot(point.x - currentBounds.x, point.y - currentBounds.y) >= 84;
 
-  // Prefer visiting a real macOS app icon ~75% of the time when targets exist.
-  if (targets.length > 0 && rand() < 0.75) {
-    const distinct = targets.filter(t => t.name !== lastAppName);
-    const pool = distinct.length > 0 ? distinct : targets;
+  const roll = rand();
+
+  // ~25% chance: stay perched right here and share a random thought / musing without walking.
+  if (roll < 0.25) {
+    return {
+      kind: 'idle_musing',
+      petPoint: { x: currentBounds.x, y: currentBounds.y },
+    };
+  }
+
+  // ~45% chance (when Dock targets exist): walk right above a real macOS app icon.
+  if (targets.length > 0 && roll < 0.72) {
+    // Prefer icons where the pet window can actually center directly over the icon without hitting screen edges.
+    const wellAligned = targets.filter(t =>
+      t.dockEdge === 'bottom'
+        ? Math.abs(t.petPoint.x + currentBounds.width / 2 - t.iconPoint.x) <= 64
+        : Math.abs(t.petPoint.y + currentBounds.height / 2 - t.iconPoint.y) <= 64,
+    );
+    const alignedPool = wellAligned.length > 0 ? wellAligned : targets;
+    const distinct = alignedPool.filter(t => t.name !== lastAppName);
+    const pool = distinct.length > 0 ? distinct : alignedPool;
     const distant = pool.filter(t => farEnough(t.petPoint));
     const candidates = distant.length > 0 ? distant : pool;
 
     const weighted: DockAppTarget[] = [];
     for (const item of candidates) {
-      const weight = item.isFront ? 4 : item.isRunning ? 3 : 1;
+      // Exact or pinned icons have deterministic Dock positions; boost running/front apps too.
+      const weight =
+        (item.exact ? 3 : item.isPinned ? 3 : 1) +
+        (item.isFront ? 2 : item.isRunning ? 1 : 0);
       for (let i = 0; i < weight; i++) weighted.push(item);
     }
     const chosen = weighted[Math.min(weighted.length - 1, Math.floor(rand() * weighted.length))] ?? candidates[0]!;
@@ -255,10 +440,10 @@ export function pickNextRoamDestination(options: {
     };
   }
 
-  // Casual stroll around the cozy lower/side zone of the desktop.
+  // ~30% chance: casual stroll around the cozy middle/lower area of the desktop.
   const maxX = Math.max(workArea.x, workArea.x + workArea.width - currentBounds.width);
-  const minY = Math.round(workArea.y + Math.max(0, (workArea.height - currentBounds.height) * 0.48));
-  const maxY = Math.max(minY, workArea.y + workArea.height - currentBounds.height);
+  const minY = Math.round(workArea.y + Math.max(0, (workArea.height - currentBounds.height) * 0.42));
+  const maxY = Math.max(minY, workArea.y + workArea.height - currentBounds.height - 10);
 
   let best = { x: currentBounds.x, y: currentBounds.y };
   for (let attempt = 0; attempt < 6; attempt++) {
@@ -273,6 +458,25 @@ export function pickNextRoamDestination(options: {
   return { kind: 'stroll', petPoint: { x: clamped.x, y: clamped.y } };
 }
 
+let axUnavailableUntil = 0;
+
+async function tryExactDockItems(): Promise<string | null> {
+  if (Date.now() < axUnavailableUntil) return null;
+  const script =
+    'const se=Application("System Events");const items=se.processes.byName("Dock").lists[0].uiElements();' +
+    'JSON.stringify(items.map(e=>({name:e.name(),subrole:e.subrole(),pos:e.position(),size:e.size()})));';
+  try {
+    const { stdout } = await execFileAsync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script], {
+      timeout: 1200,
+      maxBuffer: 512 * 1024,
+    });
+    return stdout.trim() || null;
+  } catch {
+    axUnavailableUntil = Date.now() + 5 * 60_000;
+    return null;
+  }
+}
+
 export async function discoverDesktopApps(options: {
   bounds: Rect;
   workArea: Rect;
@@ -280,27 +484,30 @@ export async function discoverDesktopApps(options: {
 }): Promise<DockAppTarget[]> {
   if (process.platform !== 'darwin') return [];
 
-  let dockApps: string[] = [];
-  let orientation: DockEdge = 'bottom';
-  let tileSize = 52;
+  let dockLayout: DockPlistLayout = {
+    persistentApps: [],
+    recentApps: [],
+    persistentOthersCount: 0,
+    orientation: 'bottom',
+    tileSize: 52,
+    showRecents: true,
+  };
   let runningApps: string[] = [];
   let frontApp: string | undefined;
 
   const plistPath = join(homedir(), 'Library', 'Preferences', 'com.apple.dock.plist');
-  const [dockResult, visibleResult, frontAsnResult] = await Promise.allSettled([
-    execFileAsync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', plistPath], { timeout: 1500, maxBuffer: 512 * 1024 }),
-    execFileAsync('/usr/bin/lsappinfo', ['visibleProcessList'], { timeout: 1500, maxBuffer: 256 * 1024 }),
-    execFileAsync('/usr/bin/lsappinfo', ['front'], { timeout: 1500, maxBuffer: 32 * 1024 }),
+  const [exactResult, dockResult, lsappResult, frontAsnResult] = await Promise.allSettled([
+    tryExactDockItems(),
+    execFileAsync('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', plistPath], { timeout: 1800, maxBuffer: 4 * 1024 * 1024 }),
+    execFileAsync('/usr/bin/lsappinfo', ['list'], { timeout: 1800, maxBuffer: 4 * 1024 * 1024 }),
+    execFileAsync('/usr/bin/lsappinfo', ['front'], { timeout: 1200, maxBuffer: 32 * 1024 }),
   ]);
 
   if (dockResult.status === 'fulfilled') {
-    const parsed = parseDockPlistJson(dockResult.value.stdout);
-    dockApps = parsed.apps;
-    orientation = parsed.orientation;
-    tileSize = parsed.tileSize;
+    dockLayout = parseDockPlistXml(dockResult.value.stdout);
   }
-  if (visibleResult.status === 'fulfilled') {
-    runningApps = parseVisibleProcessList(visibleResult.value.stdout);
+  if (lsappResult.status === 'fulfilled') {
+    runningApps = parseForegroundAppsFromLsappinfo(lsappResult.value.stdout).map(item => item.name);
   }
   if (frontAsnResult.status === 'fulfilled') {
     const asn = frontAsnResult.value.stdout.trim();
@@ -314,15 +521,35 @@ export async function discoverDesktopApps(options: {
     }
   }
 
+  if (exactResult.status === 'fulfilled' && exactResult.value) {
+    try {
+      const exactTargets = parseExactDockItemsJson({
+        jsonText: exactResult.value,
+        runningApps,
+        frontApp,
+        bounds: options.bounds,
+        workArea: options.workArea,
+        petSize: options.petSize,
+        orientation: dockLayout.orientation,
+      });
+      if (exactTargets.length > 0) return exactTargets;
+    } catch {
+      // Fall back to XML plist + Foreground ASN layout.
+    }
+  }
+
   return buildDockTargets({
-    dockApps,
+    dockApps: dockLayout.persistentApps,
+    recentApps: dockLayout.recentApps,
+    persistentOthersCount: dockLayout.persistentOthersCount,
+    showRecents: dockLayout.showRecents,
     runningApps,
     frontApp,
     bounds: options.bounds,
     workArea: options.workArea,
     petSize: options.petSize,
-    orientation,
-    tileSize,
+    orientation: dockLayout.orientation,
+    tileSize: dockLayout.tileSize,
   });
 }
 
@@ -346,7 +573,7 @@ export class PetRoamController {
   private cooldownUntil = 0;
   private idleTimer?: ReturnType<typeof setTimeout>;
   private walkTimer?: ReturnType<typeof setInterval>;
-  private peekTimer?: ReturnType<typeof setTimeout>;
+  private dwellTimer?: ReturnType<typeof setTimeout>;
   private planning = false;
   private hasStartedOnce = false;
 
@@ -387,7 +614,7 @@ export class PetRoamController {
   private cancelActiveMotion(emitIdle: boolean): void {
     if (this.idleTimer) { clearTimeout(this.idleTimer); this.idleTimer = undefined; }
     if (this.walkTimer) { clearInterval(this.walkTimer); this.walkTimer = undefined; }
-    if (this.peekTimer) { clearTimeout(this.peekTimer); this.peekTimer = undefined; }
+    if (this.dwellTimer) { clearTimeout(this.dwellTimer); this.dwellTimer = undefined; }
     if (emitIdle && this.phase !== 'idle') {
       this.emit({ phase: 'idle', facing: this.facing });
     } else {
@@ -398,7 +625,7 @@ export class PetRoamController {
   private scheduleNextOuting(delayMs?: number): void {
     if (!this.enabled || this.stopped) return;
     if (this.idleTimer) clearTimeout(this.idleTimer);
-    const wait = delayMs ?? (10_000 + Math.round(Math.random() * 12_000));
+    const wait = delayMs ?? (11_000 + Math.round(Math.random() * 13_000));
     this.idleTimer = setTimeout(() => {
       this.idleTimer = undefined;
       void this.beginOuting();
@@ -445,6 +672,11 @@ export class PetRoamController {
         lastAppName: this.lastAppName,
       });
 
+      if (destination.kind === 'idle_musing') {
+        this.arrive(destination);
+        return;
+      }
+
       this.walkTo(freshBounds, destination, display.workArea);
     } catch {
       this.scheduleNextOuting(10_000);
@@ -466,6 +698,7 @@ export class PetRoamController {
     this.emit({
       phase: 'walking',
       facing,
+      momentKind: destination.kind === 'app' ? 'app_peek' : 'stroll',
       targetApp: destination.appName,
       dockEdge: destination.dockEdge,
     });
@@ -487,7 +720,6 @@ export class PetRoamController {
         this.scheduleNextOuting(6000);
         return;
       }
-      // Pause smoothly while cursor hovers the pet so the user can click easily without chasing.
       if (this.host.isCursorOverPet()) {
         if (pausedAt === null) pausedAt = Date.now();
         return;
@@ -499,7 +731,6 @@ export class PetRoamController {
 
       const elapsed = Date.now() - startAt - totalPausedMs;
       const rawT = Math.max(0, Math.min(1, elapsed / durationMs));
-      // Smooth sine ease-in-out for natural footsteps.
       const eased = rawT < 0.5 ? 2 * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 2) / 2;
       const next = clampWindow(
         {
@@ -533,21 +764,30 @@ export class PetRoamController {
       this.emit({
         phase: 'peeking',
         facing: peekFacing,
+        momentKind: 'app_peek',
         targetApp: destination.appName,
         dockEdge: destination.dockEdge,
       });
-      const dwellMs = 5000 + Math.round(Math.random() * 2500);
-      this.peekTimer = setTimeout(() => {
-        this.peekTimer = undefined;
-        if (this.phase === 'peeking') {
-          this.emit({ phase: 'idle', facing: this.facing });
-        }
+      const dwellMs = 5200 + Math.round(Math.random() * 2400);
+      this.dwellTimer = setTimeout(() => {
+        this.dwellTimer = undefined;
+        if (this.phase === 'peeking') this.emit({ phase: 'idle', facing: this.facing });
         this.scheduleNextOuting();
       }, dwellMs);
       return;
     }
 
-    this.emit({ phase: 'idle', facing: this.facing });
-    this.scheduleNextOuting();
+    // Both casual stroll arrival and in-place idle_musing emit 'musing' so the pet drops a lively AI/local remark.
+    this.emit({
+      phase: 'musing',
+      facing: this.facing,
+      momentKind: destination.kind === 'stroll' ? 'stroll' : 'idle_musing',
+    });
+    const dwellMs = 4600 + Math.round(Math.random() * 1800);
+    this.dwellTimer = setTimeout(() => {
+      this.dwellTimer = undefined;
+      if (this.phase === 'musing') this.emit({ phase: 'idle', facing: this.facing });
+      this.scheduleNextOuting();
+    }, dwellMs);
   }
 }

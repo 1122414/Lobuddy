@@ -196,7 +196,9 @@ export function PetSprite({
       ? ([1, [110, 110, 110, 110, 110, 110]] as [number, number[]])
       : activity === 'quiet' && roaming === 'peeking'
         ? rows.listening
-        : rows[activity];
+        : activity === 'quiet' && roaming === 'musing'
+          ? rows.speaking
+          : rows[activity];
   const roamWrapClass = `pet-roam-wrap${facing === 'left' ? ' pet-facing-left' : ''}${roaming === 'walking' ? ' pet-roam-walking' : roaming === 'peeking' ? ' pet-roam-peeking' : ''}`;
   const scale = preferences.scale ?? 1;
   const customCols = Math.max(1, atlas.cols || 8);
@@ -379,15 +381,32 @@ export function PetSurface() {
   }, [state.preferences.sprite, state.preferences.image_id]);
 
   useEffect(() => {
+    let alive = true;
     const stop = window.lobuddy?.onPetRoam(next => {
       setRoamState(next);
-      if (next.phase === 'peeking' && next.targetApp && Date.now() - lastCuriosityAt.current > 18_000) {
-        lastCuriosityAt.current = Date.now();
-        const line = pickAppCuriosityLine(next.targetApp, personaRef.current, recentReactions.current);
-        showTransientBubble(line, 4400, null);
-      }
+      const shouldSpeak = next.phase === 'peeking' || next.phase === 'musing';
+      if (!shouldSpeak || Date.now() - lastCuriosityAt.current < 16_000) return;
+      lastCuriosityAt.current = Date.now();
+      const kind = next.momentKind ?? (next.phase === 'peeking' ? 'app_peek' : 'idle_musing');
+      const targetApp = next.targetApp;
+      const recent = recentReactions.current.slice(-4);
+      void request('companion.chatter', {
+        kind,
+        ...(targetApp ? { app_name: targetApp } : {}),
+        recent_lines: recent,
+      })
+        .then(res => {
+          if (alive && res?.text) showTransientBubble(res.text, 4800, null);
+        })
+        .catch(() => {
+          if (!alive) return;
+          const fallback = targetApp
+            ? pickAppCuriosityLine(targetApp, personaRef.current, recentReactions.current)
+            : pickReaction('poke', personaRef.current, recentReactions.current);
+          showTransientBubble(fallback, 4400, null);
+        });
     });
-    return () => { stop?.(); };
+    return () => { alive = false; stop?.(); };
   }, []);
 
   useEffect(() => () => {
@@ -697,7 +716,9 @@ export function PetSurface() {
             ? `好奇看看 · ${roamState.targetApp}`
             : effectiveRoam === 'walking'
               ? (roamState.targetApp ? `去看看 ${roamState.targetApp}` : '桌面闲逛中')
-              : PET_ACTIVITY_LABELS[state.activity]}
+              : effectiveRoam === 'musing'
+                ? (roamState.momentKind === 'stroll' ? '桌面散步中' : '碎碎念')
+                : PET_ACTIVITY_LABELS[state.activity]}
       </span>
     </div>
   );
