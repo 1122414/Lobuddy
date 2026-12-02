@@ -21,9 +21,24 @@ export interface PetRoamState {
   dockEdge?: 'bottom' | 'left' | 'right';
   eventId: number;
 }
+export type PetTypingIntensity = 'idle' | 'light' | 'steady' | 'fever';
+export type PetTypingTier = 0 | 1 | 2 | 3 | 4;
+export interface PetTypingState {
+  enabled: boolean;
+  available: boolean;
+  todayCount: number;
+  kpm: number;
+  isTyping: boolean;
+  intensity: PetTypingIntensity;
+  tier: PetTypingTier;
+  pulseId: number;
+  milestone?: number;
+}
 export interface DesktopAPI {
   onVoiceStop(listener: () => void): () => void;
   onPetRoam(listener: (state: PetRoamState) => void): () => void;
+  onPetTyping(listener: (state: PetTypingState) => void): () => void;
+  typingStatus(): Promise<PetTypingState>;
   voicePermission(): Promise<boolean>;
   pickSource(options: Omit<SourceShare, "kind" | "locator" | "text">): Promise<SourceView | null>;
   windowAction(action: WindowAction): Promise<void>;

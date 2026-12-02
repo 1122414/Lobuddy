@@ -61,6 +61,7 @@ const FIELD_LABELS: Record<keyof ConfigureChanges, string> = {
   pet_opacity: '桌宠透明度',
   pet_always_on_top: '桌宠置顶',
   pet_roam_enabled: '桌宠桌面闲逛与好奇探索',
+  pet_typing_companion_enabled: '打字陪伴与今日按键统计',
   user_name: '用户称呼',
   pet_name: '伙伴名字',
   companionship_enabled: '主动陪伴',
@@ -182,6 +183,7 @@ export class ConfigToolService {
         opacity: appearance.opacity,
         always_on_top: appearance.always_on_top,
         roam_enabled: appearance.roam_enabled ?? true,
+        typing_companion_enabled: appearance.typing_companion_enabled ?? true,
         has_custom_image: Boolean(appearance.image_id),
       },
       companionship: {
@@ -310,7 +312,8 @@ export class ConfigToolService {
       changes.pet_scale !== undefined ||
       changes.pet_opacity !== undefined ||
       changes.pet_always_on_top !== undefined ||
-      changes.pet_roam_enabled !== undefined;
+      changes.pet_roam_enabled !== undefined ||
+      changes.pet_typing_companion_enabled !== undefined;
 
     if (appearanceTouched) {
       before.appearance = { ...appBefore };
@@ -322,6 +325,7 @@ export class ConfigToolService {
         ...(changes.pet_opacity !== undefined ? { opacity: changes.pet_opacity } : {}),
         ...(changes.pet_always_on_top !== undefined ? { always_on_top: changes.pet_always_on_top } : {}),
         ...(changes.pet_roam_enabled !== undefined ? { roam_enabled: changes.pet_roam_enabled } : {}),
+        ...(changes.pet_typing_companion_enabled !== undefined ? { typing_companion_enabled: changes.pet_typing_companion_enabled } : {}),
       });
       await this.deps.appearance.save(nextAppearance);
       after.appearance = { ...nextAppearance };
@@ -341,6 +345,11 @@ export class ConfigToolService {
       const nextRoam = nextAppearance.roam_enabled ?? true;
       if (changes.pet_roam_enabled !== undefined && nextRoam !== prevRoam) {
         diffs.push({ field: 'pet_roam_enabled', label: FIELD_LABELS.pet_roam_enabled, before: prevRoam, after: nextRoam });
+      }
+      const prevTyping = appBefore.typing_companion_enabled ?? true;
+      const nextTyping = nextAppearance.typing_companion_enabled ?? true;
+      if (changes.pet_typing_companion_enabled !== undefined && nextTyping !== prevTyping) {
+        diffs.push({ field: 'pet_typing_companion_enabled', label: FIELD_LABELS.pet_typing_companion_enabled, before: prevTyping, after: nextTyping });
       }
     }
 

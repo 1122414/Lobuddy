@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DesktopAPI, PetRoamState } from '../../shared/desktop-api';
+import type { DesktopAPI, PetRoamState, PetTypingState } from '../../shared/desktop-api';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
 const api: DesktopAPI = {
@@ -9,6 +9,12 @@ const api: DesktopAPI = {
     ipcRenderer.on('pet:roam', handler);
     return () => { ipcRenderer.removeListener('pet:roam', handler); };
   },
+  onPetTyping: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, state: PetTypingState) => listener(state);
+    ipcRenderer.on('pet:typing', handler);
+    return () => { ipcRenderer.removeListener('pet:typing', handler); };
+  },
+  typingStatus: () => ipcRenderer.invoke('pet:typingStatus'),
   voicePermission: () => ipcRenderer.invoke("voice:permission"),
   pickSource: options => ipcRenderer.invoke("source:pick", options),
   windowAction: action => ipcRenderer.invoke('window:action', action),

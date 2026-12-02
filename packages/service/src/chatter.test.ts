@@ -59,11 +59,16 @@ test('CompanionChatter uses lightweight governed AI with cooldown, secret filter
     assert.equal(fifth.source, 'local');
     assert.equal(calls, 3);
 
+    // 6. typing_milestone includes today's count in local fallback
+    const milestone = await chatter.generate({ kind: 'typing_milestone', typing_count: 3000, recent_lines: [] });
+    assert.equal(milestone.source, 'local');
+    assert.match(milestone.text, /3,?000/);
+
     assert.equal(parseChatterModelOutput('```json\n{"text":"「今天风挺轻的呢」"}\n```'), '今天风挺轻的呢');
     assert.equal(parseChatterModelOutput('{"text":"ok"}'), null);
     for (const persona of ['banter', 'buddy', 'calm'] as const) {
-      for (const kind of ['app_peek', 'stroll', 'idle_musing'] as const) {
-        const line = pickLocalChatter({ kind, persona, hour: 15, appName: '微信', recentLines: [] });
+      for (const kind of ['app_peek', 'stroll', 'idle_musing', 'typing_milestone'] as const) {
+        const line = pickLocalChatter({ kind, persona, hour: 15, appName: '微信', typingCount: 5000, recentLines: [] });
         assert.ok(line.length >= 4);
       }
     }

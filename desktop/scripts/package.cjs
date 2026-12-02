@@ -17,7 +17,7 @@ cpSync(join(dirname(require.resolve('electron/package.json')),'dist/Electron.app
 const app=join(destination,'Contents/Resources/app');mkdirSync(app);
 for(const folder of ['dist','dist-electron'])cpSync(join(desktop,folder),join(app,folder),{recursive:true});
 writeFileSync(join(app,'package.json'),JSON.stringify({name:'lobuddy-desktop',version,main:'dist-electron/desktop/electron/main.js'},null,2));
-execFileSync(process.execPath,[join(root,'scripts/ts/copy-runtime-dependencies.mjs'),join(root,'package.json'),'@lobuddy/service,@lobuddy/speech,@lobuddy/contracts,@lobuddy/domain,@deepseek-ai/dsh-llm,zod,sharp',join(app,'node_modules')],{stdio:'inherit',cwd:root});
+execFileSync(process.execPath,[join(root,'scripts/ts/copy-runtime-dependencies.mjs'),join(root,'package.json'),'@lobuddy/service,@lobuddy/speech,@lobuddy/contracts,@lobuddy/domain,@deepseek-ai/dsh-llm,zod,sharp,koffi',join(app,'node_modules')],{stdio:'inherit',cwd:root});
 mkdirSync(join(app,'packages'));
 // Keep each entry alongside its resolved dependencies, including nested peer versions.
 for(const name of ['contracts','domain','service','speech'])symlinkSync(`../node_modules/@lobuddy/${name}`,join(app,'packages',name),'dir');

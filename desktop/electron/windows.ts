@@ -2,11 +2,12 @@ import { app, BrowserWindow, globalShortcut, Menu, nativeImage, screen, Tray } f
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { CompanionPreferences } from '../../shared/desktop-protocol';
-import type { PetAtlasHint, WindowAction, WindowStatus } from '../../shared/desktop-api';
+import type { PetAtlasHint, PetTypingState, WindowAction, WindowStatus } from '../../shared/desktop-api';
 import { clampWindow, chatBounds, type Rect } from './geometry';
 import { petIconSignature, renderPetAppIcons, validatePetAtlasHint } from './pet-icon';
 import { PetRoamController } from './pet-roam';
 import { ServiceClient } from './service-client';
+import { TypingTracker } from './typing-tracker';
 
 type Surface = 'manage' | 'quick' | 'pet';
 export const windowURL = (surface: Surface) => 'lobuddy://app/index.html' + (surface === 'manage' ? '' : `?surface=${surface}`);
@@ -19,11 +20,14 @@ export class Windows {
   private preferences?: CompanionPreferences;
   private focusState = 'idle';
   private roamEnabled = true;
+  private typingEnabled = true;
+  private lastTrayTypingBucket = -1;
   private drag?: { cursor: Electron.Point; bounds: Rect };
   private shortcuts: Record<string, boolean> = {};
   private readonly stateFile: string;
   private readonly data: string;
   private readonly roam: PetRoamController;
+  private readonly typing: TypingTracker;
   private atlasHint?: PetAtlasHint;
   private iconSignature = '';
   private appIconDataUrl: string | null = null;
@@ -31,6 +35,17 @@ export class Windows {
   constructor(private service: ServiceClient, private bundle: string, data: string) {
     this.data = data;
     this.stateFile = join(data, 'window-state.json');
+    this.typing = new TypingTracker({
+      dataDir: data,
+      onState: state => {
+        this.broadcast('pet:typing', state);
+        const bucket = state.todayCount === 0 ? 0 : Math.floor(state.todayCount / 50) + 1;
+        if (bucket !== this.lastTrayTypingBucket) {
+          this.lastTrayTypingBucket = bucket;
+          this.menu();
+        }
+      },
+    });
     this.roam = new PetRoamController({
       getPetBounds: () => {
         const pet = this.windows.get('pet');
@@ -70,7 +85,8 @@ export class Windows {
           pet.isDestroyed() ||
           !pet.isVisible() ||
           Boolean(quick && !quick.isDestroyed() && quick.isVisible()) ||
-          this.focusState === 'focusing'
+          this.focusState === 'focusing' ||
+          this.typing.isActivelyTyping()
         );
       },
       onState: state => {
@@ -217,6 +233,7 @@ export class Windows {
     await job;
   }
   status(): WindowStatus { return { shortcuts: this.shortcuts, petVisible: this.windows.get('pet')?.isVisible() ?? false }; }
+  typingStatus(): PetTypingState { return this.typing.getState(); }
   private async focusToggle() {
     const method = this.focusState === 'focusing' ? 'focus.pause' : this.focusState === 'paused' ? 'focus.resume' : 'focus.start';
     try { await this.service.request(method, method === 'focus.start' ? { minutes: 25 } : {}, crypto.randomUUID()); await this.refresh(); }
@@ -235,11 +252,26 @@ export class Windows {
       this.show('manage');
     }
   }
+  private async typingToggle() {
+    const next = !this.typingEnabled;
+    try {
+      const current = this.preferences ?? await this.service.request('companion.get', {}, crypto.randomUUID());
+      const saved = await this.service.request('companion.save', { ...current, typing_companion_enabled: next }, crypto.randomUUID());
+      this.preferences = saved;
+      this.typingEnabled = saved.typing_companion_enabled ?? true;
+      this.typing.setEnabled(this.typingEnabled);
+      this.menu();
+    } catch {
+      this.show('manage');
+    }
+  }
   private menu() {
+    const todayTyping = this.typing.getState().todayCount;
     this.tray?.setContextMenu(Menu.buildFromTemplate([
       { label: '快速聊天', click: () => this.show('quick') }, { label: '管理窗口', click: () => this.show('manage') },
       { label: this.focusState === 'focusing' ? '暂停专注' : this.focusState === 'paused' ? '继续专注' : '开始专注 · 25 分钟', click: () => { void this.focusToggle(); } },
       { label: '桌面闲逛与好奇', type: 'checkbox', checked: this.roamEnabled, click: () => { void this.roamToggle(); } },
+      { label: todayTyping > 0 ? `打字陪伴（今日 ${todayTyping} 键）` : '打字陪伴与按键统计', type: 'checkbox', checked: this.typingEnabled, click: () => { void this.typingToggle(); } },
       { label: '显示桌宠', click: () => this.show('pet') }, { type: 'separator' }, { label: '退出 Lobuddy', click: () => app.quit() },
     ]));
   }
@@ -254,6 +286,9 @@ export class Windows {
       const nextRoam = preferences.roam_enabled ?? true;
       if (this.roamEnabled !== nextRoam) { this.roamEnabled = nextRoam; menuDirty = true; }
       this.roam.setEnabled(this.roamEnabled);
+      const nextTyping = preferences.typing_companion_enabled ?? true;
+      if (this.typingEnabled !== nextTyping) { this.typingEnabled = nextTyping; menuDirty = true; }
+      this.typing.setEnabled(this.typingEnabled);
       if (menuDirty) this.menu();
       const pet = this.windows.get('pet');
       if (JSON.stringify(preferences) !== JSON.stringify(this.preferences)) {
@@ -280,5 +315,5 @@ export class Windows {
     screen.on('display-removed', reposition); screen.on('display-metrics-changed', reposition);
     this.timer = setInterval(() => { void this.refresh(); }, 1000);
   }
-  stop() { this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
+  stop() { this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ActivityReview, BriefingCard, CompanionNotice, CompanionPreferences, DelegationView, NotificationView, OnboardingView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
-import type { Focus, PetRoamState } from '../../shared/desktop-api';
+import type { Focus, PetRoamState, PetTypingIntensity, PetTypingState, PetTypingTier } from '../../shared/desktop-api';
 import { errorText, request } from './api';
 import { ApprovalDialog } from './components/ApprovalDialog';
 import { Composer } from './components/Composer';
@@ -138,18 +138,209 @@ export function useCompanion() {
   };
 }
 
+export const TYPING_TIER_LABELS: Record<PetTypingTier, string> = {
+  0: '热身中',
+  1: '手感正好',
+  2: '咖啡续航',
+  3: 'RGB 火力',
+  4: '键盘大师',
+};
+
+const DEFAULT_TYPING_STATE: PetTypingState = {
+  enabled: true,
+  available: true,
+  todayCount: 0,
+  kpm: 0,
+  isTyping: false,
+  intensity: 'idle',
+  tier: 0,
+  pulseId: 0,
+};
+
+const ROW1_KEYS = [25, 35, 45, 55, 65, 75, 85];
+const ROW2_KEYS = [27, 38, 49, 60, 71, 82];
+const RGB_COLORS = ['#60a5fa', '#a78bfa', '#f472b6', '#fbbf24', '#34d399', '#38bdf8', '#fb7185'];
+
+export function PetDeskKeyboard({
+  active,
+  intensity,
+  tier,
+  pulseId,
+  scale = 1,
+}: {
+  active: boolean;
+  intensity: PetTypingIntensity;
+  tier: PetTypingTier;
+  pulseId: number;
+  scale?: number;
+}) {
+  if (!active) return null;
+  const activeR1 = pulseId % ROW1_KEYS.length;
+  const activeR2 = (pulseId * 3 + 2) % ROW2_KEYS.length;
+  const activeSpace = pulseId % 4 === 0;
+  const leftDown = pulseId % 2 === 0;
+  const keyAccent = (idx: number) =>
+    tier >= 4
+      ? '#fbbf24'
+      : tier >= 3
+        ? RGB_COLORS[(idx + pulseId) % RGB_COLORS.length]
+        : intensity === 'fever'
+          ? '#f97316'
+          : '#38bdf8';
+
+  return (
+    <div
+      className={`pet-keyboard-prop pet-kb-tier-${tier} pet-kb-${intensity}`}
+      aria-hidden="true"
+      style={{ width: Math.round(124 * scale), height: Math.round(52 * scale) }}
+    >
+      <svg viewBox="0 0 132 54" width="100%" height="100%" fill="none">
+        <defs>
+          <linearGradient id="petKbRgb" x1="16" y1="18" x2="104" y2="46" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#60a5fa" />
+            <stop offset="33%" stopColor="#c084fc" />
+            <stop offset="66%" stopColor="#f472b6" />
+            <stop offset="100%" stopColor="#34d399" />
+          </linearGradient>
+          <linearGradient id="petKbGold" x1="16" y1="14" x2="108" y2="48" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#fde68a" />
+            <stop offset="50%" stopColor="#f59e0b" />
+            <stop offset="100%" stopColor="#fef08a" />
+          </linearGradient>
+        </defs>
+
+        {tier >= 4 && (
+          <ellipse cx="61" cy="33" rx="52" ry="18" fill="rgba(251, 191, 36, 0.22)" className="pet-kb-halo" />
+        )}
+
+        {tier >= 1 && (
+          <rect
+            x="8"
+            y="34"
+            width="116"
+            height="15"
+            rx="7.5"
+            fill="rgba(15, 23, 42, 0.56)"
+            stroke={tier >= 4 ? 'rgba(251, 191, 36, 0.5)' : tier >= 3 ? 'rgba(167, 139, 250, 0.45)' : 'rgba(148, 163, 184, 0.28)'}
+            strokeWidth="1"
+          />
+        )}
+
+        <ellipse cx="61" cy="45" rx="44" ry="5" fill="rgba(2, 6, 23, 0.35)" />
+
+        {/* Mini mechanical keyboard body */}
+        <rect
+          x="19"
+          y="17"
+          width="84"
+          height="28"
+          rx="6.5"
+          fill={tier >= 3 ? '#1e2436' : '#263042'}
+          stroke={tier >= 4 ? 'url(#petKbGold)' : tier >= 3 ? 'url(#petKbRgb)' : '#64748b'}
+          strokeWidth={tier >= 3 ? '1.8' : '1.2'}
+        />
+        <rect x="21" y="19" width="80" height="24" rx="4.5" fill="rgba(15, 23, 42, 0.58)" />
+
+        {/* Row 1 keys */}
+        {ROW1_KEYS.map((x, idx) => {
+          const pressed = idx === activeR1;
+          return (
+            <rect
+              key={`r1-${x}`}
+              x={x}
+              y={pressed ? 23.1 : 21.8}
+              width="8"
+              height="4.6"
+              rx="1.4"
+              fill={pressed ? keyAccent(idx) : tier >= 3 ? '#334155' : '#cbd5e1'}
+              stroke={pressed ? '#ffffff' : 'rgba(15, 23, 42, 0.4)'}
+              strokeWidth="0.6"
+            />
+          );
+        })}
+
+        {/* Row 2 keys */}
+        {ROW2_KEYS.map((x, idx) => {
+          const pressed = idx === activeR2;
+          return (
+            <rect
+              key={`r2-${x}`}
+              x={x}
+              y={pressed ? 29.6 : 28.3}
+              width="9"
+              height="4.6"
+              rx="1.4"
+              fill={pressed ? keyAccent(idx + 3) : tier >= 3 ? '#3b4860' : '#e2e8f0'}
+              stroke={pressed ? '#ffffff' : 'rgba(15, 23, 42, 0.4)'}
+              strokeWidth="0.6"
+            />
+          );
+        })}
+
+        {/* Row 3 mods + spacebar */}
+        <rect x="25" y="34.8" width="12" height="5" rx="1.5" fill={tier >= 3 ? '#334155' : '#94a3b8'} />
+        <rect
+          x="39"
+          y={activeSpace ? 36.1 : 34.8}
+          width="39"
+          height="5"
+          rx="1.8"
+          fill={activeSpace ? keyAccent(5) : tier >= 4 ? '#fde68a' : '#f1f5f9'}
+          stroke={activeSpace ? '#ffffff' : 'rgba(15, 23, 42, 0.35)'}
+          strokeWidth="0.6"
+        />
+        <rect x="80" y="34.8" width="14" height="5" rx="1.5" fill={tier >= 3 ? '#334155' : '#94a3b8'} />
+
+        {/* Cute tapping mini paws hovering over left/right keys */}
+        <g transform={`translate(0, ${leftDown ? 2.4 : -1.2})`} className="pet-kb-paw">
+          <ellipse cx="42" cy="18.5" rx="6.2" ry="4.1" fill="#f8fafc" stroke="#475569" strokeWidth="1.1" />
+          <circle cx="39.5" cy="18.8" r="1" fill="#fda4af" />
+          <circle cx="44.5" cy="18.8" r="1" fill="#fda4af" />
+        </g>
+        <g transform={`translate(0, ${leftDown ? -1.2 : 2.4})`} className="pet-kb-paw">
+          <ellipse cx="78" cy="18.5" rx="6.2" ry="4.1" fill="#f8fafc" stroke="#475569" strokeWidth="1.1" />
+          <circle cx="75.5" cy="18.8" r="1" fill="#fda4af" />
+          <circle cx="80.5" cy="18.8" r="1" fill="#fda4af" />
+        </g>
+
+        {/* Tier 2+: Steaming mini coffee mug beside keyboard */}
+        {tier >= 2 && (
+          <g className="pet-kb-mug">
+            <path d="M111 22 C110 19.5 112.5 18 111.5 15.5" stroke="#e2e8f0" strokeWidth="1.2" strokeLinecap="round" className="pet-kb-steam-1" />
+            <path d="M116 21.5 C115 19 117.5 17.5 116.5 15" stroke="#cbd5e1" strokeWidth="1.1" strokeLinecap="round" className="pet-kb-steam-2" />
+            <path d="M120 29 C124 29 124 35.5 120 35.5" stroke="#f8fafc" strokeWidth="1.8" fill="none" />
+            <rect x="107" y="25.5" width="13.5" height="14.5" rx="3" fill="#fef3c7" stroke="#92400e" strokeWidth="1.1" />
+            <ellipse cx="113.75" cy="27" rx="5.2" ry="1.6" fill="#78350f" />
+          </g>
+        )}
+
+        {/* Tier 3+ or Fever: Spark particles */}
+        {(tier >= 3 || intensity === 'fever') && (
+          <g className="pet-kb-sparks">
+            <path d="M16 12 L17.3 9 L18.6 12 L21.6 13.3 L18.6 14.6 L17.3 17.6 L16 14.6 L13 13.3 Z" fill={tier >= 4 ? '#fbbf24' : '#c084fc'} className="pet-kb-spark-1" />
+            <path d="M98 9 L99 6.8 L100 9 L102.2 10 L100 11 L99 13.2 L98 11 L95.8 10 Z" fill={tier >= 4 ? '#fde047' : '#38bdf8'} className="pet-kb-spark-2" />
+            <circle cx="61" cy="7.5" r="1.8" fill={intensity === 'fever' ? '#fb923c' : '#f472b6'} className="pet-kb-spark-3" />
+          </g>
+        )}
+      </svg>
+    </div>
+  );
+}
+
 export function PetSprite({
   preferences,
   activity,
   atlasOverride,
   roaming = 'idle',
   facing = 'right',
+  typingIntensity = 'idle',
 }: {
   preferences: CompanionPreferences;
   activity: PetActivity;
   atlasOverride?: PetAtlasConfig;
   roaming?: PetRoamState['phase'];
   facing?: PetRoamState['facing'];
+  typingIntensity?: PetTypingIntensity;
 }) {
   const [frame, setFrame] = useState(0);
   const [failedImage, setFailedImage] = useState('');
@@ -192,14 +383,23 @@ export function PetSprite({
   })();
 
   const [row8x11, durations8x11] =
-    activity === 'quiet' && roaming === 'walking'
-      ? ([1, [110, 110, 110, 110, 110, 110]] as [number, number[]])
-      : activity === 'quiet' && roaming === 'peeking'
-        ? rows.listening
-        : activity === 'quiet' && roaming === 'musing'
-          ? rows.speaking
-          : rows[activity];
-  const roamWrapClass = `pet-roam-wrap${facing === 'left' ? ' pet-facing-left' : ''}${roaming === 'walking' ? ' pet-roam-walking' : roaming === 'peeking' ? ' pet-roam-peeking' : ''}`;
+    activity === 'quiet' && typingIntensity !== 'idle'
+      ? ([
+          7,
+          typingIntensity === 'fever'
+            ? [75, 75, 75, 75, 75, 110]
+            : typingIntensity === 'steady'
+              ? [110, 110, 110, 110, 110, 150]
+              : [150, 150, 150, 150, 150, 200],
+        ] as [number, number[]])
+      : activity === 'quiet' && roaming === 'walking'
+        ? ([1, [110, 110, 110, 110, 110, 110]] as [number, number[]])
+        : activity === 'quiet' && roaming === 'peeking'
+          ? rows.listening
+          : activity === 'quiet' && roaming === 'musing'
+            ? rows.speaking
+            : rows[activity];
+  const roamWrapClass = `pet-roam-wrap${facing === 'left' ? ' pet-facing-left' : ''}${typingIntensity !== 'idle' && activity === 'quiet' ? ` pet-typing-${typingIntensity}` : roaming === 'walking' ? ' pet-roam-walking' : roaming === 'peeking' ? ' pet-roam-peeking' : ''}`;
   const scale = preferences.scale ?? 1;
   const customCols = Math.max(1, atlas.cols || 8);
   const customRows = Math.max(1, atlas.rows || 11);
@@ -338,9 +538,11 @@ export function PetSurface() {
   const [reaction, setReaction] = useState<{ text: string; id: number } | null>(null);
   const [reactionAnim, setReactionAnim] = useState<PetActivity | null>(null);
   const [roamState, setRoamState] = useState<PetRoamState>({ phase: 'idle', facing: 'right', eventId: 0 });
+  const [typingState, setTypingState] = useState<PetTypingState>(DEFAULT_TYPING_STATE);
   const openingRef = useRef(false);
   const retryNotice = useRef('');
   const recentReactions = useRef<string[]>([]);
+  const celebratedMilestones = useRef<Set<number>>(new Set());
   const reactionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const animTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -404,6 +606,39 @@ export function PetSurface() {
             ? pickAppCuriosityLine(targetApp, personaRef.current, recentReactions.current)
             : pickReaction('poke', personaRef.current, recentReactions.current);
           showTransientBubble(fallback, 4400, null);
+        });
+    });
+    return () => { alive = false; stop?.(); };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void window.lobuddy?.typingStatus()
+      .then(initial => { if (alive && initial) setTypingState(initial); })
+      .catch(() => undefined);
+    const stop = window.lobuddy?.onPetTyping(next => {
+      setTypingState(next);
+      if (next.todayCount === 0) {
+        celebratedMilestones.current.clear();
+      }
+      const milestone = next.milestone;
+      if (!milestone || celebratedMilestones.current.has(milestone)) return;
+      celebratedMilestones.current.add(milestone);
+      const recent = recentReactions.current.slice(-4);
+      void request('companion.chatter', {
+        kind: 'typing_milestone',
+        typing_count: milestone,
+        recent_lines: recent,
+      })
+        .then(res => {
+          if (alive && res?.text) showTransientBubble(res.text, 5600, null);
+        })
+        .catch(() => {
+          if (!alive) return;
+          const fallback = milestone >= 5000
+            ? `今天已经敲了 ${milestone} 下键盘啦，战绩惊人，快活动下手腕喝口水～`
+            : `已经陪你一起敲了 ${milestone} 下键盘，节奏超稳！`;
+          showTransientBubble(fallback, 5200, null);
         });
     });
     return () => { alive = false; stop?.(); };
@@ -484,8 +719,11 @@ export function PetSurface() {
   };
 
   const roamEnabled = state.preferences.roam_enabled ?? true;
+  const typingEnabled = state.preferences.typing_companion_enabled ?? true;
+  const typingActive = typingEnabled && typingState.enabled && typingState.isTyping && state.activity === 'quiet';
   const effectiveRoam: PetRoamState['phase'] =
-    roamEnabled && state.activity === 'quiet' && state.focus.state !== 'focusing' ? roamState.phase : 'idle';
+    !typingActive && roamEnabled && state.activity === 'quiet' && state.focus.state !== 'focusing' ? roamState.phase : 'idle';
+  const effectiveTypingIntensity: PetTypingIntensity = typingActive ? typingState.intensity : 'idle';
 
   const previousHit = useRef(false);
   const hit = (interactive: boolean) => {
@@ -677,6 +915,14 @@ export function PetSurface() {
             activity={displayActivity}
             roaming={effectiveRoam}
             facing={roamState.facing}
+            typingIntensity={effectiveTypingIntensity}
+          />
+          <PetDeskKeyboard
+            active={typingActive}
+            intensity={effectiveTypingIntensity}
+            tier={typingState.tier}
+            pulseId={typingState.pulseId}
+            scale={state.preferences.scale ?? 1}
           />
         </button>
 
@@ -709,16 +955,24 @@ export function PetSurface() {
         )}
       </div>
 
-      <span className="pet-label">
+      <span className={`pet-label${typingActive ? ` pet-label-typing pet-label-tier-${typingState.tier}` : ''}`}>
         {state.focus.state === 'focusing'
           ? `陪你专注 · ${String(Math.floor(state.focus.seconds_remaining / 60)).padStart(2, '0')}:${String(state.focus.seconds_remaining % 60).padStart(2, '0')}`
-          : effectiveRoam === 'peeking' && roamState.targetApp
-            ? `好奇看看 · ${roamState.targetApp}`
-            : effectiveRoam === 'walking'
-              ? (roamState.targetApp ? `去看看 ${roamState.targetApp}` : '桌面闲逛中')
-              : effectiveRoam === 'musing'
-                ? (roamState.momentKind === 'stroll' ? '桌面散步中' : '碎碎念')
-                : PET_ACTIVITY_LABELS[state.activity]}
+          : typingActive
+            ? typingState.intensity === 'fever'
+              ? `火力全开 · 今日 ${typingState.todayCount}`
+              : typingState.intensity === 'steady'
+                ? `一起狂敲中 · 今日 ${typingState.todayCount}`
+                : `掏出小键盘 · 今日 ${typingState.todayCount}`
+            : effectiveRoam === 'peeking' && roamState.targetApp
+              ? `好奇看看 · ${roamState.targetApp}`
+              : effectiveRoam === 'walking'
+                ? (roamState.targetApp ? `去看看 ${roamState.targetApp}` : '桌面闲逛中')
+                : effectiveRoam === 'musing'
+                  ? (roamState.momentKind === 'stroll' ? '桌面散步中' : '碎碎念')
+                  : typingEnabled && typingState.enabled && typingState.todayCount > 0 && state.activity === 'quiet'
+                    ? `安静 · 今日 ${typingState.todayCount} 键`
+                    : PET_ACTIVITY_LABELS[state.activity]}
       </span>
     </div>
   );

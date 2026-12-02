@@ -58,6 +58,7 @@ export function pickLocalChatter(options: {
   persona: PersonaPreset;
   hour: number;
   appName?: string;
+  typingCount?: number;
   recentLines?: readonly string[];
   random?: () => number;
 }): string {
@@ -105,6 +106,42 @@ export function pickLocalChatter(options: {
         `有点好奇 ${app}，过来看看。`,
         `停在 ${app} 旁边安静待一会儿。`,
       ],
+    };
+    return pickFrom(byPersona[options.persona]);
+  }
+
+  if (options.kind === 'typing_milestone') {
+    const count = options.typingCount ?? 0;
+    const countLabel = count > 0 ? count.toLocaleString('zh-CN') : '好多';
+    const high = count >= 3000;
+    const byPersona: Record<PersonaPreset, readonly string[]> = {
+      banter: high
+        ? [
+            `今日已狂敲 ${countLabel} 键！键盘都要冒火星了，快甩甩手腕！`,
+            `${countLabel} 键达成！我小键盘都快跟不上你的手速啦！`,
+          ]
+        : [
+            `今天已经敲了 ${countLabel} 下啦，我也掏出小键盘陪你一起敲！`,
+            `不知不觉敲到 ${countLabel} 键了，这波输出效率挺顶啊。`,
+          ],
+      buddy: high
+        ? [
+            `哇，今天已经敲了 ${countLabel} 键啦！超级高产，记得活动一下手腕和肩膀哦～`,
+            `陪你一起敲到 ${countLabel} 键了，辛苦啦，倒杯水润润喉吧！`,
+          ]
+        : [
+            `已经敲了 ${countLabel} 键啦！我也搬出我的小键盘陪你同步敲～`,
+            `今日 ${countLabel} 键达成！手感很顺呢，我就在桌角陪你一起输出。`,
+          ],
+      calm: high
+        ? [
+            `今日已达 ${countLabel} 键，产出很稳。歇半分钟放松下手腕吧。`,
+            `${countLabel} 键了，节奏很好，注意保护眼睛和手腕。`,
+          ]
+        : [
+            `今天已经敲了 ${countLabel} 键，我拿出小键盘安静陪你一起。`,
+            `今日 ${countLabel} 键，继续按你的节奏来就好。`,
+          ],
     };
     return pickFrom(byPersona[options.persona]);
   }
@@ -250,11 +287,13 @@ export class CompanionChatter {
               ? '冷静老友（克制简短、沉稳舒缓、不吵闹）'
               : '日常搭子（亲切自然、轻松陪伴、像好朋友）';
         const sceneDesc =
-          params.kind === 'app_peek' && appName
-            ? `刚溜达到 macOS 桌面上的「${appName}」图标旁边好奇看了一眼`
-            : params.kind === 'stroll'
-              ? '刚在桌面上悠闲地散了几步换了个舒服位置'
-              : '正安静待在桌角发呆、突然冒出一个生活小念头或随口关心';
+          params.kind === 'typing_milestone'
+            ? `用户今天已经累计敲击键盘 ${params.typing_count ?? 0} 次，你刚原地掏出小键盘陪用户一起打字并庆祝这个小里程碑`
+            : params.kind === 'app_peek' && appName
+              ? `刚溜达到 macOS 桌面上的「${appName}」图标旁边好奇看了一眼`
+              : params.kind === 'stroll'
+                ? '刚在桌面上悠闲地散了几步换了个舒服位置'
+                : '正安静待在桌角发呆、突然冒出一个生活小念头或随口关心';
 
         const instructions =
           '你是桌面虚拟宠物伙伴，需要生成一句极短的自然中文随口自言自语或搭话。' +
@@ -266,6 +305,7 @@ export class CompanionChatter {
           time_of_day: timeLabel,
           scene: sceneDesc,
           ...(appName ? { app_name: appName } : {}),
+          ...(params.typing_count !== undefined ? { today_keystrokes: params.typing_count } : {}),
           recent_lines: params.recent_lines.slice(-3),
         });
 
@@ -290,6 +330,7 @@ export class CompanionChatter {
       persona,
       hour,
       appName: appName || undefined,
+      typingCount: params.typing_count,
       recentLines: params.recent_lines,
     });
     return CompanionChatterResponseSchema.parse({ text: fallback, source: 'local' });

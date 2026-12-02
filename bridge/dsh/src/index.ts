@@ -228,6 +228,7 @@ export async function apply(ctx: Context): Promise<void> {
                 pet_opacity: { type: 'number', minimum: 0.3, maximum: 1 },
                 pet_always_on_top: { type: 'boolean' },
                 pet_roam_enabled: { type: 'boolean' },
+                pet_typing_companion_enabled: { type: 'boolean' },
                 user_name: { type: 'string', maxLength: 60 },
                 pet_name: { type: 'string', maxLength: 60 },
                 companionship_enabled: { type: 'boolean' },

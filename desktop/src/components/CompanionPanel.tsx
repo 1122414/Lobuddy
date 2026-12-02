@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { CompanionPreferences } from '../../../shared/desktop-protocol';
-import type { WindowStatus } from '../../../shared/desktop-api';
+import type { PetTypingState, WindowStatus } from '../../../shared/desktop-api';
 import { errorText, request } from '../api';
-import { PET_ACTIVITY_LABELS, PetSprite, useCompanion, type PetActivity } from '../companion';
+import { PET_ACTIVITY_LABELS, PetDeskKeyboard, PetSprite, TYPING_TIER_LABELS, useCompanion, type PetActivity } from '../companion';
 import {
   ATMOSPHERE_THEMES,
   applyThemeTokens,
@@ -30,6 +30,9 @@ export function CompanionPanel() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [previewActivity, setPreviewActivity] = useState<PetActivity>('quiet');
+  const [previewTyping, setPreviewTyping] = useState(false);
+  const [previewPulse, setPreviewPulse] = useState(0);
+  const [typingStatus, setTypingStatus] = useState<PetTypingState | null>(null);
   const [uiPrefs, setUiPrefs] = useState(() => readUiThemePrefs());
   const [atlas, setAtlas] = useState<PetAtlasConfig>(() => readPetAtlasConfig(undefined));
   const [imageDims, setImageDims] = useState<{ width: number; height: number } | null>(null);
@@ -54,12 +57,22 @@ export function CompanionPanel() {
     };
     loadAppearance();
     void window.lobuddy?.windowStatus().then(value => { if (alive) setStatus(value); });
+    void window.lobuddy?.typingStatus().then(value => { if (alive) setTypingStatus(value); }).catch(() => undefined);
+    const stopTyping = window.lobuddy?.onPetTyping(value => { if (alive) setTypingStatus(value); });
     const unsub = subscribeUiPrefs(() => setUiPrefs(readUiThemePrefs()));
     const stopEvents = window.lobuddy?.subscribe(event => {
       if (event.kind === 'config.changed') loadAppearance();
     });
-    return () => { alive = false; unsub(); stopEvents?.(); };
+    return () => { alive = false; unsub(); stopEvents?.(); stopTyping?.(); };
   }, []);
+
+  useEffect(() => {
+    if (!previewTyping) return;
+    const timer = setInterval(() => {
+      setPreviewPulse(value => value + 1);
+    }, 240);
+    return () => clearInterval(timer);
+  }, [previewTyping]);
 
   useEffect(() => {
     setAtlas(readPetAtlasConfig(draft.image_id));
@@ -141,6 +154,21 @@ export function CompanionPanel() {
     }
   };
 
+  const toggleTyping = async (enabled: boolean) => {
+    const nextDraft = { ...draft, typing_companion_enabled: enabled };
+    setDraft(nextDraft);
+    setBusy(true);
+    try {
+      const saved = await request('companion.save', nextDraft);
+      setDraft(saved);
+      setNotice(enabled ? '已开启打字陪伴：你打字时桌宠会原地掏出小键盘陪你一起敲，并统计今日按键数。' : '已关闭打字陪伴与后台按键统计。');
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const autoIs8x11 = Boolean(imageDims && isCodex8x11Atlas(imageDims.width, imageDims.height));
 
   return (
@@ -193,20 +221,39 @@ export function CompanionPanel() {
       >
         <div className="pet-studio">
           <div className="pet-stage">
-            <div className="appearance-preview">
-              <PetSprite preferences={draft} activity={previewActivity} atlasOverride={atlas} />
+            <div className="appearance-preview" style={{ position: 'relative' }}>
+              <PetSprite
+                preferences={draft}
+                activity={previewTyping ? 'quiet' : previewActivity}
+                atlasOverride={atlas}
+                typingIntensity={previewTyping ? 'steady' : 'idle'}
+              />
+              <PetDeskKeyboard
+                active={previewTyping}
+                intensity="steady"
+                tier={typingStatus?.tier && typingStatus.tier > 0 ? typingStatus.tier : 2}
+                pulseId={previewPulse}
+                scale={draft.scale ?? 1}
+              />
             </div>
             <div className="state-preview-bar" role="group" aria-label="动作预览状态">
               {previewStates.map(state => (
                 <button
                   key={state}
                   type="button"
-                  className={previewActivity === state ? 'pill-btn active' : 'pill-btn'}
-                  onClick={() => setPreviewActivity(state)}
+                  className={!previewTyping && previewActivity === state ? 'pill-btn active' : 'pill-btn'}
+                  onClick={() => { setPreviewTyping(false); setPreviewActivity(state); }}
                 >
                   {PET_ACTIVITY_LABELS[state]}
                 </button>
               ))}
+              <button
+                type="button"
+                className={previewTyping ? 'pill-btn active' : 'pill-btn'}
+                onClick={() => setPreviewTyping(value => !value)}
+              >
+                敲键盘
+              </button>
             </div>
           </div>
 
@@ -375,6 +422,27 @@ export function CompanionPanel() {
                   disabled={busy}
                   checked={draft.roam_enabled ?? true}
                   onChange={event => { void toggleRoam(event.target.checked); }}
+                />
+              </Row>
+              <Row
+                label={
+                  <>
+                    打字陪伴与今日按键统计
+                    {typingStatus && (draft.typing_companion_enabled ?? true) && (
+                      <span className="eyebrow-pill" style={{ marginLeft: 8 }}>
+                        今日 {typingStatus.todayCount} 键 · {TYPING_TIER_LABELS[typingStatus.tier]}
+                      </span>
+                    )}
+                  </>
+                }
+                hint="仅读取系统按键总次数与节奏，绝不记录任何按键内容或文字；打字时桌宠会原地掏出小键盘陪你一起敲，并随字数解锁桌垫、热咖啡、RGB 灯光与星火特效。"
+              >
+                <input
+                  type="checkbox"
+                  aria-label="打字陪伴与今日按键统计"
+                  disabled={busy}
+                  checked={draft.typing_companion_enabled ?? true}
+                  onChange={event => { void toggleTyping(event.target.checked); }}
                 />
               </Row>
             </div>
