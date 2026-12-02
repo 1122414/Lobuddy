@@ -1,4 +1,4 @@
-import { app, BrowserWindow, globalShortcut, Menu, nativeImage, screen, Tray } from 'electron';
+import { app, BrowserWindow, globalShortcut, Menu, nativeImage, screen, shell, Tray } from 'electron';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { CompanionPreferences } from '../../shared/desktop-protocol';
@@ -234,6 +234,14 @@ export class Windows {
   }
   status(): WindowStatus { return { shortcuts: this.shortcuts, petVisible: this.windows.get('pet')?.isVisible() ?? false }; }
   typingStatus(): PetTypingState { return this.typing.getState(); }
+  async requestTypingKeyAccess(): Promise<{ granted: boolean }> {
+    const granted = this.typing.requestKeyDetailAccess();
+    if (!granted && process.platform === 'darwin') {
+      await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent').catch(() => undefined);
+    }
+    this.menu();
+    return { granted };
+  }
   private async focusToggle() {
     const method = this.focusState === 'focusing' ? 'focus.pause' : this.focusState === 'paused' ? 'focus.resume' : 'focus.start';
     try { await this.service.request(method, method === 'focus.start' ? { minutes: 25 } : {}, crypto.randomUUID()); await this.refresh(); }
@@ -266,12 +274,22 @@ export class Windows {
     }
   }
   private menu() {
-    const todayTyping = this.typing.getState().todayCount;
+    const typingState = this.typing.getState();
+    const todayTyping = typingState.todayCount;
+    const typingItems: Electron.MenuItemConstructorOptions[] = [
+      { label: todayTyping > 0 ? `打字陪伴（今日 ${todayTyping} 键）` : '打字陪伴与按键统计', type: 'checkbox', checked: this.typingEnabled, click: () => { void this.typingToggle(); } },
+    ];
+    if (this.typingEnabled && process.platform === 'darwin' && !typingState.keyDetailAccess) {
+      typingItems.push({
+        label: '授权实时键位显示（输入监控）…',
+        click: () => { void this.requestTypingKeyAccess(); },
+      });
+    }
     this.tray?.setContextMenu(Menu.buildFromTemplate([
       { label: '快速聊天', click: () => this.show('quick') }, { label: '管理窗口', click: () => this.show('manage') },
       { label: this.focusState === 'focusing' ? '暂停专注' : this.focusState === 'paused' ? '继续专注' : '开始专注 · 25 分钟', click: () => { void this.focusToggle(); } },
       { label: '桌面闲逛与好奇', type: 'checkbox', checked: this.roamEnabled, click: () => { void this.roamToggle(); } },
-      { label: todayTyping > 0 ? `打字陪伴（今日 ${todayTyping} 键）` : '打字陪伴与按键统计', type: 'checkbox', checked: this.typingEnabled, click: () => { void this.typingToggle(); } },
+      ...typingItems,
       { label: '显示桌宠', click: () => this.show('pet') }, { type: 'separator' }, { label: '退出 Lobuddy', click: () => app.quit() },
     ]));
   }

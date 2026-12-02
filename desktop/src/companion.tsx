@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ActivityReview, BriefingCard, CompanionNotice, CompanionPreferences, DelegationView, NotificationView, OnboardingView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
-import type { Focus, PetRoamState, PetTypingIntensity, PetTypingState, PetTypingTier } from '../../shared/desktop-api';
+import type { Focus, PetRoamState, PetTypedKey, PetTypingIntensity, PetTypingState, PetTypingTier } from '../../shared/desktop-api';
 import { errorText, request } from './api';
 import { ApprovalDialog } from './components/ApprovalDialog';
 import { Composer } from './components/Composer';
@@ -149,177 +149,433 @@ export const TYPING_TIER_LABELS: Record<PetTypingTier, string> = {
 const DEFAULT_TYPING_STATE: PetTypingState = {
   enabled: true,
   available: true,
+  keyDetailAccess: false,
   todayCount: 0,
   kpm: 0,
   isTyping: false,
   intensity: 'idle',
   tier: 0,
   pulseId: 0,
+  pressedKeys: [],
 };
 
-const ROW1_KEYS = [25, 35, 45, 55, 65, 75, 85];
-const ROW2_KEYS = [27, 38, 49, 60, 71, 82];
+interface KeyboardKeyDef {
+  code: string;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  side: 'left' | 'right' | 'center';
+}
+
+const KEYBOARD_KEYS: readonly KeyboardKeyDef[] = [
+  // Row 0: 1..0 + Backspace (y = 123)
+  { code: '1', label: '1', x: 13, y: 123, w: 9.2, h: 6.0, side: 'left' },
+  { code: '2', label: '2', x: 23.2, y: 123, w: 9.2, h: 6.0, side: 'left' },
+  { code: '3', label: '3', x: 33.4, y: 123, w: 9.2, h: 6.0, side: 'left' },
+  { code: '4', label: '4', x: 43.6, y: 123, w: 9.2, h: 6.0, side: 'left' },
+  { code: '5', label: '5', x: 53.8, y: 123, w: 9.2, h: 6.0, side: 'left' },
+  { code: '6', label: '6', x: 64.0, y: 123, w: 9.2, h: 6.0, side: 'right' },
+  { code: '7', label: '7', x: 74.2, y: 123, w: 9.2, h: 6.0, side: 'right' },
+  { code: '8', label: '8', x: 84.4, y: 123, w: 9.2, h: 6.0, side: 'right' },
+  { code: '9', label: '9', x: 94.6, y: 123, w: 9.2, h: 6.0, side: 'right' },
+  { code: '0', label: '0', x: 104.8, y: 123, w: 9.2, h: 6.0, side: 'right' },
+  { code: 'BACKSPACE', label: '⌫', x: 115.0, y: 123, w: 14.0, h: 6.0, side: 'right' },
+  // Row 1: Tab + Q..P (y = 130.2)
+  { code: 'TAB', label: '⇥', x: 13, y: 130.2, w: 10.6, h: 6.0, side: 'left' },
+  { code: 'Q', label: 'Q', x: 24.6, y: 130.2, w: 9.5, h: 6.0, side: 'left' },
+  { code: 'W', label: 'W', x: 35.1, y: 130.2, w: 9.5, h: 6.0, side: 'left' },
+  { code: 'E', label: 'E', x: 45.6, y: 130.2, w: 9.5, h: 6.0, side: 'left' },
+  { code: 'R', label: 'R', x: 56.1, y: 130.2, w: 9.5, h: 6.0, side: 'left' },
+  { code: 'T', label: 'T', x: 66.6, y: 130.2, w: 9.5, h: 6.0, side: 'left' },
+  { code: 'Y', label: 'Y', x: 77.1, y: 130.2, w: 9.5, h: 6.0, side: 'right' },
+  { code: 'U', label: 'U', x: 87.6, y: 130.2, w: 9.5, h: 6.0, side: 'right' },
+  { code: 'I', label: 'I', x: 98.1, y: 130.2, w: 9.5, h: 6.0, side: 'right' },
+  { code: 'O', label: 'O', x: 108.6, y: 130.2, w: 9.5, h: 6.0, side: 'right' },
+  { code: 'P', label: 'P', x: 119.1, y: 130.2, w: 9.9, h: 6.0, side: 'right' },
+  // Row 2: A..L + Enter (y = 137.4)
+  { code: 'A', label: 'A', x: 16.5, y: 137.4, w: 9.6, h: 6.0, side: 'left' },
+  { code: 'S', label: 'S', x: 27.1, y: 137.4, w: 9.6, h: 6.0, side: 'left' },
+  { code: 'D', label: 'D', x: 37.7, y: 137.4, w: 9.6, h: 6.0, side: 'left' },
+  { code: 'F', label: 'F', x: 48.3, y: 137.4, w: 9.6, h: 6.0, side: 'left' },
+  { code: 'G', label: 'G', x: 58.9, y: 137.4, w: 9.6, h: 6.0, side: 'left' },
+  { code: 'H', label: 'H', x: 69.5, y: 137.4, w: 9.6, h: 6.0, side: 'right' },
+  { code: 'J', label: 'J', x: 80.1, y: 137.4, w: 9.6, h: 6.0, side: 'right' },
+  { code: 'K', label: 'K', x: 90.7, y: 137.4, w: 9.6, h: 6.0, side: 'right' },
+  { code: 'L', label: 'L', x: 101.3, y: 137.4, w: 9.6, h: 6.0, side: 'right' },
+  { code: 'ENTER', label: '↵', x: 111.9, y: 137.4, w: 17.1, h: 6.0, side: 'right' },
+  // Row 3: Shift + Z..M + , . (y = 144.6)
+  { code: 'SHIFT', label: '⇧', x: 13, y: 144.6, w: 14.5, h: 6.0, side: 'left' },
+  { code: 'Z', label: 'Z', x: 28.5, y: 144.6, w: 9.4, h: 6.0, side: 'left' },
+  { code: 'X', label: 'X', x: 38.9, y: 144.6, w: 9.4, h: 6.0, side: 'left' },
+  { code: 'C', label: 'C', x: 49.3, y: 144.6, w: 9.4, h: 6.0, side: 'left' },
+  { code: 'V', label: 'V', x: 59.7, y: 144.6, w: 9.4, h: 6.0, side: 'left' },
+  { code: 'B', label: 'B', x: 70.1, y: 144.6, w: 9.4, h: 6.0, side: 'left' },
+  { code: 'N', label: 'N', x: 80.5, y: 144.6, w: 9.4, h: 6.0, side: 'right' },
+  { code: 'M', label: 'M', x: 90.9, y: 144.6, w: 9.4, h: 6.0, side: 'right' },
+  { code: 'COMMA', label: ',', x: 101.3, y: 144.6, w: 9.4, h: 6.0, side: 'right' },
+  { code: 'DOT', label: '.', x: 111.7, y: 144.6, w: 17.3, h: 6.0, side: 'right' },
+  // Row 4: Ctrl Opt Cmd Space Arrows (y = 151.8)
+  { code: 'CTRL', label: '⌃', x: 13, y: 151.8, w: 10.5, h: 5.8, side: 'left' },
+  { code: 'OPT', label: '⌥', x: 24.5, y: 151.8, w: 10.5, h: 5.8, side: 'left' },
+  { code: 'CMD', label: '⌘', x: 36.0, y: 151.8, w: 11.5, h: 5.8, side: 'left' },
+  { code: 'SPACE', label: 'Space', x: 48.5, y: 151.8, w: 46.5, h: 5.8, side: 'center' },
+  { code: 'LEFT', label: '←', x: 96.0, y: 151.8, w: 7.5, h: 5.8, side: 'right' },
+  { code: 'UP', label: '↑', x: 104.5, y: 151.8, w: 7.5, h: 5.8, side: 'right' },
+  { code: 'DOWN', label: '↓', x: 113.0, y: 151.8, w: 7.5, h: 5.8, side: 'right' },
+  { code: 'RIGHT', label: '→', x: 121.5, y: 151.8, w: 7.5, h: 5.8, side: 'right' },
+];
+
+const KEY_BY_CODE = new Map<string, KeyboardKeyDef>(KEYBOARD_KEYS.map(key => [key.code, key]));
+const FALLBACK_LEFT_KEYS = ['A', 'S', 'D', 'F', 'W', 'E', 'R', 'C', 'V'];
+const FALLBACK_RIGHT_KEYS = ['J', 'K', 'L', 'U', 'I', 'O', 'H', 'N', 'M'];
 const RGB_COLORS = ['#60a5fa', '#a78bfa', '#f472b6', '#fbbf24', '#34d399', '#38bdf8', '#fb7185'];
+
+function clampArmPoint(x: number, y: number, minX: number, maxX: number, minY: number, maxY: number) {
+  return {
+    x: Math.max(minX, Math.min(maxX, x)),
+    y: Math.max(minY, Math.min(maxY, y)),
+  };
+}
 
 export function PetDeskKeyboard({
   active,
   intensity,
   tier,
   pulseId,
+  pressedKeys = [],
+  lastKey,
+  keyDetailAccess = false,
+  isCustom = false,
+  accentColor,
   scale = 1,
 }: {
   active: boolean;
   intensity: PetTypingIntensity;
   tier: PetTypingTier;
   pulseId: number;
+  pressedKeys?: readonly string[];
+  lastKey?: PetTypedKey;
+  keyDetailAccess?: boolean;
+  isCustom?: boolean;
+  accentColor?: string;
   scale?: number;
 }) {
   if (!active) return null;
-  const activeR1 = pulseId % ROW1_KEYS.length;
-  const activeR2 = (pulseId * 3 + 2) % ROW2_KEYS.length;
-  const activeSpace = pulseId % 4 === 0;
-  const leftDown = pulseId % 2 === 0;
+
+  // Build active key set: prefer real-time macOS key state when available, otherwise lively fallback cadence.
+  const activeKeySet = new Set<string>();
+  const hasRealKeyData = pressedKeys.length > 0 || Boolean(lastKey);
+  if (hasRealKeyData) {
+    for (const code of pressedKeys) activeKeySet.add(code);
+    if (lastKey) activeKeySet.add(lastKey.code);
+  } else {
+    const leftFallback = FALLBACK_LEFT_KEYS[pulseId % FALLBACK_LEFT_KEYS.length]!;
+    const rightFallback = FALLBACK_RIGHT_KEYS[(pulseId * 3 + 1) % FALLBACK_RIGHT_KEYS.length]!;
+    if (pulseId % 5 === 0) {
+      activeKeySet.add('SPACE');
+    } else if (pulseId % 2 === 0) {
+      activeKeySet.add(leftFallback);
+    } else {
+      activeKeySet.add(rightFallback);
+    }
+  }
+
+  // Locate target key coordinates for her left and right hands.
+  let leftTargetKey: KeyboardKeyDef | undefined;
+  let rightTargetKey: KeyboardKeyDef | undefined;
+  let spacePressed = false;
+  for (const code of activeKeySet) {
+    const def = KEY_BY_CODE.get(code);
+    if (!def) continue;
+    if (def.side === 'left') leftTargetKey = def;
+    else if (def.side === 'right') rightTargetKey = def;
+    else if (def.side === 'center') spacePressed = true;
+  }
+
+  // Left shoulder sits at (48, 114); Right shoulder sits at (89, 114) right below Skadi's crimson shoulder trim.
+  const leftShoulder = { x: 48, y: 114 };
+  const rightShoulder = { x: 89, y: 114 };
+  const leftRest = { x: 46, y: 133 };
+  const rightRest = { x: 93, y: 133 };
+
+  let leftHand = leftRest;
+  let leftPressing = false;
+  let rightHand = rightRest;
+  let rightPressing = false;
+
+  // Position chibi hand right at the top rim of the pressed key so the glowing keycap & letter remain clearly visible.
+  if (leftTargetKey) {
+    leftHand = clampArmPoint(leftTargetKey.x + leftTargetKey.w / 2, leftTargetKey.y - 1.2, 20, 74, 122, 151);
+    leftPressing = true;
+  }
+  if (rightTargetKey) {
+    rightHand = clampArmPoint(rightTargetKey.x + rightTargetKey.w / 2, rightTargetKey.y - 1.2, 68, 124, 122, 151);
+    rightPressing = true;
+  }
+  if (spacePressed) {
+    if (!leftPressing && (!rightPressing ? pulseId % 2 === 0 : true)) {
+      leftHand = { x: 64, y: 150.5 };
+      leftPressing = true;
+    } else {
+      rightHand = { x: 79, y: 150.5 };
+      rightPressing = true;
+    }
+  }
+
   const keyAccent = (idx: number) =>
     tier >= 4
       ? '#fbbf24'
       : tier >= 3
         ? RGB_COLORS[(idx + pulseId) % RGB_COLORS.length]
         : intensity === 'fever'
-          ? '#f97316'
+          ? '#fb923c'
           : '#38bdf8';
+
+  const cuffColor = isCustom ? (accentColor && /^#[0-9a-fA-F]{6}$/.test(accentColor) ? accentColor : '#367572') : '#b8323e';
+  const sleeveColor = isCustom ? '#f1f5f9' : '#f7f4f8';
+  const handColor = '#fdeae0';
+  const outlineColor = '#1e1b24';
+
+  const leftElbow = {
+    x: leftShoulder.x - 4 + (leftHand.x - leftShoulder.x) * 0.35,
+    y: leftShoulder.y + 7 + (leftHand.y - leftShoulder.y) * 0.35,
+  };
+  const rightElbow = {
+    x: rightShoulder.x + 4 + (rightHand.x - rightShoulder.x) * 0.35,
+    y: rightShoulder.y + 7 + (rightHand.y - rightShoulder.y) * 0.35,
+  };
+
+  // Floating live keycap badge when real key info is active (shows exact pressed key without covering her face)
+  const popKey = hasRealKeyData ? (lastKey ?? (pressedKeys[0] ? KEY_BY_CODE.get(pressedKeys[0]) : undefined)) : undefined;
+  const popX = popKey?.side === 'right' ? 124 : 18;
 
   return (
     <div
       className={`pet-keyboard-prop pet-kb-tier-${tier} pet-kb-${intensity}`}
       aria-hidden="true"
-      style={{ width: Math.round(124 * scale), height: Math.round(52 * scale) }}
+      style={{
+        width: Math.round(164 * scale),
+        height: Math.round(68 * scale),
+        bottom: Math.round(-8 * scale),
+      }}
     >
-      <svg viewBox="0 0 132 54" width="100%" height="100%" fill="none">
+      <svg viewBox="-10 96 164 68" width="100%" height="100%" fill="none">
         <defs>
-          <linearGradient id="petKbRgb" x1="16" y1="18" x2="104" y2="46" gradientUnits="userSpaceOnUse">
+          <linearGradient id="petKbRgb" x1="10" y1="118" x2="132" y2="160" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#60a5fa" />
             <stop offset="33%" stopColor="#c084fc" />
             <stop offset="66%" stopColor="#f472b6" />
             <stop offset="100%" stopColor="#34d399" />
           </linearGradient>
-          <linearGradient id="petKbGold" x1="16" y1="14" x2="108" y2="48" gradientUnits="userSpaceOnUse">
+          <linearGradient id="petKbGold" x1="10" y1="116" x2="134" y2="160" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stopColor="#fde68a" />
             <stop offset="50%" stopColor="#f59e0b" />
             <stop offset="100%" stopColor="#fef08a" />
           </linearGradient>
+          <linearGradient id="petDeskTop" x1="72" y1="118" x2="72" y2="162" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#334155" />
+            <stop offset="100%" stopColor="#1e293b" />
+          </linearGradient>
         </defs>
 
+        {/* Tier 4 Golden Aura behind desk */}
         {tier >= 4 && (
-          <ellipse cx="61" cy="33" rx="52" ry="18" fill="rgba(251, 191, 36, 0.22)" className="pet-kb-halo" />
+          <ellipse cx="72" cy="139" rx="70" ry="22" fill="rgba(251, 191, 36, 0.2)" className="pet-kb-halo" />
         )}
 
+        {/* Opaque chibi desk surface covering lower body/idle hands so she sits right behind her desk */}
+        <path
+          d="M 4 120 Q 72 117 140 120 L 146 157 Q 146 162 138 162 L 6 162 Q -2 162 -2 157 Z"
+          fill="url(#petDeskTop)"
+          stroke={outlineColor}
+          strokeWidth="2"
+        />
+
+        {/* Tier 1+: Desk mat surface */}
         {tier >= 1 && (
           <rect
-            x="8"
-            y="34"
-            width="116"
-            height="15"
-            rx="7.5"
-            fill="rgba(15, 23, 42, 0.56)"
-            stroke={tier >= 4 ? 'rgba(251, 191, 36, 0.5)' : tier >= 3 ? 'rgba(167, 139, 250, 0.45)' : 'rgba(148, 163, 184, 0.28)'}
+            x="5"
+            y="120"
+            width="134"
+            height="40"
+            rx="6.5"
+            fill="rgba(15, 23, 42, 0.55)"
+            stroke={tier >= 4 ? 'rgba(251, 191, 36, 0.45)' : tier >= 3 ? 'rgba(167, 139, 250, 0.45)' : 'rgba(148, 163, 184, 0.22)'}
             strokeWidth="1"
           />
         )}
 
-        <ellipse cx="61" cy="45" rx="44" ry="5" fill="rgba(2, 6, 23, 0.35)" />
-
-        {/* Mini mechanical keyboard body */}
+        {/* Keyboard chassis */}
         <rect
-          x="19"
-          y="17"
-          width="84"
-          height="28"
-          rx="6.5"
-          fill={tier >= 3 ? '#1e2436' : '#263042'}
+          x="10"
+          y="120.5"
+          width="122"
+          height="39.5"
+          rx="5.5"
+          fill={tier >= 3 ? '#1a2033' : '#232c3d'}
           stroke={tier >= 4 ? 'url(#petKbGold)' : tier >= 3 ? 'url(#petKbRgb)' : '#64748b'}
-          strokeWidth={tier >= 3 ? '1.8' : '1.2'}
+          strokeWidth={tier >= 3 ? '1.8' : '1.3'}
         />
-        <rect x="21" y="19" width="80" height="24" rx="4.5" fill="rgba(15, 23, 42, 0.58)" />
 
-        {/* Row 1 keys */}
-        {ROW1_KEYS.map((x, idx) => {
-          const pressed = idx === activeR1;
+        {/* Real 5-row compact QWERTY keycaps */}
+        {KEYBOARD_KEYS.map((key, idx) => {
+          const pressed = activeKeySet.has(key.code);
+          const accent = keyAccent(idx);
+          const fontSize = key.code === 'SPACE' ? 4.2 : key.label.length > 1 ? 4.0 : 4.5;
           return (
-            <rect
-              key={`r1-${x}`}
-              x={x}
-              y={pressed ? 23.1 : 21.8}
-              width="8"
-              height="4.6"
-              rx="1.4"
-              fill={pressed ? keyAccent(idx) : tier >= 3 ? '#334155' : '#cbd5e1'}
-              stroke={pressed ? '#ffffff' : 'rgba(15, 23, 42, 0.4)'}
-              strokeWidth="0.6"
-            />
+            <g key={key.code}>
+              {pressed && (
+                <rect
+                  x={key.x - 1.2}
+                  y={key.y - 1.2}
+                  width={key.w + 2.4}
+                  height={key.h + 2.4}
+                  rx="2.2"
+                  fill={accent}
+                  opacity="0.45"
+                />
+              )}
+              <rect
+                x={key.x}
+                y={pressed ? key.y + 0.8 : key.y}
+                width={key.w}
+                height={key.h}
+                rx="1.3"
+                fill={pressed ? accent : tier >= 3 ? '#334155' : '#cbd5e1'}
+                stroke={pressed ? '#ffffff' : 'rgba(15, 23, 42, 0.45)'}
+                strokeWidth={pressed ? '0.9' : '0.5'}
+              />
+              <text
+                x={key.x + key.w / 2}
+                y={(pressed ? key.y + 0.8 : key.y) + key.h / 2 + 1.4}
+                textAnchor="middle"
+                fontSize={fontSize}
+                fontWeight="700"
+                fontFamily="ui-monospace, SFMono-Regular, Menlo, sans-serif"
+                fill={pressed ? '#0f172a' : tier >= 3 ? '#e2e8f0' : '#1e293b'}
+              >
+                {key.label}
+              </text>
+            </g>
           );
         })}
 
-        {/* Row 2 keys */}
-        {ROW2_KEYS.map((x, idx) => {
-          const pressed = idx === activeR2;
-          return (
-            <rect
-              key={`r2-${x}`}
-              x={x}
-              y={pressed ? 29.6 : 28.3}
-              width="9"
-              height="4.6"
-              rx="1.4"
-              fill={pressed ? keyAccent(idx + 3) : tier >= 3 ? '#3b4860' : '#e2e8f0'}
-              stroke={pressed ? '#ffffff' : 'rgba(15, 23, 42, 0.4)'}
-              strokeWidth="0.6"
-            />
-          );
-        })}
-
-        {/* Row 3 mods + spacebar */}
-        <rect x="25" y="34.8" width="12" height="5" rx="1.5" fill={tier >= 3 ? '#334155' : '#94a3b8'} />
-        <rect
-          x="39"
-          y={activeSpace ? 36.1 : 34.8}
-          width="39"
-          height="5"
-          rx="1.8"
-          fill={activeSpace ? keyAccent(5) : tier >= 4 ? '#fde68a' : '#f1f5f9'}
-          stroke={activeSpace ? '#ffffff' : 'rgba(15, 23, 42, 0.35)'}
-          strokeWidth="0.6"
-        />
-        <rect x="80" y="34.8" width="14" height="5" rx="1.5" fill={tier >= 3 ? '#334155' : '#94a3b8'} />
-
-        {/* Cute tapping mini paws hovering over left/right keys */}
-        <g transform={`translate(0, ${leftDown ? 2.4 : -1.2})`} className="pet-kb-paw">
-          <ellipse cx="42" cy="18.5" rx="6.2" ry="4.1" fill="#f8fafc" stroke="#475569" strokeWidth="1.1" />
-          <circle cx="39.5" cy="18.8" r="1" fill="#fda4af" />
-          <circle cx="44.5" cy="18.8" r="1" fill="#fda4af" />
-        </g>
-        <g transform={`translate(0, ${leftDown ? -1.2 : 2.4})`} className="pet-kb-paw">
-          <ellipse cx="78" cy="18.5" rx="6.2" ry="4.1" fill="#f8fafc" stroke="#475569" strokeWidth="1.1" />
-          <circle cx="75.5" cy="18.8" r="1" fill="#fda4af" />
-          <circle cx="80.5" cy="18.8" r="1" fill="#fda4af" />
+        {/* Her LEFT chibi arm & hand connected seamlessly to her left shoulder */}
+        <g className="pet-kb-arm">
+          <path
+            d={`M ${leftShoulder.x} ${leftShoulder.y} Q ${leftElbow.x} ${leftElbow.y} ${leftHand.x} ${leftHand.y - 1.2}`}
+            stroke={outlineColor}
+            strokeWidth="8.2"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d={`M ${leftShoulder.x} ${leftShoulder.y} Q ${leftElbow.x} ${leftElbow.y} ${leftHand.x} ${leftHand.y - 1.2}`}
+            stroke={sleeveColor}
+            strokeWidth="5.0"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d={`M ${leftShoulder.x} ${leftShoulder.y} Q ${leftShoulder.x - 1.5} ${leftShoulder.y + 3.5} ${leftShoulder.x + (leftElbow.x - leftShoulder.x) * 0.72} ${leftShoulder.y + (leftElbow.y - leftShoulder.y) * 0.72}`}
+            stroke={cuffColor}
+            strokeWidth="5.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <ellipse
+            cx={leftHand.x}
+            cy={leftHand.y + (leftPressing ? -0.4 : -2.6)}
+            rx="4.3"
+            ry="3.1"
+            fill={handColor}
+            stroke={outlineColor}
+            strokeWidth="1.5"
+          />
         </g>
 
-        {/* Tier 2+: Steaming mini coffee mug beside keyboard */}
+        {/* Her RIGHT chibi arm & hand connected seamlessly to her right shoulder */}
+        <g className="pet-kb-arm">
+          <path
+            d={`M ${rightShoulder.x} ${rightShoulder.y} Q ${rightElbow.x} ${rightElbow.y} ${rightHand.x} ${rightHand.y - 1.2}`}
+            stroke={outlineColor}
+            strokeWidth="8.2"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d={`M ${rightShoulder.x} ${rightShoulder.y} Q ${rightElbow.x} ${rightElbow.y} ${rightHand.x} ${rightHand.y - 1.2}`}
+            stroke={sleeveColor}
+            strokeWidth="5.0"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <path
+            d={`M ${rightShoulder.x} ${rightShoulder.y} Q ${rightShoulder.x + 1.5} ${rightShoulder.y + 3.5} ${rightShoulder.x + (rightElbow.x - rightShoulder.x) * 0.72} ${rightShoulder.y + (rightElbow.y - rightShoulder.y) * 0.72}`}
+            stroke={cuffColor}
+            strokeWidth="5.4"
+            strokeLinecap="round"
+            fill="none"
+          />
+          <ellipse
+            cx={rightHand.x}
+            cy={rightHand.y + (rightPressing ? -0.4 : -2.6)}
+            rx="4.3"
+            ry="3.1"
+            fill={handColor}
+            stroke={outlineColor}
+            strokeWidth="1.5"
+          />
+        </g>
+
+        {/* Tier 2+: Steaming mini coffee mug on the right side of the desk */}
         {tier >= 2 && (
           <g className="pet-kb-mug">
-            <path d="M111 22 C110 19.5 112.5 18 111.5 15.5" stroke="#e2e8f0" strokeWidth="1.2" strokeLinecap="round" className="pet-kb-steam-1" />
-            <path d="M116 21.5 C115 19 117.5 17.5 116.5 15" stroke="#cbd5e1" strokeWidth="1.1" strokeLinecap="round" className="pet-kb-steam-2" />
-            <path d="M120 29 C124 29 124 35.5 120 35.5" stroke="#f8fafc" strokeWidth="1.8" fill="none" />
-            <rect x="107" y="25.5" width="13.5" height="14.5" rx="3" fill="#fef3c7" stroke="#92400e" strokeWidth="1.1" />
-            <ellipse cx="113.75" cy="27" rx="5.2" ry="1.6" fill="#78350f" />
+            <path d="M139 127 C138 124.5 140.5 123 139.5 120.5" stroke="#e2e8f0" strokeWidth="1.2" strokeLinecap="round" className="pet-kb-steam-1" />
+            <path d="M144 126.5 C143 124 145.5 122.5 144.5 120" stroke="#cbd5e1" strokeWidth="1.1" strokeLinecap="round" className="pet-kb-steam-2" />
+            <path d="M147 134 C151 134 151 140 147 140" stroke="#f8fafc" strokeWidth="1.6" fill="none" />
+            <rect x="134.5" y="130.5" width="13" height="14" rx="3" fill="#fef3c7" stroke={outlineColor} strokeWidth="1.4" />
+            <ellipse cx="141" cy="132.2" rx="4.9" ry="1.5" fill="#78350f" />
           </g>
         )}
+
+        {/* Live floating keycap pop badge showing exact pressed key in real time */}
+        {popKey && (
+          <g key={`pop-${popKey.code}-${pulseId}`} className="pet-kb-keypop">
+            <rect
+              x={popX - (popKey.label.length > 2 ? 15 : 10)}
+              y="101"
+              width={popKey.label.length > 2 ? 30 : 20}
+              height="14"
+              rx="4"
+              fill="#0f172a"
+              stroke={tier >= 4 ? '#fbbf24' : '#38bdf8'}
+              strokeWidth="1.3"
+            />
+            <text
+              x={popX}
+              y="110.6"
+              textAnchor="middle"
+              fontSize={popKey.label.length > 2 ? '6.6' : '8'}
+              fontWeight="700"
+              fontFamily="ui-monospace, SFMono-Regular, Menlo, sans-serif"
+              fill="#f8fafc"
+            >
+              {popKey.label}
+            </text>
+          </g>
+        )}
+
+        {!keyDetailAccess && hasRealKeyData === false && null}
 
         {/* Tier 3+ or Fever: Spark particles */}
         {(tier >= 3 || intensity === 'fever') && (
           <g className="pet-kb-sparks">
-            <path d="M16 12 L17.3 9 L18.6 12 L21.6 13.3 L18.6 14.6 L17.3 17.6 L16 14.6 L13 13.3 Z" fill={tier >= 4 ? '#fbbf24' : '#c084fc'} className="pet-kb-spark-1" />
-            <path d="M98 9 L99 6.8 L100 9 L102.2 10 L100 11 L99 13.2 L98 11 L95.8 10 Z" fill={tier >= 4 ? '#fde047' : '#38bdf8'} className="pet-kb-spark-2" />
-            <circle cx="61" cy="7.5" r="1.8" fill={intensity === 'fever' ? '#fb923c' : '#f472b6'} className="pet-kb-spark-3" />
+            <path d="M4 112 L5.3 109 L6.6 112 L9.6 113.3 L6.6 114.6 L5.3 117.6 L4 114.6 L1 113.3 Z" fill={tier >= 4 ? '#fbbf24' : '#c084fc'} className="pet-kb-spark-1" />
+            <path d="M135 110 L136 107.8 L137 110 L139.2 111 L137 112 L136 114.2 L135 112 L132.8 111 Z" fill={tier >= 4 ? '#fde047' : '#38bdf8'} className="pet-kb-spark-2" />
+            <circle cx="72" cy="102" r="1.7" fill={intensity === 'fever' ? '#fb923c' : '#f472b6'} className="pet-kb-spark-3" />
           </g>
         )}
       </svg>
@@ -382,15 +638,14 @@ export function PetSprite({
     return 'single' as const;
   })();
 
+  // Use Row 0 (front-facing blinking with arms cleanly tucked behind desk) while typing so her connected arms never double up.
   const [row8x11, durations8x11] =
     activity === 'quiet' && typingIntensity !== 'idle'
       ? ([
-          7,
+          0,
           typingIntensity === 'fever'
-            ? [75, 75, 75, 75, 75, 110]
-            : typingIntensity === 'steady'
-              ? [110, 110, 110, 110, 110, 150]
-              : [150, 150, 150, 150, 150, 200],
+            ? [180, 90, 90, 110, 110, 200]
+            : [260, 110, 110, 140, 140, 280],
         ] as [number, number[]])
       : activity === 'quiet' && roaming === 'walking'
         ? ([1, [110, 110, 110, 110, 110, 110]] as [number, number[]])
@@ -399,7 +654,7 @@ export function PetSprite({
           : activity === 'quiet' && roaming === 'musing'
             ? rows.speaking
             : rows[activity];
-  const roamWrapClass = `pet-roam-wrap${facing === 'left' ? ' pet-facing-left' : ''}${typingIntensity !== 'idle' && activity === 'quiet' ? ` pet-typing-${typingIntensity}` : roaming === 'walking' ? ' pet-roam-walking' : roaming === 'peeking' ? ' pet-roam-peeking' : ''}`;
+  const roamWrapClass = `pet-roam-wrap${facing === 'left' && typingIntensity === 'idle' ? ' pet-facing-left' : ''}${typingIntensity !== 'idle' && activity === 'quiet' ? ` pet-typing-${typingIntensity}` : roaming === 'walking' ? ' pet-roam-walking' : roaming === 'peeking' ? ' pet-roam-peeking' : ''}`;
   const scale = preferences.scale ?? 1;
   const customCols = Math.max(1, atlas.cols || 8);
   const customRows = Math.max(1, atlas.rows || 11);
@@ -922,6 +1177,11 @@ export function PetSurface() {
             intensity={effectiveTypingIntensity}
             tier={typingState.tier}
             pulseId={typingState.pulseId}
+            pressedKeys={typingState.pressedKeys}
+            lastKey={typingState.lastKey}
+            keyDetailAccess={typingState.keyDetailAccess}
+            isCustom={state.preferences.sprite === 'custom' && Boolean(state.preferences.image_id)}
+            accentColor={state.preferences.accent}
             scale={state.preferences.scale ?? 1}
           />
         </button>

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
-import type { PetTypingIntensity, PetTypingState, PetTypingTier } from '../../shared/desktop-api';
+import type { PetTypedKey, PetTypingIntensity, PetTypingState, PetTypingTier } from '../../shared/desktop-api';
 
 export const TYPING_MILESTONES = [500, 1000, 2000, 3000, 5000, 8000, 10000] as const;
 
@@ -9,21 +9,102 @@ const K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE = 0;
 const K_CG_EVENT_KEY_DOWN = 10;
 const MAX_PLAUSIBLE_POLL_DELTA = 200;
 const ACTIVE_HOLD_MS = 2400;
+const LAST_KEY_HOLD_MS = 520;
 const RATE_WINDOW_MS = 6000;
 const SAVE_DEBOUNCE_MS = 3000;
+const ACCESS_RECHECK_MS = 3000;
+
+export interface MacKeySpec extends PetTypedKey {
+  vk: number;
+}
+
+export const MAC_KEY_CATALOG: readonly MacKeySpec[] = [
+  // Row 0: Numbers + Backspace
+  { vk: 18, code: '1', label: '1', side: 'left' },
+  { vk: 19, code: '2', label: '2', side: 'left' },
+  { vk: 20, code: '3', label: '3', side: 'left' },
+  { vk: 21, code: '4', label: '4', side: 'left' },
+  { vk: 23, code: '5', label: '5', side: 'left' },
+  { vk: 22, code: '6', label: '6', side: 'right' },
+  { vk: 26, code: '7', label: '7', side: 'right' },
+  { vk: 28, code: '8', label: '8', side: 'right' },
+  { vk: 25, code: '9', label: '9', side: 'right' },
+  { vk: 29, code: '0', label: '0', side: 'right' },
+  { vk: 51, code: 'BACKSPACE', label: '⌫', side: 'right' },
+  // Row 1: QWERTY
+  { vk: 12, code: 'Q', label: 'Q', side: 'left' },
+  { vk: 13, code: 'W', label: 'W', side: 'left' },
+  { vk: 14, code: 'E', label: 'E', side: 'left' },
+  { vk: 15, code: 'R', label: 'R', side: 'left' },
+  { vk: 17, code: 'T', label: 'T', side: 'left' },
+  { vk: 16, code: 'Y', label: 'Y', side: 'right' },
+  { vk: 32, code: 'U', label: 'U', side: 'right' },
+  { vk: 34, code: 'I', label: 'I', side: 'right' },
+  { vk: 31, code: 'O', label: 'O', side: 'right' },
+  { vk: 35, code: 'P', label: 'P', side: 'right' },
+  // Row 2: ASDF + Enter
+  { vk: 0, code: 'A', label: 'A', side: 'left' },
+  { vk: 1, code: 'S', label: 'S', side: 'left' },
+  { vk: 2, code: 'D', label: 'D', side: 'left' },
+  { vk: 3, code: 'F', label: 'F', side: 'left' },
+  { vk: 5, code: 'G', label: 'G', side: 'left' },
+  { vk: 4, code: 'H', label: 'H', side: 'right' },
+  { vk: 38, code: 'J', label: 'J', side: 'right' },
+  { vk: 40, code: 'K', label: 'K', side: 'right' },
+  { vk: 37, code: 'L', label: 'L', side: 'right' },
+  { vk: 36, code: 'ENTER', label: '↵', side: 'right' },
+  // Row 3: Shift + ZXCV + Cmd
+  { vk: 56, code: 'SHIFT', label: '⇧', side: 'left' },
+  { vk: 60, code: 'SHIFT', label: '⇧', side: 'right' },
+  { vk: 6, code: 'Z', label: 'Z', side: 'left' },
+  { vk: 7, code: 'X', label: 'X', side: 'left' },
+  { vk: 8, code: 'C', label: 'C', side: 'left' },
+  { vk: 9, code: 'V', label: 'V', side: 'left' },
+  { vk: 11, code: 'B', label: 'B', side: 'left' },
+  { vk: 45, code: 'N', label: 'N', side: 'right' },
+  { vk: 46, code: 'M', label: 'M', side: 'right' },
+  { vk: 43, code: 'COMMA', label: ',', side: 'right' },
+  { vk: 47, code: 'DOT', label: '.', side: 'right' },
+  // Row 4: Modifiers, Space & Arrows
+  { vk: 48, code: 'TAB', label: '⇥', side: 'left' },
+  { vk: 53, code: 'ESC', label: 'Esc', side: 'left' },
+  { vk: 59, code: 'CTRL', label: '⌃', side: 'left' },
+  { vk: 58, code: 'OPT', label: '⌥', side: 'left' },
+  { vk: 55, code: 'CMD', label: '⌘', side: 'left' },
+  { vk: 49, code: 'SPACE', label: 'Space', side: 'center' },
+  { vk: 123, code: 'LEFT', label: '←', side: 'right' },
+  { vk: 126, code: 'UP', label: '↑', side: 'right' },
+  { vk: 125, code: 'DOWN', label: '↓', side: 'right' },
+  { vk: 124, code: 'RIGHT', label: '→', side: 'right' },
+];
+
+const KEY_SPEC_BY_CODE = new Map<string, PetTypedKey>(
+  MAC_KEY_CATALOG.map(spec => [spec.code, { code: spec.code, label: spec.label, side: spec.side }]),
+);
+
+export function keySpecForCode(code: string): PetTypedKey | undefined {
+  return KEY_SPEC_BY_CODE.get(code);
+}
 
 interface KoffiLike {
   load(libPath: string): {
-    func(name: string, ret: string, args: string[]): (...params: number[]) => number;
+    func(name: string, ret: string, args: string[]): (...params: number[]) => number | boolean;
   };
 }
 
 export interface KeystrokeSample {
   keyDownCount: number;
   secondsSinceLastKeyDown: number;
+  keyDetailAccess?: boolean;
+  pressedKeys?: string[];
 }
 
 export type KeystrokeSampler = () => KeystrokeSample | null;
+
+interface MacKeystrokeBackend {
+  sample: KeystrokeSampler;
+  requestKeyDetailAccess: () => boolean;
+}
 
 interface PersistedTypingStats {
   day: string;
@@ -35,8 +116,10 @@ export interface TypingTrackerOptions {
   dataDir: string;
   onState: (state: PetTypingState) => void;
   sampler?: KeystrokeSampler | null;
+  requestKeyDetailAccess?: () => boolean;
   now?: () => number;
-  pollMs?: number;
+  idlePollMs?: number;
+  activePollMs?: number;
 }
 
 export function localDayKey(nowMs: number = Date.now()): string {
@@ -83,7 +166,7 @@ export function crossedMilestone(
   return hit;
 }
 
-let cachedSampler: KeystrokeSampler | null | undefined;
+let cachedBackend: MacKeystrokeBackend | null | undefined;
 
 function loadKoffi(): KoffiLike {
   const candidates: Array<() => KoffiLike> = [
@@ -113,10 +196,10 @@ function loadKoffi(): KoffiLike {
   throw lastError instanceof Error ? lastError : Error('Unable to load koffi');
 }
 
-export function createMacKeystrokeSampler(): KeystrokeSampler | null {
-  if (cachedSampler !== undefined) return cachedSampler;
+function getMacKeystrokeBackend(): MacKeystrokeBackend | null {
+  if (cachedBackend !== undefined) return cachedBackend;
   if (process.platform !== 'darwin') {
-    cachedSampler = null;
+    cachedBackend = null;
     return null;
   }
   try {
@@ -124,37 +207,82 @@ export function createMacKeystrokeSampler(): KeystrokeSampler | null {
     const cg = koffi.load('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics');
     const counterFn = cg.func('CGEventSourceCounterForEventType', 'uint32', ['int32', 'uint32']);
     const secondsFn = cg.func('CGEventSourceSecondsSinceLastEventType', 'double', ['int32', 'uint32']);
-    // Probe once immediately to verify the symbols work in this environment.
+    const keyStateFn = cg.func('CGEventSourceKeyState', 'bool', ['int32', 'uint16']);
+    const preflightFn = cg.func('CGPreflightListenEventAccess', 'bool', []);
+    const requestFn = cg.func('CGRequestListenEventAccess', 'bool', []);
+
     const initialCount = Number(counterFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_EVENT_KEY_DOWN));
     const initialSeconds = Number(secondsFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_EVENT_KEY_DOWN));
     if (!Number.isFinite(initialCount) || !Number.isFinite(initialSeconds)) {
-      cachedSampler = null;
+      cachedBackend = null;
       return null;
     }
-    cachedSampler = () => {
+
+    let cachedAccess = Boolean(preflightFn());
+    let lastAccessCheckAt = Date.now();
+
+    const sample: KeystrokeSampler = () => {
       try {
+        const nowMs = Date.now();
+        if (nowMs - lastAccessCheckAt >= ACCESS_RECHECK_MS) {
+          cachedAccess = Boolean(preflightFn());
+          lastAccessCheckAt = nowMs;
+        }
+        const keyDownCount = Number(counterFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_EVENT_KEY_DOWN));
+        const secondsSinceLastKeyDown = Number(secondsFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_EVENT_KEY_DOWN));
+        let pressedKeys: string[] = [];
+        if (cachedAccess && secondsSinceLastKeyDown < 3.0) {
+          const unique = new Set<string>();
+          for (const spec of MAC_KEY_CATALOG) {
+            if (keyStateFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, spec.vk)) {
+              unique.add(spec.code);
+            }
+          }
+          pressedKeys = Array.from(unique);
+        }
         return {
-          keyDownCount: Number(counterFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_EVENT_KEY_DOWN)),
-          secondsSinceLastKeyDown: Number(secondsFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_EVENT_KEY_DOWN)),
+          keyDownCount,
+          secondsSinceLastKeyDown,
+          keyDetailAccess: cachedAccess,
+          pressedKeys,
         };
       } catch {
         return null;
       }
     };
-    return cachedSampler;
+
+    const requestKeyDetailAccess = () => {
+      try {
+        const granted = Boolean(requestFn());
+        cachedAccess = granted || Boolean(preflightFn());
+        lastAccessCheckAt = Date.now();
+        return cachedAccess;
+      } catch {
+        return false;
+      }
+    };
+
+    cachedBackend = { sample, requestKeyDetailAccess };
+    return cachedBackend;
   } catch {
-    cachedSampler = null;
+    cachedBackend = null;
     return null;
   }
+}
+
+export function createMacKeystrokeSampler(): KeystrokeSampler | null {
+  return getMacKeystrokeBackend()?.sample ?? null;
 }
 
 export class TypingTracker {
   private readonly statsFile: string;
   private readonly now: () => number;
-  private readonly pollMs: number;
+  private readonly idlePollMs: number;
+  private readonly activePollMs: number;
   private readonly sampler: KeystrokeSampler | null;
+  private readonly requestAccessFn?: () => boolean;
   private enabled = false;
-  private timer?: ReturnType<typeof setInterval>;
+  private timer?: ReturnType<typeof setTimeout>;
   private saveTimer?: ReturnType<typeof setTimeout>;
   private dirty = false;
   private day: string;
@@ -163,6 +291,10 @@ export class TypingTracker {
   private lastRawCounter?: number;
   private lastKeyAt = 0;
   private pulseId = 0;
+  private keyDetailAccess = false;
+  private prevPressedKeys = new Set<string>();
+  private lastKey?: PetTypedKey;
+  private lastKeyShownAt = 0;
   private recentBuckets: Array<{ at: number; count: number }> = [];
   private lastEmittedSignature = '';
   private currentState: PetTypingState;
@@ -170,15 +302,27 @@ export class TypingTracker {
   constructor(private readonly options: TypingTrackerOptions) {
     this.statsFile = join(options.dataDir, 'typing-stats.json');
     this.now = options.now ?? (() => Date.now());
-    this.pollMs = options.pollMs ?? 250;
-    this.sampler = options.sampler !== undefined
-      ? options.sampler
-      : process.env.LOBUDDY_DISABLE_TYPING === '1'
-        ? null
-        : createMacKeystrokeSampler();
+    this.idlePollMs = options.idlePollMs ?? 120;
+    this.activePollMs = options.activePollMs ?? 35;
+    if (options.sampler !== undefined) {
+      this.sampler = options.sampler;
+      this.requestAccessFn = options.requestKeyDetailAccess;
+    } else if (process.env.LOBUDDY_DISABLE_TYPING === '1') {
+      this.sampler = null;
+    } else {
+      const backend = getMacKeystrokeBackend();
+      this.sampler = backend?.sample ?? null;
+      this.requestAccessFn = backend?.requestKeyDetailAccess;
+    }
     this.day = localDayKey(this.now());
     this.loadPersisted();
-    this.currentState = this.buildState(false, 0);
+    if (this.sampler) {
+      const probe = this.sampler();
+      if (probe && typeof probe.keyDetailAccess === 'boolean') {
+        this.keyDetailAccess = probe.keyDetailAccess;
+      }
+    }
+    this.currentState = this.buildState(false, 0, []);
   }
 
   get available(): boolean {
@@ -186,11 +330,18 @@ export class TypingTracker {
   }
 
   getState(): PetTypingState {
-    return { ...this.currentState };
+    return { ...this.currentState, pressedKeys: [...this.currentState.pressedKeys] };
   }
 
   isActivelyTyping(): boolean {
     return this.enabled && this.currentState.isTyping;
+  }
+
+  requestKeyDetailAccess(): boolean {
+    if (!this.requestAccessFn) return this.keyDetailAccess;
+    this.keyDetailAccess = Boolean(this.requestAccessFn());
+    this.emitState(this.buildState(this.currentState.isTyping, this.currentState.kpm, this.currentState.pressedKeys), true);
+    return this.keyDetailAccess;
   }
 
   setEnabled(enabled: boolean): void {
@@ -199,25 +350,30 @@ export class TypingTracker {
     this.enabled = next;
     if (!this.enabled) {
       if (this.timer) {
-        clearInterval(this.timer);
+        clearTimeout(this.timer);
         this.timer = undefined;
       }
       this.recentBuckets = [];
+      this.prevPressedKeys.clear();
+      this.lastKey = undefined;
       this.lastKeyAt = 0;
       this.lastRawCounter = undefined;
       this.flushPersist();
-      this.emitState(this.buildState(false, 0), true);
+      this.emitState(this.buildState(false, 0, []), true);
       return;
     }
     this.rolloverDayIfNeeded(this.now());
     if (this.sampler) {
       const sample = this.sampler();
-      if (sample) this.lastRawCounter = sample.keyDownCount;
-      this.timer = setInterval(() => {
-        this.pollOnce();
-      }, this.pollMs);
+      if (sample) {
+        this.lastRawCounter = sample.keyDownCount;
+        if (typeof sample.keyDetailAccess === 'boolean') {
+          this.keyDetailAccess = sample.keyDetailAccess;
+        }
+      }
+      this.scheduleNextPoll(false);
     }
-    this.emitState(this.buildState(false, 0), true);
+    this.emitState(this.buildState(false, 0, []), true);
   }
 
   pollOnce(): PetTypingState {
@@ -226,17 +382,51 @@ export class TypingTracker {
     const rolledOver = this.rolloverDayIfNeeded(nowMs);
     let delta = 0;
     let milestoneHit: number | undefined;
+    let pressedKeys: string[] = [];
 
     if (this.sampler) {
       const sample = this.sampler();
       if (sample) {
+        if (typeof sample.keyDetailAccess === 'boolean') {
+          this.keyDetailAccess = sample.keyDetailAccess;
+        }
         if (this.lastRawCounter === undefined) {
           this.lastRawCounter = sample.keyDownCount;
         } else {
           delta = computeKeystrokeDelta(this.lastRawCounter, sample.keyDownCount);
           this.lastRawCounter = sample.keyDownCount;
         }
+        if (Array.isArray(sample.pressedKeys)) {
+          pressedKeys = sample.pressedKeys;
+        }
       }
+    }
+
+    let newlyPressed: PetTypedKey | undefined;
+    for (const code of pressedKeys) {
+      if (!this.prevPressedKeys.has(code)) {
+        const spec = keySpecForCode(code);
+        if (spec) newlyPressed = spec;
+      }
+    }
+    this.prevPressedKeys = new Set(pressedKeys);
+
+    if (newlyPressed) {
+      this.lastKey = newlyPressed;
+      this.lastKeyShownAt = nowMs;
+      this.lastKeyAt = nowMs;
+      if (delta === 0) this.pulseId += 1;
+    } else if (pressedKeys.length > 0) {
+      this.lastKeyAt = nowMs;
+      if (!this.lastKey) {
+        const spec = keySpecForCode(pressedKeys[0]!);
+        if (spec) {
+          this.lastKey = spec;
+          this.lastKeyShownAt = nowMs;
+        }
+      }
+    } else if (this.lastKey && nowMs - this.lastKeyShownAt > LAST_KEY_HOLD_MS) {
+      this.lastKey = undefined;
     }
 
     if (delta > 0) {
@@ -268,14 +458,14 @@ export class TypingTracker {
 
     const isTyping = this.lastKeyAt > 0 && nowMs - this.lastKeyAt <= ACTIVE_HOLD_MS;
     const kpm = this.computeKpm(nowMs, isTyping);
-    const nextState = this.buildState(isTyping, kpm, milestoneHit);
+    const nextState = this.buildState(isTyping, kpm, isTyping ? pressedKeys : [], milestoneHit);
     this.emitState(nextState, rolledOver || milestoneHit !== undefined);
     return nextState;
   }
 
   stop(): void {
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = undefined;
     }
     if (this.saveTimer) {
@@ -285,35 +475,54 @@ export class TypingTracker {
     this.flushPersist();
   }
 
+  private scheduleNextPoll(fast: boolean): void {
+    if (!this.enabled || !this.sampler) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      const state = this.pollOnce();
+      this.scheduleNextPoll(state.isTyping);
+    }, fast ? this.activePollMs : this.idlePollMs);
+  }
+
   private computeKpm(nowMs: number, isTyping: boolean): number {
     if (!isTyping || this.recentBuckets.length === 0) return 0;
     const total = this.recentBuckets.reduce((sum, item) => sum + item.count, 0);
     const spanMs = total >= 3
-      ? Math.max(2000, Math.min(RATE_WINDOW_MS, nowMs - this.recentBuckets[0]!.at + this.pollMs))
+      ? Math.max(2000, Math.min(RATE_WINDOW_MS, nowMs - this.recentBuckets[0]!.at + this.activePollMs))
       : RATE_WINDOW_MS;
     return Math.round((total * 60_000) / spanMs);
   }
 
-  private buildState(isTyping: boolean, kpm: number, milestone?: number): PetTypingState {
+  private buildState(
+    isTyping: boolean,
+    kpm: number,
+    pressedKeys: string[],
+    milestone?: number,
+  ): PetTypingState {
+    const activeLastKey = isTyping ? this.lastKey : undefined;
     return {
       enabled: this.enabled,
       available: this.available,
+      keyDetailAccess: this.keyDetailAccess,
       todayCount: this.todayCount,
       kpm,
       isTyping,
       intensity: typingIntensityFor(kpm, isTyping),
       tier: typingTierFor(this.todayCount),
       pulseId: this.pulseId,
+      pressedKeys,
+      ...(activeLastKey ? { lastKey: activeLastKey } : {}),
       ...(milestone !== undefined ? { milestone } : {}),
     };
   }
 
   private emitState(state: PetTypingState, force = false): void {
     this.currentState = state;
-    const signature = `${state.enabled}|${state.available}|${state.todayCount}|${state.isTyping}|${state.intensity}|${state.tier}|${state.pulseId}|${state.milestone ?? ''}`;
+    const signature = `${state.enabled}|${state.available}|${state.keyDetailAccess}|${state.todayCount}|${state.isTyping}|${state.intensity}|${state.tier}|${state.pulseId}|${state.pressedKeys.join(',')}|${state.lastKey?.code ?? ''}|${state.milestone ?? ''}`;
     if (!force && signature === this.lastEmittedSignature) return;
     this.lastEmittedSignature = signature;
-    this.options.onState({ ...state });
+    this.options.onState({ ...state, pressedKeys: [...state.pressedKeys] });
   }
 
   private rolloverDayIfNeeded(nowMs: number): boolean {
@@ -323,6 +532,8 @@ export class TypingTracker {
     this.todayCount = 0;
     this.celebratedMilestones = [];
     this.recentBuckets = [];
+    this.prevPressedKeys.clear();
+    this.lastKey = undefined;
     this.lastKeyAt = 0;
     this.dirty = true;
     this.flushPersist();

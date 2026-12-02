@@ -6,6 +6,7 @@ const { join } = require('node:path');
 const {
   computeKeystrokeDelta,
   crossedMilestone,
+  keySpecForCode,
   localDayKey,
   TypingTracker,
   typingIntensityFor,
@@ -39,41 +40,65 @@ test('typing counter helpers handle wraparound, spike clamping, tiers, intensity
   assert.equal(crossedMilestone(495, 502, [500]), undefined);
 });
 
-test('TypingTracker tracks daily counts, cadence, milestones, persistence, and midnight rollover', () => {
+test('TypingTracker tracks daily counts, cadence, real-time pressed keys, milestones, persistence, and midnight rollover', () => {
   const dir = mkdtempSync(join(tmpdir(), 'lobuddy-typing-'));
   try {
     let now = new Date(2026, 11, 2, 10, 0, 0, 0).getTime();
     let rawCounter = 1000;
+    let keyDetailAccess = false;
+    let pressedKeys = [];
     const states = [];
     const tracker = new TypingTracker({
       dataDir: dir,
       now: () => now,
-      pollMs: 250,
-      sampler: () => ({ keyDownCount: rawCounter, secondsSinceLastKeyDown: 0.1 }),
+      idlePollMs: 120,
+      activePollMs: 35,
+      sampler: () => ({
+        keyDownCount: rawCounter,
+        secondsSinceLastKeyDown: 0.1,
+        keyDetailAccess,
+        pressedKeys,
+      }),
+      requestKeyDetailAccess: () => {
+        keyDetailAccess = true;
+        return true;
+      },
       onState: state => states.push(state),
     });
 
     tracker.setEnabled(true);
     assert.equal(tracker.available, true);
+    assert.equal(tracker.getState().keyDetailAccess, false);
     assert.equal(tracker.getState().todayCount, 0);
     assert.equal(tracker.getState().isTyping, false);
 
-    // Burst of 12 keys within 1s -> steady/fever active typing
+    // Grant Input Monitoring access and press real keys (D + SPACE)
+    assert.equal(tracker.requestKeyDetailAccess(), true);
+    assert.equal(tracker.getState().keyDetailAccess, true);
+    assert.deepEqual(keySpecForCode('D'), { code: 'D', label: 'D', side: 'left' });
+
+    // Burst of 12 keys within 1s -> steady/fever active typing with live pressed key
     now += 250;
     rawCounter += 12;
+    pressedKeys = ['D'];
     let st = tracker.pollOnce();
     assert.equal(st.todayCount, 12);
     assert.equal(st.isTyping, true);
     assert.equal(st.pulseId, 1);
+    assert.deepEqual(st.pressedKeys, ['D']);
+    assert.deepEqual(st.lastKey, { code: 'D', label: 'D', side: 'left' });
     assert.ok(st.kpm >= 220);
     assert.equal(st.intensity, 'fever');
     assert.equal(tracker.isActivelyTyping(), true);
 
-    // After 3 seconds of inactivity -> returns to idle
+    // Key released -> lastKey briefly lingers, then clears after idle
+    pressedKeys = [];
     now += 3000;
     st = tracker.pollOnce();
     assert.equal(st.isTyping, false);
     assert.equal(st.intensity, 'idle');
+    assert.deepEqual(st.pressedKeys, []);
+    assert.equal(st.lastKey, undefined);
     assert.equal(tracker.isActivelyTyping(), false);
 
     // Cross 500 milestone in steps of <= 200
@@ -94,17 +119,18 @@ test('TypingTracker tracks daily counts, cadence, milestones, persistence, and m
 
     tracker.stop();
 
-    // Persistence verified across restart on the same day
+    // Persistence verified across restart on the same day, and NEVER stores key details on disk
     const saved = JSON.parse(readFileSync(join(dir, 'typing-stats.json'), 'utf8'));
     assert.equal(saved.day, localDayKey(now));
     assert.equal(saved.count, 537);
     assert.deepEqual(saved.milestones, [500]);
+    assert.equal('pressedKeys' in saved, false);
+    assert.equal('lastKey' in saved, false);
 
     const tracker2 = new TypingTracker({
       dataDir: dir,
       now: () => now,
-      pollMs: 250,
-      sampler: () => ({ keyDownCount: rawCounter, secondsSinceLastKeyDown: 0.1 }),
+      sampler: () => ({ keyDownCount: rawCounter, secondsSinceLastKeyDown: 0.1, keyDetailAccess: true, pressedKeys: [] }),
       onState: () => undefined,
     });
     assert.equal(tracker2.getState().todayCount, 537);

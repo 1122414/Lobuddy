@@ -22,6 +22,20 @@ import { Icon } from './Icon';
 import { Actions, Card, Field, PageShell, Row } from './ui';
 
 const previewStates: PetActivity[] = ['quiet', 'listening', 'thinking', 'speaking', 'executing', 'approval', 'error'];
+const PREVIEW_TYPING_KEYS = [
+  { code: 'L', label: 'L', side: 'right' as const },
+  { code: 'O', label: 'O', side: 'right' as const },
+  { code: 'B', label: 'B', side: 'left' as const },
+  { code: 'U', label: 'U', side: 'right' as const },
+  { code: 'D', label: 'D', side: 'left' as const },
+  { code: 'D', label: 'D', side: 'left' as const },
+  { code: 'Y', label: 'Y', side: 'right' as const },
+  { code: 'SPACE', label: 'Space', side: 'center' as const },
+  { code: 'A', label: 'A', side: 'left' as const },
+  { code: 'K', label: 'K', side: 'right' as const },
+  { code: 'S', label: 'S', side: 'left' as const },
+  { code: 'ENTER', label: '↵', side: 'right' as const },
+];
 
 export function CompanionPanel() {
   const { name: companionName } = useCompanion();
@@ -169,6 +183,26 @@ export function CompanionPanel() {
     }
   };
 
+  const requestKeyDetailAccess = async () => {
+    setBusy(true);
+    try {
+      const res = await window.lobuddy?.requestTypingKeyAccess();
+      const latest = await window.lobuddy?.typingStatus().catch(() => null);
+      if (latest) setTypingStatus(latest);
+      setNotice(
+        res?.granted
+          ? '已获得「输入监控」授权，小键盘将实时同步你按下的具体按键！'
+          : '已打开「系统设置 → 隐私与安全性 → 输入监控」，请勾选 Lobuddy（部分 macOS 版本需重启应用生效）。',
+      );
+    } catch (error) {
+      setNotice(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const previewKey = PREVIEW_TYPING_KEYS[previewPulse % PREVIEW_TYPING_KEYS.length]!;
+
   const autoIs8x11 = Boolean(imageDims && isCodex8x11Atlas(imageDims.width, imageDims.height));
 
   return (
@@ -233,6 +267,11 @@ export function CompanionPanel() {
                 intensity="steady"
                 tier={typingStatus?.tier && typingStatus.tier > 0 ? typingStatus.tier : 2}
                 pulseId={previewPulse}
+                pressedKeys={[previewKey.code]}
+                lastKey={previewKey}
+                keyDetailAccess
+                isCustom={draft.sprite === 'custom' && Boolean(draft.image_id)}
+                accentColor={draft.accent}
                 scale={draft.scale ?? 1}
               />
             </div>
@@ -433,17 +472,34 @@ export function CompanionPanel() {
                         今日 {typingStatus.todayCount} 键 · {TYPING_TIER_LABELS[typingStatus.tier]}
                       </span>
                     )}
+                    {typingStatus?.keyDetailAccess && (draft.typing_companion_enabled ?? true) && (
+                      <span className="eyebrow-pill" style={{ marginLeft: 6 }}>
+                        实时键位已同步
+                      </span>
+                    )}
                   </>
                 }
-                hint="仅读取系统按键总次数与节奏，绝不记录任何按键内容或文字；打字时桌宠会原地掏出小键盘陪你一起敲，并随字数解锁桌垫、热咖啡、RGB 灯光与星火特效。"
+                hint="默认仅统计按键次数与节奏；授权 macOS「输入监控」后，小键盘可实时点亮你按下的具体键位，桌宠双手也会精准敲到对应按键（纯实时动画，绝不保存或上传任何按键内容）。"
               >
-                <input
-                  type="checkbox"
-                  aria-label="打字陪伴与今日按键统计"
-                  disabled={busy}
-                  checked={draft.typing_companion_enabled ?? true}
-                  onChange={event => { void toggleTyping(event.target.checked); }}
-                />
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                  {(draft.typing_companion_enabled ?? true) && typingStatus && !typingStatus.keyDetailAccess && (
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      disabled={busy}
+                      onClick={() => { void requestKeyDetailAccess(); }}
+                    >
+                      开启实时键位显示
+                    </button>
+                  )}
+                  <input
+                    type="checkbox"
+                    aria-label="打字陪伴与今日按键统计"
+                    disabled={busy}
+                    checked={draft.typing_companion_enabled ?? true}
+                    onChange={event => { void toggleTyping(event.target.checked); }}
+                  />
+                </div>
               </Row>
             </div>
             <Actions>

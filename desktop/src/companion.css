@@ -264,34 +264,34 @@
 }
 
 @keyframes pet-type-nod {
-  0%, 100% { transform: translateY(0) rotate(-0.8deg); }
-  50% { transform: translateY(2.2px) rotate(0.9deg); }
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(0.8px) scaleY(0.992); }
 }
 
 @keyframes pet-type-nod-left {
-  0%, 100% { transform: scaleX(-1) translateY(0) rotate(-0.8deg); }
-  50% { transform: scaleX(-1) translateY(2.2px) rotate(0.9deg); }
+  0%, 100% { transform: scaleX(-1) translateY(0) scaleY(1); }
+  50% { transform: scaleX(-1) translateY(0.8px) scaleY(0.992); }
 }
 
 @keyframes pet-type-fever {
-  0%, 100% { transform: translateY(0) rotate(-1.8deg) scale(1.01); }
-  50% { transform: translateY(3px) rotate(1.8deg) scale(0.99); }
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(1.1px) scale(1.006, 0.99); }
 }
 
 @keyframes pet-type-fever-left {
-  0%, 100% { transform: scaleX(-1) translateY(0) rotate(-1.8deg) scale(1.01); }
-  50% { transform: scaleX(-1) translateY(3px) rotate(1.8deg) scale(0.99); }
+  0%, 100% { transform: scaleX(-1) translateY(0) scale(1); }
+  50% { transform: scaleX(-1) translateY(1.1px) scale(1.006, 0.99); }
 }
 
 .pet-keyboard-prop {
   position: absolute;
   left: 50%;
-  bottom: -2px;
+  bottom: -6px;
   transform: translateX(-50%);
   pointer-events: none;
   z-index: 2;
   filter: drop-shadow(0 4px 10px rgba(2, 6, 23, 0.35));
-  animation: pet-kb-pop 0.24s cubic-bezier(0.22, 1.25, 0.36, 1) both;
+  animation: pet-kb-pop 0.22s cubic-bezier(0.22, 1.25, 0.36, 1) both;
 }
 
 .pet-keyboard-prop.pet-kb-fever {
@@ -306,8 +306,25 @@
   filter: drop-shadow(0 4px 14px rgba(251, 191, 36, 0.45));
 }
 
-.pet-kb-paw {
-  transition: transform 0.08s ease-out;
+.pet-kb-arm path,
+.pet-kb-arm ellipse {
+  transition: all 0.055s ease-out;
+}
+
+.pet-kb-keypop {
+  animation: pet-kb-keypop-anim 0.14s cubic-bezier(0.2, 1.3, 0.4, 1) both;
+  transform-origin: center;
+}
+
+@keyframes pet-kb-keypop-anim {
+  from {
+    opacity: 0.25;
+    transform: translateY(4px) scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .pet-kb-steam-1 {

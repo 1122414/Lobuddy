@@ -15,6 +15,7 @@ const api: DesktopAPI = {
     return () => { ipcRenderer.removeListener('pet:typing', handler); };
   },
   typingStatus: () => ipcRenderer.invoke('pet:typingStatus'),
+  requestTypingKeyAccess: () => ipcRenderer.invoke('pet:typingPermission'),
   voicePermission: () => ipcRenderer.invoke("voice:permission"),
   pickSource: options => ipcRenderer.invoke("source:pick", options),
   windowAction: action => ipcRenderer.invoke('window:action', action),

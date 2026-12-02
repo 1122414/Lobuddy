@@ -108,6 +108,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('pet:atlasHint', (event, hint: unknown) => { trusted(event); return windows.setPetAtlasHint(hint); });
   ipcMain.handle('pet:appIconPreview', event => { trusted(event); return windows.appIconPreview(); });
   ipcMain.handle('pet:typingStatus', event => { trusted(event); return windows.typingStatus(); });
+  ipcMain.handle('pet:typingPermission', event => { trusted(event); return windows.requestTypingKeyAccess(); });
   ipcMain.handle('source:pick', async (event, options: unknown) => {
     trusted(event);
     if (!options || typeof options !== 'object' || Array.isArray(options)) throw Error('Invalid share scope');
