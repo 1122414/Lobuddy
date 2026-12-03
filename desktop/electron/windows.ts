@@ -2,8 +2,8 @@ import { app, BrowserWindow, globalShortcut, Menu, nativeImage, screen, shell, T
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { CompanionPreferences } from '../../shared/desktop-protocol';
-import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetTypingState, WindowAction, WindowStatus } from '../../shared/desktop-api';
-import { clampWindow, chatBounds, type Rect } from './geometry';
+import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, WindowAction, WindowStatus } from '../../shared/desktop-api';
+import { clampWindow, chatBounds, resolvePetEdgeDock, type Rect } from './geometry';
 import { DailyJournalService } from './daily-journal';
 import { petIconSignature, renderPetAppIcons, validatePetAtlasHint } from './pet-icon';
 import { PetRoamController } from './pet-roam';
@@ -23,6 +23,7 @@ export class Windows {
   private roamEnabled = true;
   private typingEnabled = true;
   private lastTrayTypingBucket = -1;
+  private dockEdge: PetDockEdge = null;
   private drag?: { cursor: Electron.Point; bounds: Rect };
   private shortcuts: Record<string, boolean> = {};
   private readonly stateFile: string;
@@ -97,6 +98,7 @@ export class Windows {
         const quick = this.windows.get('quick');
         return (
           Boolean(this.drag) ||
+          this.dockEdge !== null ||
           !pet ||
           pet.isDestroyed() ||
           !pet.isVisible() ||
@@ -116,18 +118,40 @@ export class Windows {
   private petBounds(): Rect {
     const area = screen.getPrimaryDisplay().workArea;
     let bounds = { x: area.x + area.width - 330, y: area.y + area.height - 370, width: 300, height: 340 };
+    let savedDock: PetDockEdge = null;
     try {
       const saved: unknown = JSON.parse(readFileSync(this.stateFile, 'utf8'));
-      if (saved && typeof saved === 'object' && 'x' in saved && 'y' in saved && typeof saved.x === 'number' && typeof saved.y === 'number' && Number.isFinite(saved.x) && Number.isFinite(saved.y)) bounds = { ...bounds, x: saved.x, y: saved.y };
+      if (saved && typeof saved === 'object') {
+        const rec = saved as Record<string, unknown>;
+        if (typeof rec.x === 'number' && typeof rec.y === 'number' && Number.isFinite(rec.x) && Number.isFinite(rec.y)) {
+          bounds = { ...bounds, x: rec.x, y: rec.y };
+        }
+        if (rec.dockEdge === 'left' || rec.dockEdge === 'right') {
+          savedDock = rec.dockEdge;
+        }
+      }
     } catch { /* First run or interrupted save: use visible default. */ }
-    return clampWindow(bounds, this.areas());
+    const areas = this.areas();
+    if (savedDock) {
+      const resolved = resolvePetEdgeDock(bounds, areas, { preserveEdge: savedDock });
+      this.dockEdge = resolved.edge;
+      return resolved.bounds;
+    }
+    this.dockEdge = null;
+    return clampWindow(bounds, areas);
+  }
+  private emitDockState() {
+    const pet = this.windows.get('pet');
+    if (pet && !pet.isDestroyed()) {
+      pet.webContents.send('pet:dock', { edge: this.dockEdge } satisfies PetDockState);
+    }
   }
   private savePosition() {
     const pet = this.windows.get('pet');
     if (!pet || pet.isDestroyed()) return;
     const { x, y } = pet.getBounds();
     mkdirSync(dirname(this.stateFile), { recursive: true });
-    writeFileSync(this.stateFile + '.tmp', JSON.stringify({ x, y }), { mode: 0o600 });
+    writeFileSync(this.stateFile + '.tmp', JSON.stringify({ x, y, dockEdge: this.dockEdge }), { mode: 0o600 });
     renameSync(this.stateFile + '.tmp', this.stateFile);
   }
   trusted(event: Electron.IpcMainInvokeEvent): Surface {
@@ -181,7 +205,7 @@ export class Windows {
     if (!pet) window.on('focus', () => { void this.service.request('companionship.trigger', { event: 'app_returned' }, crypto.randomUUID()).catch(() => undefined); });
     window.on('close', () => { endVoice(); void this.service.denyApprovals(); if (pet) this.savePosition(); });
     window.on('closed', () => { this.windows.delete(surface); });
-    window.once('ready-to-show', () => { if (pet) { owned.showInactive(); void this.refresh(); } else owned.show(); });
+    window.once('ready-to-show', () => { if (pet) { owned.showInactive(); this.emitDockState(); void this.refresh(); } else owned.show(); });
     if (pet) { window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); window.setIgnoreMouseEvents(true, { forward: true }); }
     void window.loadURL(windowURL(surface));
     return window;
@@ -203,10 +227,33 @@ export class Windows {
         this.drag = { cursor: screen.getCursorScreenPoint(), bounds: this.windows.get('pet')!.getBounds() }; break;
       case 'drag-move':
         if (surface !== 'pet' || !this.drag) return;
-        { const cursor = screen.getCursorScreenPoint(); this.windows.get('pet')!.setBounds(clampWindow({ ...this.drag.bounds, x: this.drag.bounds.x + cursor.x - this.drag.cursor.x, y: this.drag.bounds.y + cursor.y - this.drag.cursor.y }, this.areas())); } break;
+        {
+          const cursor = screen.getCursorScreenPoint();
+          const nextRaw = {
+            ...this.drag.bounds,
+            x: this.drag.bounds.x + cursor.x - this.drag.cursor.x,
+            y: this.drag.bounds.y + cursor.y - this.drag.cursor.y,
+          };
+          this.windows.get('pet')!.setBounds(clampWindow(nextRaw, this.areas(), cursor));
+        }
+        break;
       case 'drag-end':
         if (surface !== 'pet') throw Error('Only pet can drag');
-        this.drag = undefined; this.savePosition(); this.roam.notifyUserInteraction(18_000); break;
+        {
+          const pet = this.windows.get('pet');
+          const hadDrag = Boolean(this.drag);
+          this.drag = undefined;
+          if (pet && !pet.isDestroyed() && hadDrag) {
+            const cursor = screen.getCursorScreenPoint();
+            const resolved = resolvePetEdgeDock(pet.getBounds(), this.areas(), { cursor });
+            pet.setBounds(resolved.bounds);
+            this.dockEdge = resolved.edge;
+            this.emitDockState();
+          }
+          this.savePosition();
+          this.roam.notifyUserInteraction(18_000);
+        }
+        break;
       default: throw Error('Invalid window action');
     }
   }
@@ -250,6 +297,7 @@ export class Windows {
   }
   status(): WindowStatus { return { shortcuts: this.shortcuts, petVisible: this.windows.get('pet')?.isVisible() ?? false }; }
   typingStatus(): PetTypingState { return this.typing.getState(); }
+  petDockStatus(): PetDockState { return { edge: this.dockEdge }; }
   dailyJournalStatus(): DailyJournalSnapshot { return this.journal.getSnapshot(); }
   dailyJournalConfigure(patch: Partial<DailyJournalConfig>): DailyJournalConfig { return this.journal.configure(patch); }
   dailyReportList(): DailyReportEntry[] { return this.journal.listReports(); }
@@ -346,7 +394,13 @@ export class Windows {
         void this.syncAppIcons(preferences);
         if (pet) {
           const scale = preferences.scale ?? 1;
-          pet.setBounds(clampWindow({ ...pet.getBounds(), width: Math.max(300, Math.round(192 * scale + 72)), height: Math.max(340, Math.round(180 * scale + 168)) }, this.areas()));
+          const nextSize = { ...pet.getBounds(), width: Math.max(300, Math.round(192 * scale + 72)), height: Math.max(340, Math.round(180 * scale + 168)) };
+          if (this.dockEdge) {
+            const resolved = resolvePetEdgeDock(nextSize, this.areas(), { preserveEdge: this.dockEdge });
+            pet.setBounds(resolved.bounds);
+          } else {
+            pet.setBounds(clampWindow(nextSize, this.areas()));
+          }
           pet.setAlwaysOnTop(preferences.always_on_top ?? true);
         }
       }
@@ -361,8 +415,23 @@ export class Windows {
     this.tray.on('click', () => this.show('quick'));
     void this.syncAppIcons(this.preferences);
     for (const [key, action] of Object.entries({ 'CommandOrControl+Alt+Space': () => this.show('quick'), 'CommandOrControl+Alt+L': () => this.show('manage'), 'CommandOrControl+Alt+F': () => { void this.focusToggle(); } })) this.shortcuts[key] = globalShortcut.register(key, action);
-    const reposition = () => { const pet = this.windows.get('pet'); if (pet) { pet.setBounds(clampWindow(pet.getBounds(), this.areas())); this.savePosition(); } const quick = this.windows.get('quick'); if (quick) quick.setBounds(clampWindow(quick.getBounds(), this.areas())); };
-    screen.on('display-removed', reposition); screen.on('display-metrics-changed', reposition);
+    const reposition = () => {
+      const pet = this.windows.get('pet');
+      if (pet && !pet.isDestroyed()) {
+        if (this.dockEdge) {
+          const resolved = resolvePetEdgeDock(pet.getBounds(), this.areas(), { preserveEdge: this.dockEdge });
+          pet.setBounds(resolved.bounds);
+          this.dockEdge = resolved.edge;
+          this.emitDockState();
+        } else {
+          pet.setBounds(clampWindow(pet.getBounds(), this.areas()));
+        }
+        this.savePosition();
+      }
+      const quick = this.windows.get('quick');
+      if (quick && !quick.isDestroyed()) quick.setBounds(clampWindow(quick.getBounds(), this.areas()));
+    };
+    screen.on('display-added', reposition); screen.on('display-removed', reposition); screen.on('display-metrics-changed', reposition);
     this.journal.start();
     this.timer = setInterval(() => { void this.refresh(); }, 1000);
   }

@@ -13,6 +13,10 @@ export interface PetAtlasHint {
   cols?: number;
   rows?: number;
 }
+export type PetDockEdge = 'left' | 'right' | null;
+export interface PetDockState {
+  edge: PetDockEdge;
+}
 export interface PetRoamState {
   phase: 'idle' | 'walking' | 'peeking' | 'musing';
   facing: 'left' | 'right';
@@ -161,11 +165,13 @@ export interface ComputerUseSnapshot {
 export interface DesktopAPI {
   onVoiceStop(listener: () => void): () => void;
   onPetRoam(listener: (state: PetRoamState) => void): () => void;
+  onPetDock(listener: (state: PetDockState) => void): () => void;
   onPetTyping(listener: (state: PetTypingState) => void): () => void;
   onAppUpdate(listener: (state: AppUpdateState) => void): () => void;
   onDailyReportReady(listener: (entry: DailyReportEntry) => void): () => void;
   onComputerUseState(listener: (state: ComputerUseLiveState) => void): () => void;
   typingStatus(): Promise<PetTypingState>;
+  petDockStatus(): Promise<PetDockState>;
   requestTypingKeyAccess(): Promise<{ granted: boolean }>;
   updateStatus(): Promise<AppUpdateState>;
   checkForUpdates(): Promise<AppUpdateState>;

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetRoamState, PetTypingState } from '../../shared/desktop-api';
+import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetDockState, PetRoamState, PetTypingState } from '../../shared/desktop-api';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
 const api: DesktopAPI = {
@@ -8,6 +8,11 @@ const api: DesktopAPI = {
     const handler = (_event: Electron.IpcRendererEvent, state: PetRoamState) => listener(state);
     ipcRenderer.on('pet:roam', handler);
     return () => { ipcRenderer.removeListener('pet:roam', handler); };
+  },
+  onPetDock: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, state: PetDockState) => listener(state);
+    ipcRenderer.on('pet:dock', handler);
+    return () => { ipcRenderer.removeListener('pet:dock', handler); };
   },
   onPetTyping: listener => {
     const handler = (_event: Electron.IpcRendererEvent, state: PetTypingState) => listener(state);
@@ -30,6 +35,7 @@ const api: DesktopAPI = {
     return () => { ipcRenderer.removeListener('computer:state', handler); };
   },
   typingStatus: () => ipcRenderer.invoke('pet:typingStatus'),
+  petDockStatus: () => ipcRenderer.invoke('pet:dockStatus'),
   requestTypingKeyAccess: () => ipcRenderer.invoke('pet:typingPermission'),
   updateStatus: () => ipcRenderer.invoke('app:updateStatus'),
   checkForUpdates: () => ipcRenderer.invoke('app:checkUpdates'),

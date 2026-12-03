@@ -177,6 +177,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('pet:atlasHint', (event, hint: unknown) => { trusted(event); return windows.setPetAtlasHint(hint); });
   ipcMain.handle('pet:appIconPreview', event => { trusted(event); return windows.appIconPreview(); });
   ipcMain.handle('pet:typingStatus', event => { trusted(event); return windows.typingStatus(); });
+  ipcMain.handle('pet:dockStatus', event => { trusted(event); return windows.petDockStatus(); });
   ipcMain.handle('pet:typingPermission', event => { trusted(event); return windows.requestTypingKeyAccess(); });
   ipcMain.handle('journal:status', event => { trusted(event); return windows.dailyJournalStatus(); });
   ipcMain.handle('journal:configure', (event, patch: unknown) => {

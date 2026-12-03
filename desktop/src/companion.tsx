@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ActivityReview, BriefingCard, CompanionNotice, CompanionPreferences, DelegationView, NotificationView, OnboardingView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
-import type { Focus, PetRoamState, PetTypedKey, PetTypingIntensity, PetTypingState, PetTypingTier } from '../../shared/desktop-api';
+import type { Focus, PetDockEdge, PetRoamState, PetTypedKey, PetTypingIntensity, PetTypingState, PetTypingTier } from '../../shared/desktop-api';
 import { errorText, request } from './api';
 import { ApprovalDialog } from './components/ApprovalDialog';
 import { Composer } from './components/Composer';
@@ -802,6 +802,8 @@ export function PetSurface() {
   const [reaction, setReaction] = useState<{ text: string; id: number; action?: 'chat' | 'daily-report' } | null>(null);
   const [reactionAnim, setReactionAnim] = useState<PetActivity | null>(null);
   const [roamState, setRoamState] = useState<PetRoamState>({ phase: 'idle', facing: 'right', eventId: 0 });
+  const [dockEdge, setDockEdge] = useState<PetDockEdge>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const [typingState, setTypingState] = useState<PetTypingState>(DEFAULT_TYPING_STATE);
   const openingRef = useRef(false);
   const retryNotice = useRef('');
@@ -876,6 +878,17 @@ export function PetSurface() {
             : pickReaction('poke', personaRef.current, recentReactions.current);
           showTransientBubble(fallback, 4400, null);
         });
+    });
+    return () => { alive = false; stop?.(); };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void window.lobuddy?.petDockStatus?.()
+      .then(initial => { if (alive && initial) setDockEdge(initial.edge); })
+      .catch(() => undefined);
+    const stop = window.lobuddy?.onPetDock?.(next => {
+      if (alive) setDockEdge(next.edge);
     });
     return () => { alive = false; stop?.(); };
   }, []);
@@ -1013,8 +1026,11 @@ export function PetSurface() {
   const roamEnabled = state.preferences.roam_enabled ?? true;
   const typingEnabled = state.preferences.typing_companion_enabled ?? true;
   const typingActive = typingEnabled && typingState.enabled && typingState.isTyping && state.activity === 'quiet';
+  const isEdgePeeking = dockEdge !== null && !typingActive && !isDragging;
   const effectiveRoam: PetRoamState['phase'] =
-    !typingActive && roamEnabled && state.activity === 'quiet' && state.focus.state !== 'focusing' ? roamState.phase : 'idle';
+    !isEdgePeeking && !typingActive && roamEnabled && state.activity === 'quiet' && state.focus.state !== 'focusing' ? roamState.phase : 'idle';
+  const effectiveFacing: 'left' | 'right' =
+    isEdgePeeking ? (dockEdge === 'right' ? 'left' : 'right') : roamState.facing;
   const effectiveTypingIntensity: PetTypingIntensity = typingActive ? typingState.intensity : 'idle';
 
   const previousHit = useRef(false);
@@ -1037,6 +1053,8 @@ export function PetSurface() {
   return (
     <div
       className="pet-surface"
+      data-dock={dockEdge ?? 'none'}
+      data-peeking={isEdgePeeking ? 'true' : 'false'}
       onPointerMove={event => {
         if (!drag.current) hit(!!(event.target as Element).closest('[data-pet-hit]'));
       }}
@@ -1179,6 +1197,7 @@ export function PetSurface() {
             if (event.button !== 0) return;
             event.currentTarget.setPointerCapture(event.pointerId);
             drag.current = { x: event.screenX, y: event.screenY, lastX: event.screenX, lastY: event.screenY, dist: 0, moved: false };
+            setIsDragging(true);
             call('drag-start');
           }}
           onPointerMove={event => {
@@ -1194,6 +1213,7 @@ export function PetSurface() {
             const moved = drag.current?.moved;
             const dist = drag.current?.dist ?? 0;
             drag.current = null;
+            setIsDragging(false);
             call('drag-end');
             if (moved) {
               if (dist > 260 && Date.now() - lastShakeAt.current > 45_000) {
@@ -1214,14 +1234,14 @@ export function PetSurface() {
               }, 220);
             }
           }}
-          onPointerCancel={() => { drag.current = null; call('drag-end'); }}
+          onPointerCancel={() => { drag.current = null; setIsDragging(false); call('drag-end'); }}
           onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') call('chat'); }}
         >
           <PetSprite
             preferences={state.preferences}
             activity={displayActivity}
             roaming={effectiveRoam}
-            facing={roamState.facing}
+            facing={effectiveFacing}
             typingIntensity={effectiveTypingIntensity}
           />
           <PetDeskKeyboard

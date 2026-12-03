@@ -790,3 +790,111 @@
 }
 
 
+
+
+/* ==================== Left / Right Screen-Edge Docking & Head-Peek ==================== */
+
+.pet-surface {
+  overflow: hidden;
+  transition: padding 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pet-surface .pet-touch {
+  transition: transform 320ms cubic-bezier(0.22, 1.18, 0.36, 1);
+  transform-origin: 50% 62%;
+  will-change: transform;
+}
+
+.pet-surface[data-dock="left"] {
+  align-items: flex-start;
+  padding-left: 30px;
+  padding-right: 10px;
+}
+
+.pet-surface[data-dock="right"] {
+  align-items: flex-end;
+  padding-right: 30px;
+  padding-left: 10px;
+}
+
+.pet-surface[data-dock="left"] .pet-bubble-space {
+  justify-content: flex-start;
+  padding-left: 8px;
+}
+
+.pet-surface[data-dock="right"] .pet-bubble-space {
+  justify-content: flex-end;
+  padding-right: 8px;
+}
+
+.pet-surface[data-dock="left"][data-peeking="true"] {
+  padding-left: 0;
+}
+
+.pet-surface[data-dock="right"][data-peeking="true"] {
+  padding-right: 0;
+}
+
+/* Tuck body behind left/right screen edge so ONLY the curious tilted head peeks out */
+.pet-surface[data-dock="left"][data-peeking="true"] .pet-touch {
+  transform: translateX(-44%) rotate(58deg);
+  animation: pet-edge-peek-left 3.6s ease-in-out infinite;
+}
+
+.pet-surface[data-dock="left"][data-peeking="true"] .pet-stage:hover .pet-touch {
+  animation: none;
+  transform: translateX(-32%) rotate(45deg);
+}
+
+.pet-surface[data-dock="right"][data-peeking="true"] .pet-touch {
+  transform: translateX(44%) rotate(-58deg);
+  animation: pet-edge-peek-right 3.6s ease-in-out infinite;
+}
+
+.pet-surface[data-dock="right"][data-peeking="true"] .pet-stage:hover .pet-touch {
+  animation: none;
+  transform: translateX(32%) rotate(-45deg);
+}
+
+/* Hide floating status label while peeking so only the cute head appears on the edge */
+.pet-surface[data-peeking="true"] .pet-label {
+  opacity: 0;
+  max-height: 0;
+  margin-top: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* Keep quick action strip cleanly inside the screen when hovering a peeking pet */
+.pet-surface[data-dock="left"][data-peeking="true"] .pet-quick-strip {
+  left: 56px;
+  right: auto;
+  transform: none;
+}
+
+.pet-surface[data-dock="right"][data-peeking="true"] .pet-quick-strip {
+  right: 56px;
+  left: auto;
+  transform: none;
+}
+
+@keyframes pet-edge-peek-left {
+  0%, 100% {
+    transform: translateX(-45%) rotate(56deg);
+  }
+  50% {
+    transform: translateX(-41%) rotate(62deg);
+  }
+}
+
+@keyframes pet-edge-peek-right {
+  0%, 100% {
+    transform: translateX(45%) rotate(-56deg);
+  }
+  50% {
+    transform: translateX(41%) rotate(-62deg);
+  }
+}
