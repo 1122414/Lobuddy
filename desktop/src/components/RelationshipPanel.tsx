@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ChatMessage, RelationView } from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
+import { DEFAULT_PAGE_SIZE, PaginationBar, usePagination } from './Pagination';
 import { Actions, Card, Disclosure, Empty, Field, Group, Row } from './ui';
 
 export function RelationshipPanel() {
@@ -17,13 +18,17 @@ export function RelationshipPanel() {
   const act = async (fn: () => Promise<unknown>) => { setBusy(true); setError(''); try { await fn(); await refresh(); setSelected(null); setSources([]); } catch (reason) { setError(errorText(reason)); } finally { setBusy(false); } };
   const choose = async (value: RelationView) => { setSelected(value); setContent(value.content); setDeleteHistory(false); setSources([]); try { setSources(await request('relationship.sources', { relation_id: value.id })); } catch (reason) { setError(errorText(reason)); } };
   const visible = items.filter(item => ['active', 'pending'].includes(item.status));
+  const pager = usePagination(visible, DEFAULT_PAGE_SIZE);
   return <Card label="她记住的我" title="她记住的我" description="明确偏好会自然留下；推测先向你确认。你随时可以纠正或让她忘记。"
     actions={<button className="secondary-btn" disabled={busy} onClick={() => void act(refresh)}>刷新相处记忆</button>}>
     <div className="rows"><Row label="允许从相处中学习"><input type="checkbox" checked={enabled} disabled={busy} onChange={event => { const next = event.target.checked; setEnabled(next); void act(async () => { try { return await request('relationship.configure', { enabled: next }); } catch (reason) { setEnabled(!next); throw reason; } }); }} /></Row></div>
     {error && <p role="alert" className="error">{error}</p>}
-    {visible.length ? <div className="card-grid">{(['preference', 'shared', 'inferred'] as const).map(kind => { const group = visible.filter(item => item.kind === kind); return <Group key={kind} title={kind === 'shared' ? '共同经历' : kind === 'inferred' ? '待确认的理解' : '偏好与边界'}>
-      {group.length ? <div className="item-list">{group.map(item => <button key={item.id} className={`item ${selected?.id === item.id ? 'selected' : ''}`} disabled={busy} onClick={() => void choose(item)}>{item.status === 'pending' ? '待确认 · ' : ''}{item.content || '敏感内容：点开查看来源后决定'}</button>)}</div> : <p className="quiet">暂无</p>}
-    </Group>; })}</div> : <Empty>还没有相处记忆。聊过的原文和已经记住的事情是分开的。</Empty>}
+    {visible.length ? <>
+      <div className="item-list">{pager.pageItems.map(item => <button key={item.id} className={`item ${selected?.id === item.id ? 'selected' : ''}`} disabled={busy} onClick={() => void choose(item)}>
+        <span className="item-head"><span className="item-title">{item.status === 'pending' ? '待确认 · ' : ''}{item.content || '敏感内容：点开查看来源后决定'}</span><small className="quiet">{item.kind === 'shared' ? '共同经历' : item.kind === 'inferred' ? '待确认理解' : '偏好与边界'}</small></span>
+      </button>)}</div>
+      <PaginationBar page={pager.page} totalPages={pager.totalPages} total={pager.total} pageSize={pager.pageSize} onChange={pager.setPage} />
+    </> : <Empty>还没有相处记忆。聊过的原文和已经记住的事情是分开的。</Empty>}
     {selected && <Group title={selected.key} description={`${selected.reason} · 第 ${selected.revision} 版 · ${selected.scope === 'global' ? '跨会话' : '仅来源会话'}`}>
       <Field label="修正相处记忆"><textarea value={content} maxLength={1000} onChange={event => setContent(event.target.value)} /></Field>
       <Actions><button className="primary" disabled={busy || !content.trim()} onClick={() => void act(() => request('relationship.edit', { relation_id: selected.id, content }))}>保存修正</button>

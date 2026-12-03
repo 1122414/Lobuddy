@@ -1,5 +1,11 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { CompanionPreferences } from '../../../shared/desktop-protocol';
+import type {
+  BriefingCard,
+  CompanionPreferences,
+  NotificationView,
+  WatchItem,
+  WatchSourceKind,
+} from '../../../shared/desktop-protocol';
 import type {
   DailyActivityCategory,
   DailyJournalConfig,
@@ -8,8 +14,9 @@ import type {
   DailyReportDocument,
   DailyReportEntry,
 } from '../../../shared/desktop-api';
-import { CompanionAvatar } from './CompanionAvatar';
+import { errorText, request } from '../api';
 import { Icon } from './Icon';
+import { DEFAULT_PAGE_SIZE, PaginationBar, usePagination } from './Pagination';
 
 const CATEGORY_COLORS: Record<DailyActivityCategory, string> = {
   编程开发: '#60a5fa',
@@ -25,42 +32,21 @@ function formatDuration(seconds: number): string {
   if (mins < 60) return `${mins} 分钟`;
   const h = Math.floor(mins / 60);
   const m = mins % 60;
-  return m === 0 ? `${h} 小时` : `${h} 小时 ${m} 分`;
+  return m === 0 ? `${h} 小时` : `${h}h ${m}m`;
 }
 
-function formatShortTime(iso?: string): string {
-  if (!iso) return '';
-  try {
-    return new Date(iso).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-  } catch {
-    return '';
-  }
-}
-
-function formatDayLabel(day: string): string {
+function formatDayHeading(day: string): string {
   const parts = day.split('-').map(Number);
   if (parts.length !== 3 || parts.some(Number.isNaN)) return day;
   const date = new Date(parts[0]!, parts[1]! - 1, parts[2]!);
-  const today = new Date();
-  const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const md = `${parts[1]}月${parts[2]}日`;
   const weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()] ?? '';
-  return day === todayStr ? `今天 · ${md}` : `${md} ${weekday}`;
+  return `${parts[1]} 月 ${parts[2]} 日，${weekday}`;
 }
 
-function peakHourLabel(hourlySeconds: number[], hourlyKeystrokes: number[]): string {
-  let bestIdx = -1;
-  let bestScore = 0;
-  for (let h = 0; h < 24; h++) {
-    const score = (hourlySeconds[h] ?? 0) + (hourlyKeystrokes[h] ?? 0) * 0.4;
-    if (score > bestScore) {
-      bestScore = score;
-      bestIdx = h;
-    }
-  }
-  if (bestIdx < 0) return '等待记录';
-  const next = (bestIdx + 1) % 24;
-  return `${String(bestIdx).padStart(2, '0')}:00–${String(next).padStart(2, '0')}:00`;
+function formatShortDay(day: string): string {
+  const parts = day.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(Number.isNaN)) return day;
+  return `${parts[1]}月${parts[2]}日`;
 }
 
 function renderInlineMarkdown(text: string): ReactNode[] {
@@ -117,11 +103,6 @@ function isTableSeparator(line: string): boolean {
   return /^\|?(\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$/.test(trimmed);
 }
 
-/**
- * Zero-dependency editorial GFM Markdown renderer tailored for personal butler daily reports.
- * Supports headings, callout blockquotes, GFM tables, checklists, bullet lists, dividers,
- * sub-footers, inline bold/italic/code, and safe external links.
- */
 function DailyMarkdownView({ markdown }: { markdown: string }) {
   const blocks = useMemo(() => {
     const lines = markdown.replace(/\r\n/g, '\n').split('\n');
@@ -133,35 +114,19 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
       const raw = lines[i] ?? '';
       const trimmed = raw.trim();
 
-      if (!trimmed) {
-        i++;
-        continue;
-      }
-
-      if (/^---+$/.test(trimmed)) {
-        out.push(<hr key={key++} className="daily-md-hr" />);
-        i++;
-        continue;
-      }
+      if (!trimmed) { i++; continue; }
+      if (/^---+$/.test(trimmed)) { out.push(<hr key={key++} className="daily-md-hr" />); i++; continue; }
 
       const subMatch = trimmed.match(/^<sub>([\s\S]+?)<\/sub>$/i);
-      if (subMatch) {
-        out.push(<p key={key++} className="daily-md-footer-note">{renderInlineMarkdown(subMatch[1]!)}</p>);
-        i++;
-        continue;
-      }
+      if (subMatch) { out.push(<p key={key++} className="daily-md-footer-note">{renderInlineMarkdown(subMatch[1]!)}</p>); i++; continue; }
 
       const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
       if (headingMatch) {
         const level = headingMatch[1]!.length;
         const content = renderInlineMarkdown(headingMatch[2]!);
-        if (level === 1) {
-          out.push(<h1 key={key++} className="daily-md-h1">{content}</h1>);
-        } else if (level === 2) {
-          out.push(<h2 key={key++} className="daily-md-h2">{content}</h2>);
-        } else {
-          out.push(<h3 key={key++} className="daily-md-h3">{content}</h3>);
-        }
+        if (level === 1) out.push(<h1 key={key++} className="daily-md-h1">{content}</h1>);
+        else if (level === 2) out.push(<h2 key={key++} className="daily-md-h2">{content}</h2>);
+        else out.push(<h3 key={key++} className="daily-md-h3">{content}</h3>);
         i++;
         continue;
       }
@@ -174,9 +139,7 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
         }
         out.push(
           <blockquote key={key++} className="daily-md-callout">
-            {quoteLines.map((ql, idx) => (
-              <p key={idx}>{renderInlineMarkdown(ql)}</p>
-            ))}
+            {quoteLines.map((ql, idx) => <p key={idx}>{renderInlineMarkdown(ql)}</p>)}
           </blockquote>,
         );
         continue;
@@ -195,20 +158,10 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
         out.push(
           <div key={key++} className="daily-md-table-wrap">
             <table className="daily-md-table">
-              <thead>
-                <tr>
-                  {headers.map((head, hIdx) => (
-                    <th key={hIdx}>{renderInlineMarkdown(head)}</th>
-                  ))}
-                </tr>
-              </thead>
+              <thead><tr>{headers.map((head, hIdx) => <th key={hIdx}>{renderInlineMarkdown(head)}</th>)}</tr></thead>
               <tbody>
                 {rows.map((row, rIdx) => (
-                  <tr key={rIdx}>
-                    {headers.map((_, cIdx) => (
-                      <td key={cIdx}>{renderInlineMarkdown(row[cIdx] ?? '')}</td>
-                    ))}
-                  </tr>
+                  <tr key={rIdx}>{headers.map((_, cIdx) => <td key={cIdx}>{renderInlineMarkdown(row[cIdx] ?? '')}</td>)}</tr>
                 ))}
               </tbody>
             </table>
@@ -229,9 +182,7 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
           <ul key={key++} className="daily-md-checklist">
             {items.map((item, idx) => (
               <li key={idx} className={item.checked ? 'is-checked' : ''}>
-                <span className="daily-md-checkbox" aria-hidden="true">
-                  {item.checked ? <Icon name="check" size={12} /> : null}
-                </span>
+                <span className="daily-md-checkbox" aria-hidden="true">{item.checked ? <Icon name="check" size={12} /> : null}</span>
                 <span>{renderInlineMarkdown(item.text)}</span>
               </li>
             ))}
@@ -250,15 +201,12 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
         }
         out.push(
           <ul key={key++} className="daily-md-list">
-            {items.map((item, idx) => (
-              <li key={idx}>{renderInlineMarkdown(item)}</li>
-            ))}
+            {items.map((item, idx) => <li key={idx}>{renderInlineMarkdown(item)}</li>)}
           </ul>,
         );
         continue;
       }
 
-      // Paragraph
       const paraLines: string[] = [];
       while (i < lines.length) {
         const lineTrim = (lines[i] ?? '').trim();
@@ -270,9 +218,7 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
           || /^[-*]\s+/.test(lineTrim)
           || /^<sub>/i.test(lineTrim)
           || (lineTrim.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1] ?? ''))
-        ) {
-          break;
-        }
+        ) break;
         paraLines.push(lineTrim);
         i++;
       }
@@ -289,10 +235,11 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
 
 export function DailyReportPanel({
   companionName,
-  companionPreferences,
+  onNavigateInbox,
 }: {
   companionName: string;
   companionPreferences: CompanionPreferences;
+  onNavigateInbox?: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<DailyJournalSnapshot | null>(null);
   const [reports, setReports] = useState<DailyReportEntry[]>([]);
@@ -306,13 +253,32 @@ export function DailyReportPanel({
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
+  // Quiet top whisper bar (unread notifications) + bottom footprint / watchlist tabs
+  const [notifications, setNotifications] = useState<NotificationView[]>([]);
+  const [watchItems, setWatchItems] = useState<WatchItem[]>([]);
+  const [feedCards, setFeedCards] = useState<BriefingCard[]>([]);
+  const [bottomTab, setBottomTab] = useState<'footprint' | 'watchlist' | 'archive'>('footprint');
+  const [showWatchForm, setShowWatchForm] = useState(false);
+  const [watchTitle, setWatchTitle] = useState('');
+  const [watchKind, setWatchKind] = useState<WatchSourceKind>('rss_atom');
+  const [watchTarget, setWatchTarget] = useState('');
+  const [watchBusy, setWatchBusy] = useState(false);
+
+  const loadAux = async () => {
+    const [n, watches, cards] = await Promise.all([
+      request('notification.list', {}).catch(() => [] as NotificationView[]),
+      request('watchlist.list', {}).catch(() => [] as WatchItem[]),
+      request('briefing.feed.list', { status: 'all', limit: 60 }).catch(() => [] as BriefingCard[]),
+    ]);
+    setNotifications(n);
+    setWatchItems(watches);
+    setFeedCards(cards);
+  };
+
   const loadListAndStatus = async (preferDay?: string) => {
     const api = window.lobuddy;
     if (!api?.dailyJournalStatus || !api?.dailyReportList) return;
-    const [status, list] = await Promise.all([
-      api.dailyJournalStatus(),
-      api.dailyReportList(),
-    ]);
+    const [status, list] = await Promise.all([api.dailyJournalStatus(), api.dailyReportList()]);
     setSnapshot(status);
     setReports(list);
     const targetDay = preferDay || selectedDay || list[0]?.day || status.today.day;
@@ -327,20 +293,18 @@ export function DailyReportPanel({
 
   useEffect(() => {
     let alive = true;
-    void loadListAndStatus().catch(err => {
-      if (alive) setError(err instanceof Error ? err.message : '加载每日报告失败');
+    void Promise.all([loadListAndStatus(), loadAux()]).catch(err => {
+      if (alive) setError(err instanceof Error ? err.message : '加载今日简报失败');
     });
 
     const stopReady = window.lobuddy?.onDailyReportReady?.(entry => {
       if (!alive) return;
-      setNotice(`已生成 ${entry.day} 个人管家日报：${entry.headline}`);
+      setNotice(`已生成 ${entry.day} 管家日报：${entry.headline}`);
       void loadListAndStatus(entry.day).catch(() => undefined);
     });
 
     const timer = setInterval(() => {
-      void window.lobuddy?.dailyJournalStatus?.()
-        .then(status => { if (alive && status) setSnapshot(status); })
-        .catch(() => undefined);
+      void window.lobuddy?.dailyJournalStatus?.().then(status => { if (alive && status) setSnapshot(status); }).catch(() => undefined);
     }, 10_000);
 
     return () => {
@@ -349,6 +313,17 @@ export function DailyReportPanel({
       stopReady?.();
     };
   }, []);
+
+  const allDays = useMemo(() => {
+    const days = reports.map(r => r.day);
+    if (snapshot?.today.day && !days.includes(snapshot.today.day)) {
+      return [snapshot.today.day, ...days];
+    }
+    return days;
+  }, [reports, snapshot]);
+
+  const currentDay = selectedDay || allDays[0] || snapshot?.today.day || '';
+  const dayIdx = allDays.indexOf(currentDay);
 
   const selectDay = async (day: string) => {
     setSelectedDay(day);
@@ -370,13 +345,8 @@ export function DailyReportPanel({
       const generated = await window.lobuddy.dailyReportGenerate(day);
       setDoc(generated);
       setSelectedDay(generated.entry.day);
-      setNotice(`已生成并保存 ${generated.entry.day} 的 Markdown 日报（${generated.narrativeSource === 'ai' ? 'AI 管家深度总结' : '本地智能整理'}）。`);
-      const [status, list] = await Promise.all([
-        window.lobuddy.dailyJournalStatus(),
-        window.lobuddy.dailyReportList(),
-      ]);
-      setSnapshot(status);
-      setReports(list);
+      setNotice(`已刷新 ${generated.entry.day} 的 Markdown 简报`);
+      await loadListAndStatus(generated.entry.day);
     } catch (err) {
       setError(err instanceof Error ? err.message : '生成每日报告失败');
     } finally {
@@ -391,7 +361,7 @@ export function DailyReportPanel({
     try {
       const updated = await window.lobuddy.dailyJournalConfigure(patch);
       setSnapshot(prev => (prev ? { ...prev, config: updated } : prev));
-      setNotice(`个人管家记录设置已保存（每日 ${updated.reportTime} 自动生成日报）。`);
+      setNotice(`记录设置已保存（每晚 ${updated.reportTime} 自动生成）`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存设置失败');
     } finally {
@@ -404,14 +374,83 @@ export function DailyReportPanel({
     try {
       await navigator.clipboard.writeText(doc.markdown);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(false), 1800);
     } catch {
-      setError('无法写入剪贴板，请切换到源码视图手动复制。');
+      setError('无法写入剪贴板，请切换到源码复制。');
+    }
+  };
+
+  const markNoticeRead = async (id: string) => {
+    try {
+      const updated = await request('notification.read', { notification_id: id });
+      setNotifications(list => list.map(n => (n.id === updated.id ? updated : n)));
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const createWatch = async () => {
+    if (!watchTitle.trim() || !watchTarget.trim() || watchBusy) return;
+    setWatchBusy(true);
+    setError('');
+    try {
+      const saved = await request('watchlist.save', {
+        title: watchTitle.trim(),
+        domain: '通用',
+        keywords: [],
+        sources: [{ kind: watchKind, target: watchTarget.trim(), label: watchTitle.trim() }],
+        enabled: true,
+      });
+      setWatchTitle('');
+      setWatchTarget('');
+      setShowWatchForm(false);
+      await request('watchlist.refresh', { watch_id: saved.id }).catch(() => null);
+      await loadAux();
+      setNotice('已加入关注速报并完成首次检查');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setWatchBusy(false);
+    }
+  };
+
+  const refreshWatchlist = async () => {
+    if (watchBusy) return;
+    setWatchBusy(true);
+    setError('');
+    try {
+      const res = await request('watchlist.refresh', {});
+      await loadAux();
+      setNotice(`已检查 ${res.refreshed} 项关注，新增 ${res.added} 条动态`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setWatchBusy(false);
+    }
+  };
+
+  const archiveFeedCard = async (card: BriefingCard) => {
+    setWatchBusy(true);
+    try {
+      await request('knowledge.archive', {
+        card_id: card.id,
+        title: card.title,
+        summary: card.summary || card.title,
+        url: card.url || undefined,
+        source_label: card.watch_title || card.source_label || undefined,
+      });
+      setFeedCards(list => list.map(c => (c.id === card.id ? { ...c, status: 'saved' } : c)));
+      setNotice(`已存入知识库：「${card.title}」`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setWatchBusy(false);
     }
   };
 
   const activeStats: DailyJournalDayStats | null = doc?.stats ?? snapshot?.today ?? null;
-  const isViewingToday = Boolean(snapshot && (!selectedDay || selectedDay === snapshot.today.day));
+  const unreadNotifs = notifications.filter(item => !['read', 'cancelled', 'missed'].includes(item.status || 'pending'));
+
   const categoryTotals = useMemo(() => {
     if (!activeStats) return [] as Array<{ category: DailyActivityCategory; seconds: number; percent: number }>;
     const map = new Map<DailyActivityCategory, number>();
@@ -429,430 +468,449 @@ export function DailyReportPanel({
       }));
   }, [activeStats]);
 
-  const maxHourlyScore = useMemo(() => {
-    if (!activeStats) return 1;
-    let max = 1;
-    for (let h = 0; h < 24; h++) {
-      const score = (activeStats.hourlySeconds[h] ?? 0) + (activeStats.hourlyKeystrokes[h] ?? 0) * 0.25;
-      if (score > max) max = score;
-    }
-    return max;
+  // Unified footprint items (apps + websites), 10 per page
+  const footprintRows = useMemo(() => {
+    if (!activeStats) return [] as Array<{ id: string; kind: 'app' | 'web'; name: string; sub: string; seconds: number; keys?: number; color: string }>;
+    const appRows = activeStats.apps.map(a => ({
+      id: `app-${a.name}`,
+      kind: 'app' as const,
+      name: a.name,
+      sub: a.category,
+      seconds: a.seconds,
+      keys: a.keystrokes,
+      color: CATEGORY_COLORS[a.category],
+    }));
+    const webRows = activeStats.websites.map(w => ({
+      id: `web-${w.host}`,
+      kind: 'web' as const,
+      name: w.host,
+      sub: w.title && w.title !== w.host ? w.title : '公开网页',
+      seconds: w.seconds,
+      color: '#34d399',
+    }));
+    return [...appRows, ...webRows].sort((a, b) => b.seconds - a.seconds);
   }, [activeStats]);
 
-  const topApps = (activeStats?.apps ?? []).slice(0, 6);
-  const topAppSeconds = Math.max(1, topApps[0]?.seconds ?? 1);
-  const topSites = (activeStats?.websites ?? []).slice(0, 6);
-  const topSiteSeconds = Math.max(1, topSites[0]?.seconds ?? 1);
+  const footprintPager = usePagination(footprintRows, DEFAULT_PAGE_SIZE, currentDay);
+  const feedPager = usePagination(feedCards, DEFAULT_PAGE_SIZE);
+  const archivePager = usePagination(reports, DEFAULT_PAGE_SIZE);
+
+  const topTwoApps = (activeStats?.apps ?? []).slice(0, 2).map(a => a.name).join(' · ');
 
   return (
-    <section className="management-panel page page-wide daily-report-page" aria-label="个人管家每日报告">
-      {/* Editorial Hero Header */}
-      <header className="card daily-hero-card">
-        <div className="daily-hero-main">
-          <div className="daily-hero-identity">
-            <CompanionAvatar preferences={companionPreferences} name={companionName} size="md" />
-            <div>
-              <div className="daily-hero-eyebrow-row">
-                <span className={`daily-live-pill ${snapshot?.config.enabled ? 'is-live' : 'is-paused'}`}>
-                  <span className="daily-live-dot" aria-hidden="true" />
-                  {snapshot?.config.enabled
-                    ? `自动记录中 · 每晚 ${snapshot.config.reportTime} 生成日报`
-                    : '自动记录已暂停'}
-                </span>
-                {snapshot?.currentApp && snapshot.config.enabled && (
-                  <span className="daily-context-pill">
-                    <Icon name="monitor" size={12} />
-                    当前：{snapshot.currentApp}
-                    {snapshot.currentWebsite ? ` · ${snapshot.currentWebsite}` : ''}
-                  </span>
-                )}
+    <section className="editorial-canvas daily-editorial-page" aria-label="今日简报">
+      {/* Editorial Date Masthead + Whisper-quiet inline telemetry */}
+      <header className="editorial-masthead">
+        <div className="editorial-masthead-top">
+          <h1 className="editorial-serif-title">{currentDay ? formatDayHeading(currentDay) : `${companionName} 的今日简报`}</h1>
+          <div className="editorial-masthead-actions">
+            {allDays.length > 1 && (
+              <div className="date-stepper">
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={dayIdx < 0 || dayIdx >= allDays.length - 1}
+                  title="前一天"
+                  onClick={() => { if (dayIdx >= 0 && dayIdx + 1 < allDays.length) void selectDay(allDays[dayIdx + 1]!); }}
+                >
+                  <Icon name="chevron-left" size={14} />
+                </button>
+                <span className="date-stepper-label">{formatShortDay(currentDay)}</span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={dayIdx <= 0}
+                  title="后一天"
+                  onClick={() => { if (dayIdx > 0) void selectDay(allDays[dayIdx - 1]!); }}
+                >
+                  <Icon name="chevron-right" size={14} />
+                </button>
               </div>
-              <h2 className="daily-hero-title">
-                {doc ? doc.entry.title : `${companionName} 的个人管家日报`}
-              </h2>
-              <p className="daily-hero-subtitle">
-                {doc
-                  ? doc.entry.headline
-                  : `后台静默记录每日应用时长、打字节奏与浏览网页（敏感域名自动脱敏），每天 ${snapshot?.config.reportTime ?? '20:00'} 为你生成精美 Markdown 总结。`}
-              </p>
-            </div>
-          </div>
-
-          <div className="daily-hero-actions">
+            )}
             <button
               type="button"
-              className="primary"
+              className="secondary-btn small"
               disabled={generating}
               onClick={() => { void generateNow(snapshot?.today.day); }}
             >
-              <Icon name="sparkles" size={15} />
-              <span>{generating ? '管家撰写中…' : (doc && isViewingToday ? '刷新今日报告' : '立即生成今日报告')}</span>
+              {generating ? '撰写中…' : '刷新报告'}
             </button>
             <button
               type="button"
-              className={showSettings ? 'ghost active' : 'ghost'}
+              className={showSettings ? 'icon-btn active' : 'icon-btn'}
+              title="记录设置"
+              aria-label="记录设置"
               onClick={() => setShowSettings(v => !v)}
             >
               <Icon name="sliders" size={15} />
-              <span>记录设置</span>
             </button>
           </div>
         </div>
 
-        {/* Collapsible Settings Drawer */}
-        {showSettings && snapshot && (
-          <div className="daily-settings-panel">
-            <div className="daily-settings-grid">
-              <label className="daily-setting-toggle">
-                <input
-                  type="checkbox"
-                  checked={snapshot.config.enabled}
-                  disabled={savingConfig}
-                  onChange={e => { void updateConfig({ enabled: e.target.checked }); }}
-                />
-                <span>
-                  <strong>启用全天自动记录与定时生成</strong>
-                  <small>空闲超 90 秒自动暂停计时，保护隐私仅存于本地</small>
-                </span>
-              </label>
-
-              <label className="daily-setting-time">
-                <span>每日自动生成时间</span>
-                <input
-                  type="time"
-                  value={snapshot.config.reportTime}
-                  disabled={savingConfig}
-                  onChange={e => { void updateConfig({ reportTime: e.target.value }); }}
-                />
-              </label>
-            </div>
-
-            <div className="daily-settings-checks">
-              <label>
-                <input
-                  type="checkbox"
-                  checked={snapshot.config.trackApps}
-                  disabled={savingConfig || !snapshot.config.enabled}
-                  onChange={e => { void updateConfig({ trackApps: e.target.checked }); }}
-                />
-                <span>前台应用与时长</span>
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={snapshot.config.trackTyping}
-                  disabled={savingConfig || !snapshot.config.enabled}
-                  onChange={e => { void updateConfig({ trackTyping: e.target.checked }); }}
-                />
-                <span>打字按键数与峰值手速（不记录明文密码）</span>
-              </label>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={snapshot.config.trackWebsites}
-                  disabled={savingConfig || !snapshot.config.enabled}
-                  onChange={e => { void updateConfig({ trackWebsites: e.target.checked }); }}
-                />
-                <span>浏览器网页域名与标题（银行/登录页自动脱敏）</span>
-              </label>
-            </div>
-
-            <div className="daily-settings-foot">
-              <span className="quiet">Markdown 报告目录：<code>{snapshot.reportsDir}</code></span>
-              <button
-                type="button"
-                className="ghost small"
-                onClick={() => { void window.lobuddy?.dailyReportOpenFolder?.().catch(() => undefined); }}
-              >
-                在访达中打开目录
-              </button>
-            </div>
-            {snapshot.browserAutomationNote && (
-              <p className="daily-settings-hint">{snapshot.browserAutomationNote}</p>
-            )}
-          </div>
-        )}
+        {/* Single quiet metadata line instead of 4-card KPI grid */}
+        <div className="editorial-telemetry">
+          {activeStats ? (
+            <>
+              <span>活跃 <strong>{formatDuration(activeStats.activeSeconds)}</strong></span>
+              <span className="sep">·</span>
+              <span>敲击 <strong>{activeStats.totalKeystrokes.toLocaleString()}</strong> 次</span>
+              {topTwoApps && (
+                <>
+                  <span className="sep">·</span>
+                  <span>主阵地 <strong>{topTwoApps}</strong></span>
+                </>
+              )}
+              <span className="sep">·</span>
+              <span>
+                {snapshot?.config.enabled
+                  ? `每晚 ${snapshot.config.reportTime} 自动归档`
+                  : '自动记录已暂停'}
+              </span>
+            </>
+          ) : (
+            <span>正在后台静默记录你的日常足迹…</span>
+          )}
+        </div>
       </header>
+
+      {/* Collapsible Recording Settings */}
+      {showSettings && snapshot && (
+        <div className="quiet-form-sheet daily-settings-panel">
+          <div className="daily-settings-grid">
+            <label className="daily-setting-toggle">
+              <input
+                type="checkbox"
+                checked={snapshot.config.enabled}
+                disabled={savingConfig}
+                onChange={e => { void updateConfig({ enabled: e.target.checked }); }}
+              />
+              <span>
+                <strong>启用全天自动记录与定时成文</strong>
+                <small>空闲超 90 秒自动暂停，隐私数据仅存于本地</small>
+              </span>
+            </label>
+            <label className="daily-setting-time">
+              <span>每日生成时间</span>
+              <input
+                type="time"
+                value={snapshot.config.reportTime}
+                disabled={savingConfig}
+                onChange={e => { void updateConfig({ reportTime: e.target.value }); }}
+              />
+            </label>
+          </div>
+          <div className="daily-settings-checks">
+            <label>
+              <input type="checkbox" checked={snapshot.config.trackApps} disabled={savingConfig || !snapshot.config.enabled} onChange={e => { void updateConfig({ trackApps: e.target.checked }); }} />
+              <span>前台应用时长</span>
+            </label>
+            <label>
+              <input type="checkbox" checked={snapshot.config.trackTyping} disabled={savingConfig || !snapshot.config.enabled} onChange={e => { void updateConfig({ trackTyping: e.target.checked }); }} />
+              <span>打字次数与节奏（不录明文）</span>
+            </label>
+            <label>
+              <input type="checkbox" checked={snapshot.config.trackWebsites} disabled={savingConfig || !snapshot.config.enabled} onChange={e => { void updateConfig({ trackWebsites: e.target.checked }); }} />
+              <span>公开网页轨迹（自动脱敏）</span>
+            </label>
+          </div>
+          <div className="daily-settings-foot">
+            <span className="quiet">报告目录：<code>{snapshot.reportsDir}</code></span>
+            <button type="button" className="ghost-link" onClick={() => { void window.lobuddy?.dailyReportOpenFolder?.().catch(() => undefined); }}>
+              在访达中打开
+            </button>
+          </div>
+        </div>
+      )}
 
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice-banner" role="status">{notice}</p>}
 
-      {/* Date Switcher Bar */}
-      <div className="daily-date-strip" role="tablist" aria-label="日报历史日期">
-        {snapshot && !reports.some(r => r.day === snapshot.today.day) && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={selectedDay === snapshot.today.day}
-            className={selectedDay === snapshot.today.day ? 'daily-date-pill active' : 'daily-date-pill'}
-            onClick={() => { void selectDay(snapshot.today.day); }}
-          >
-            <span>{formatDayLabel(snapshot.today.day)}</span>
-            <small>实时统计中</small>
-          </button>
-        )}
-        {reports.map(entry => (
-          <button
-            key={entry.day}
-            type="button"
-            role="tab"
-            aria-selected={selectedDay === entry.day}
-            className={selectedDay === entry.day ? 'daily-date-pill active' : 'daily-date-pill'}
-            onClick={() => { void selectDay(entry.day); }}
-          >
-            <span>{formatDayLabel(entry.day)}</span>
-            <small>{entry.activeMinutes} 分 · {entry.totalKeystrokes.toLocaleString()} 键</small>
-          </button>
-        ))}
-      </div>
-
-      {/* KPI Metrics Dashboard */}
-      {activeStats && (
-        <div className="daily-kpi-grid">
-          <div className="daily-kpi-card">
-            <span className="daily-kpi-label"><Icon name="clock" size={14} /> 桌面活跃时长</span>
-            <strong className="daily-kpi-value">{formatDuration(activeStats.activeSeconds)}</strong>
-            <small>已识别 {activeStats.apps.length} 个应用</small>
+      {/* Whisper-quiet Pending Notice Bar (for unread notifications) */}
+      {unreadNotifs.length > 0 && (
+        <div className="whisper-notice">
+          <div className="whisper-notice-main">
+            <span className="status-dot tone-warning" aria-hidden="true" />
+            <span>{unreadNotifs[0]!.text}{unreadNotifs.length > 1 ? `（另有 ${unreadNotifs.length - 1} 条待查看）` : ''}</span>
           </div>
-          <div className="daily-kpi-card">
-            <span className="daily-kpi-label"><Icon name="progress" size={14} /> 今日敲击按键</span>
-            <strong className="daily-kpi-value">{activeStats.totalKeystrokes.toLocaleString()}</strong>
-            <small>{activeStats.peakKpm > 0 ? `峰值手速 ${activeStats.peakKpm} 次/分` : '随时开始记录节奏'}</small>
-          </div>
-          <div className="daily-kpi-card">
-            <span className="daily-kpi-label"><Icon name="focus" size={14} /> 管家协作与专注</span>
-            <strong className="daily-kpi-value">
-              {doc ? `${doc.focusMinutes} 分钟` : `${activeStats.websites.length} 个站点`}
-            </strong>
-            <small>
-              {doc
-                ? `对话 ${doc.chatSessions} 段 · 完成托付 ${doc.completedDelegations} 项`
-                : '生成日报时自动汇总对话与专注'}
-            </small>
-          </div>
-          <div className="daily-kpi-card">
-            <span className="daily-kpi-label"><Icon name="moon" size={14} /> 最高产黄金时段</span>
-            <strong className="daily-kpi-value">
-              {peakHourLabel(activeStats.hourlySeconds, activeStats.hourlyKeystrokes)}
-            </strong>
-            <small>
-              {doc ? `生成于 ${formatShortTime(doc.entry.generatedAt)}` : `自动汇报 ${snapshot?.config.reportTime ?? '20:00'}`}
-            </small>
+          <div className="whisper-notice-actions">
+            {onNavigateInbox && (
+              <button type="button" className="ghost-link" onClick={onNavigateInbox}>查看全部</button>
+            )}
+            <button type="button" className="quiet-link" onClick={() => { void markNoticeRead(unreadNotifs[0]!.id); }}>知道了</button>
           </div>
         </div>
       )}
 
-      {/* Visual Infographics: 24-Hour Rhythm + Category Bar + Top Apps/Websites */}
-      {activeStats && (
-        <div className="daily-visuals-grid">
-          <section className="card daily-rhythm-card" aria-label="24小时活跃节律">
-            <div className="daily-card-head">
-              <h3>24 小时专注与输入节律</h3>
-              <span className="quiet">每根柱子代表该小时的桌面活跃度</span>
-            </div>
-
-            <div className="daily-hourly-chart" role="img" aria-label="24小时活跃分布柱状图">
-              {Array.from({ length: 24 }, (_, hour) => {
-                const sec = activeStats.hourlySeconds[hour] ?? 0;
-                const keys = activeStats.hourlyKeystrokes[hour] ?? 0;
-                const score = sec + keys * 0.25;
-                const pct = score > 0 ? Math.max(8, Math.round((score / maxHourlyScore) * 100)) : 3;
-                const mins = Math.round(sec / 60);
-                return (
-                  <div
-                    key={hour}
-                    className={`daily-hour-col ${score > 0 ? 'has-activity' : ''}`}
-                    title={`${String(hour).padStart(2, '0')}:00–${String((hour + 1) % 24).padStart(2, '0')}:00 · 活跃 ${mins} 分钟 · 敲击 ${keys.toLocaleString()} 次`}
-                  >
-                    <div className="daily-hour-track">
-                      <div className="daily-hour-bar" style={{ height: `${pct}%` }} />
-                    </div>
-                    <span className="daily-hour-label">
-                      {hour % 3 === 0 ? `${String(hour).padStart(2, '0')}` : ''}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {categoryTotals.length > 0 && (
-              <div className="daily-category-wrap">
-                <div className="daily-category-bar">
-                  {categoryTotals.map(item => (
-                    <div
-                      key={item.category}
-                      className="daily-category-seg"
-                      style={{
-                        width: `${item.percent}%`,
-                        backgroundColor: CATEGORY_COLORS[item.category],
-                      }}
-                      title={`${item.category}：${formatDuration(item.seconds)} (${item.percent}%)`}
-                    />
-                  ))}
-                </div>
-                <div className="daily-category-legend">
-                  {categoryTotals.map(item => (
-                    <span key={item.category} className="daily-legend-item">
-                      <i style={{ backgroundColor: CATEGORY_COLORS[item.category] }} />
-                      {item.category} <strong>{item.percent}%</strong>
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-
-          <div className="daily-rankings-grid">
-            <section className="card daily-rank-card">
-              <div className="daily-card-head">
-                <h3>高频应用分布</h3>
-                <span className="quiet">时长 + 按键归属</span>
-              </div>
-              {topApps.length === 0 ? (
-                <p className="quiet">正在后台静默采集中，切换常用软件后会自动展示。</p>
-              ) : (
-                <div className="daily-rank-list">
-                  {topApps.map(app => {
-                    const pct = Math.max(6, Math.round((app.seconds / topAppSeconds) * 100));
-                    return (
-                      <div key={app.name} className="daily-rank-item">
-                        <div className="daily-rank-row">
-                          <span className="daily-rank-name">
-                            <strong>{app.name}</strong>
-                            <em
-                              className="daily-cat-tag"
-                              style={{ borderColor: CATEGORY_COLORS[app.category], color: CATEGORY_COLORS[app.category] }}
-                            >
-                              {app.category}
-                            </em>
-                          </span>
-                          <span className="daily-rank-meta">
-                            {formatDuration(app.seconds)}
-                            {app.keystrokes > 0 ? ` · ${app.keystrokes.toLocaleString()} 键` : ''}
-                          </span>
-                        </div>
-                        <div className="daily-rank-bar-bg">
-                          <div
-                            className="daily-rank-bar-fill"
-                            style={{ width: `${pct}%`, backgroundColor: CATEGORY_COLORS[app.category] }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            <section className="card daily-rank-card">
-              <div className="daily-card-head">
-                <h3>浏览网页轨迹</h3>
-                <span className="quiet">自动脱敏隐私域名</span>
-              </div>
-              {topSites.length === 0 ? (
-                <p className="quiet">
-                  {snapshot?.browserAutomationNote || '今日暂未记录到公开网页浏览（打开 Safari / Chrome / Arc / Edge / Brave 后自动统计）。'}
-                </p>
-              ) : (
-                <div className="daily-rank-list">
-                  {topSites.map(site => {
-                    const pct = Math.max(6, Math.round((site.seconds / topSiteSeconds) * 100));
-                    return (
-                      <div key={site.host} className="daily-rank-item">
-                        <div className="daily-rank-row">
-                          <span className="daily-rank-name">
-                            <strong>{site.host}</strong>
-                            {site.title && site.title !== site.host && (
-                              <span className="daily-site-title">{site.title}</span>
-                            )}
-                          </span>
-                          <span className="daily-rank-meta">{formatDuration(site.seconds)}</span>
-                        </div>
-                        <div className="daily-rank-bar-bg">
-                          <div
-                            className="daily-rank-bar-fill"
-                            style={{ width: `${pct}%`, backgroundColor: '#34d399' }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-          </div>
-        </div>
-      )}
-
-      {/* Gorgeous Rendered Markdown Paper */}
-      <section className="card daily-paper-card" aria-label="Markdown 日报正文">
-        <div className="daily-paper-toolbar">
-          <div className="daily-paper-meta">
-            <Icon name="journal" size={16} />
-            <strong>{doc ? `${doc.entry.day}.md` : `${selectedDay || snapshot?.today.day || '今日'}.md`}</strong>
-            {doc && (
-              <span className="daily-source-badge">
-                {doc.narrativeSource === 'ai' ? 'AI 管家深度撰写' : '本地智能排版'}
-              </span>
-            )}
-          </div>
-          <div className="daily-paper-actions">
-            {doc && (
-              <>
-                <div className="segmented-tabs" role="group" aria-label="报告查看模式">
-                  <button
-                    type="button"
-                    className={viewMode === 'rendered' ? 'pill-btn active' : 'pill-btn'}
-                    onClick={() => setViewMode('rendered')}
-                  >
-                    精美排版
-                  </button>
-                  <button
-                    type="button"
-                    className={viewMode === 'raw' ? 'pill-btn active' : 'pill-btn'}
-                    onClick={() => setViewMode('raw')}
-                  >
-                    Markdown 源码
-                  </button>
-                </div>
-                <button type="button" className="ghost small" onClick={() => { void copyMarkdown(); }}>
-                  {copied ? '已复制 .md' : '复制 Markdown'}
-                </button>
-                <button
-                  type="button"
-                  className="ghost small"
-                  onClick={() => { void window.lobuddy?.dailyReportOpenFolder?.(doc.entry.day).catch(() => undefined); }}
-                >
-                  打开本地文件
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-
+      {/* Editorial Markdown Report */}
+      <section className="editorial-paper" aria-label="每日报告正文">
         {doc ? (
-          viewMode === 'rendered' ? (
-            <DailyMarkdownView markdown={doc.markdown} />
-          ) : (
-            <pre className="daily-md-raw"><code>{doc.markdown}</code></pre>
-          )
+          <>
+            <div className="editorial-paper-bar">
+              <span className="editorial-paper-badge">
+                {doc.entry.day}.md · {doc.narrativeSource === 'ai' ? 'AI 管家撰写' : '本地智能整理'}
+              </span>
+              <div className="editorial-paper-tools">
+                <button type="button" className="quiet-link" onClick={() => setViewMode(m => (m === 'rendered' ? 'raw' : 'rendered'))}>
+                  {viewMode === 'rendered' ? '源码' : '排版'}
+                </button>
+                <button type="button" className="quiet-link" onClick={() => { void copyMarkdown(); }}>
+                  {copied ? '已复制' : '复制'}
+                </button>
+                <button type="button" className="quiet-link" onClick={() => { void window.lobuddy?.dailyReportOpenFolder?.(doc.entry.day).catch(() => undefined); }}>
+                  打开文件
+                </button>
+              </div>
+            </div>
+            {viewMode === 'rendered' ? (
+              <DailyMarkdownView markdown={doc.markdown} />
+            ) : (
+              <pre className="daily-md-raw"><code>{doc.markdown}</code></pre>
+            )}
+          </>
         ) : (
-          <div className="daily-empty-paper">
-            <Icon name="journal" size={32} />
-            <h3>今日日报还没到 {snapshot?.config.reportTime ?? '20:00'} 生成时间</h3>
-            <p>
-              {companionName} 正在后台默默替你统计应用、打字和网页轨迹。你可以等到今晚 {snapshot?.config.reportTime ?? '20:00'} 自动推送，也可以现在先预览生成一份！
+          <div className="editorial-empty-paper">
+            <p className="editorial-empty-title">
+              今日日报将在 {snapshot?.config.reportTime ?? '20:00'} 自动生成
             </p>
-            <button
-              type="button"
-              className="primary"
-              disabled={generating}
-              onClick={() => { void generateNow(snapshot?.today.day); }}
-            >
-              <Icon name="sparkles" size={15} />
-              <span>{generating ? '正在生成中…' : '立即生成一份今日报告'}</span>
+            <p className="quiet">
+              {companionName} 正在后台静默记录你的工作节奏，也可以现在就提前生成一份预览。
+            </p>
+            <button type="button" className="primary small" disabled={generating} onClick={() => { void generateNow(snapshot?.today.day); }}>
+              <Icon name="sparkles" size={14} />
+              <span>{generating ? '撰写中…' : '立即生成今日报告'}</span>
             </button>
           </div>
+        )}
+
+        {/* Minimal 5px Segmented Time Ribbon */}
+        {categoryTotals.length > 0 && (
+          <div className="editorial-ribbon-block">
+            <div className="editorial-ribbon-head">
+              <span>时间去向</span>
+              <span>共 {formatDuration(activeStats?.activeSeconds ?? 0)}</span>
+            </div>
+            <div className="editorial-ribbon-bar">
+              {categoryTotals.map(item => (
+                <div
+                  key={item.category}
+                  style={{ width: `${item.percent}%`, backgroundColor: CATEGORY_COLORS[item.category] }}
+                  title={`${item.category} · ${formatDuration(item.seconds)} (${item.percent}%)`}
+                />
+              ))}
+            </div>
+            <div className="editorial-ribbon-legend">
+              {categoryTotals.map(item => (
+                <span key={item.category}>
+                  <i style={{ backgroundColor: CATEGORY_COLORS[item.category] }} />
+                  {item.category} {formatDuration(item.seconds)}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Quiet Bottom Tabs: Footprint | Watchlist | Archive (ALL paginated 10/page) */}
+      <section className="hairline-section">
+        <div className="editorial-subtabs">
+          <div className="editorial-subtab-list" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={bottomTab === 'footprint'}
+              className={bottomTab === 'footprint' ? 'quiet-tab active' : 'quiet-tab'}
+              onClick={() => setBottomTab('footprint')}
+            >
+              今日足迹（{footprintRows.length}）
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={bottomTab === 'watchlist'}
+              className={bottomTab === 'watchlist' ? 'quiet-tab active' : 'quiet-tab'}
+              onClick={() => setBottomTab('watchlist')}
+            >
+              关注速报（{feedCards.length}）
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={bottomTab === 'archive'}
+              className={bottomTab === 'archive' ? 'quiet-tab active' : 'quiet-tab'}
+              onClick={() => setBottomTab('archive')}
+            >
+              历史日报（{reports.length}）
+            </button>
+          </div>
+
+          {bottomTab === 'watchlist' && (
+            <div className="editorial-subtab-tools">
+              <button type="button" className="quiet-link" disabled={watchBusy} onClick={() => { void refreshWatchlist(); }}>
+                {watchBusy ? '刷新中…' : '刷新动态'}
+              </button>
+              <button type="button" className="quiet-link" onClick={() => setShowWatchForm(v => !v)}>
+                {showWatchForm ? '收起' : '+ 添加关注'}
+              </button>
+            </div>
+          )}
+        </div>
+
+        {bottomTab === 'footprint' && (
+          footprintRows.length > 0 ? (
+            <>
+              <div className="hairline-list">
+                {footprintPager.pageItems.map(row => (
+                  <div key={row.id} className="footprint-row">
+                    <span className="footprint-dot" style={{ backgroundColor: row.color }} />
+                    <span className="footprint-name">{row.name}</span>
+                    <span className="footprint-sub">{row.sub}</span>
+                    <span className="footprint-meta">
+                      {formatDuration(row.seconds)}
+                      {row.keys && row.keys > 0 ? ` · ${row.keys.toLocaleString()} 键` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+              <PaginationBar
+                page={footprintPager.page}
+                totalPages={footprintPager.totalPages}
+                total={footprintPager.total}
+                pageSize={footprintPager.pageSize}
+                onChange={footprintPager.setPage}
+              />
+            </>
+          ) : (
+            <p className="quiet-inline">正在后台静默记录，使用其他软件或浏览器后会在这里呈现。</p>
+          )
+        )}
+
+        {bottomTab === 'watchlist' && (
+          <div className="watchlist-drawer-body">
+            {showWatchForm && (
+              <form
+                className="quiet-form-sheet"
+                onSubmit={e => {
+                  e.preventDefault();
+                  void createWatch();
+                }}
+              >
+                <div className="fields">
+                  <label>
+                    <span>关注主题</span>
+                    <input required value={watchTitle} onChange={e => setWatchTitle(e.target.value)} placeholder="例如：OpenAI 动态 / GitHub 发布" />
+                  </label>
+                  <label>
+                    <span>信息源类型</span>
+                    <select value={watchKind} onChange={e => setWatchKind(e.target.value as WatchSourceKind)}>
+                      <option value="rss_atom">RSS / Atom</option>
+                      <option value="web_search">公开检索</option>
+                      <option value="github_releases">GitHub 发布</option>
+                    </select>
+                  </label>
+                  <label className="field-wide">
+                    <span>订阅链接 / 关键词 / 仓库名</span>
+                    <input required value={watchTarget} onChange={e => setWatchTarget(e.target.value)} placeholder="https://... 或 owner/repo" />
+                  </label>
+                </div>
+                <div className="actions">
+                  <button type="submit" className="primary small" disabled={watchBusy}>添加并抓取</button>
+                  <button type="button" className="secondary-btn small" onClick={() => setShowWatchForm(false)}>取消</button>
+                </div>
+              </form>
+            )}
+
+            {watchItems.length > 0 && (
+              <div className="watch-pills-strip">
+                {watchItems.map(w => (
+                  <span key={w.id} className="watch-pill">
+                    <span>{w.title}</span>
+                    <button
+                      type="button"
+                      aria-label={`移除 ${w.title}`}
+                      onClick={() => {
+                        void request('watchlist.delete', { watch_id: w.id }).then(() => loadAux()).catch(e => setError(errorText(e)));
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {feedCards.length > 0 ? (
+              <>
+                <div className="hairline-list">
+                  {feedPager.pageItems.map(card => (
+                    <article key={card.id} className="feed-hairline-row">
+                      <div className="feed-hairline-main">
+                        <button
+                          type="button"
+                          className="feed-title-link"
+                          onClick={() => {
+                            if (card.url) void window.lobuddy?.openExternal(card.url).catch(() => undefined);
+                          }}
+                        >
+                          {card.title}
+                        </button>
+                        <span className="footprint-sub">
+                          {card.watch_title || card.source_label || '关注速报'}
+                          {card.summary ? ` · ${card.summary}` : ''}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="quiet-link"
+                        disabled={watchBusy}
+                        onClick={() => { void archiveFeedCard(card); }}
+                      >
+                        {card.status === 'saved' ? '已存知识库' : '存知识库'}
+                      </button>
+                    </article>
+                  ))}
+                </div>
+                <PaginationBar
+                  page={feedPager.page}
+                  totalPages={feedPager.totalPages}
+                  total={feedPager.total}
+                  pageSize={feedPager.pageSize}
+                  onChange={feedPager.setPage}
+                />
+              </>
+            ) : (
+              <p className="quiet-inline">暂无关注速报动态，点右上角「+ 添加关注」订阅你关心的博客、项目或关键词。</p>
+            )}
+          </div>
+        )}
+
+        {bottomTab === 'archive' && (
+          reports.length > 0 ? (
+            <>
+              <div className="hairline-list">
+                {archivePager.pageItems.map(entry => (
+                  <button
+                    key={entry.day}
+                    type="button"
+                    className={`footprint-row clickable${entry.day === currentDay ? ' active' : ''}`}
+                    onClick={() => { void selectDay(entry.day); }}
+                  >
+                    <span className="footprint-name">{formatDayHeading(entry.day)}</span>
+                    <span className="footprint-sub">{entry.headline}</span>
+                    <span className="footprint-meta">{entry.activeMinutes} 分 · {entry.totalKeystrokes.toLocaleString()} 键</span>
+                  </button>
+                ))}
+              </div>
+              <PaginationBar
+                page={archivePager.page}
+                totalPages={archivePager.totalPages}
+                total={archivePager.total}
+                pageSize={archivePager.pageSize}
+                onChange={archivePager.setPage}
+              />
+            </>
+          ) : (
+            <p className="quiet-inline">还没有历史日报归档。</p>
+          )
         )}
       </section>
     </section>

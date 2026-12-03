@@ -1,39 +1,32 @@
 import { useEffect, useState } from 'react';
 import { useCompanion } from './companion';
 import { ApprovalDialog } from './components/ApprovalDialog';
-import { BriefingOverview } from './components/BriefingOverview';
+import { BriefingInboxPanel } from './components/BriefingInboxPanel';
 import { CompanionPanel, FocusPanel } from './components/CompanionPanel';
 import { CompanionshipPanel } from './components/CompanionshipPanel';
 import { Composer } from './components/Composer';
 import { Conversation } from './components/Conversation';
 import { DailyReportPanel } from './components/DailyReportPanel';
-import { DelegationsPanel } from './components/DelegationsPanel';
-import { HistoryPanel } from './components/HistoryPanel';
+import { Icon } from './components/Icon';
 import { KnowledgePanel, type Page } from './components/KnowledgePanel';
-import { NotificationsPanel } from './components/NotificationsPanel';
 import { OnboardingWizard } from './components/OnboardingWizard';
-import { ProgressPanel } from './components/ProgressPanel';
+import { ProfileAuditDrawer } from './components/ProfileAuditDrawer';
 import { ProjectsPanel, ProjectSelector } from './components/ProjectsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { pageToSpace, Sidebar, type SpaceId } from './components/Sidebar';
-import { active, TaskList } from './components/TaskList';
+import { active } from './components/TaskList';
 import { useDesktop } from './useDesktop';
 import { useEngagement } from './useEngagement';
 
 const SUB_TABS: Partial<Record<SpaceId, Array<{ id: Page; label: string }>>> = {
   briefing: [
-    { id: 'briefing', label: '概览' },
-    { id: 'daily-report', label: '每日报告' },
-    { id: 'notifications', label: '通知' },
-    { id: 'delegations', label: '托付给她的事' },
-    { id: 'tasks', label: '任务' },
+    { id: 'daily-report', label: '今日简报' },
+    { id: 'delegations', label: '待办与托付' },
   ],
   profile: [
-    { id: 'memory', label: '记忆' },
-    { id: 'projects', label: '最近与我们' },
-    { id: 'skills', label: '技能' },
-    { id: 'history', label: '历史' },
-    { id: 'progress', label: '成长' },
+    { id: 'memory', label: '关于我' },
+    { id: 'projects', label: '项目空间' },
+    { id: 'skills', label: '她的能力' },
   ],
   companion: [
     { id: 'appearance', label: '外观' },
@@ -49,12 +42,31 @@ const SPACE_TITLES: Record<Exclude<SpaceId, 'chat'>, string> = {
   settings: '设置',
 };
 
+function normalizePage(page: Page): Page {
+  if (page === 'briefing') return 'daily-report';
+  if (page === 'tasks' || page === 'notifications') return 'delegations';
+  if (page === 'history' || page === 'progress') return 'memory';
+  return page;
+}
+
 export function App() {
   const state = useDesktop();
   const companion = useCompanion();
   const [page, setPage] = useState<Page>('chat');
   const [editingOnboarding, setEditingOnboarding] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [auditInitialTab, setAuditInitialTab] = useState<'growth' | 'history'>('growth');
   useEngagement(page === 'chat');
+
+  const navigate = (nextPage: Page) => {
+    if (nextPage === 'history' || nextPage === 'progress') {
+      setPage('memory');
+      setAuditInitialTab(nextPage === 'history' ? 'history' : 'growth');
+      setAuditOpen(true);
+      return;
+    }
+    setPage(nextPage);
+  };
 
   useEffect(() => {
     const consumePendingPage = () => {
@@ -87,6 +99,7 @@ export function App() {
   };
 
   const space = pageToSpace(page);
+  const activeTabPage = normalizePage(page);
   const tabs = SUB_TABS[space];
   const activeTaskCount = state.tasks.filter(active).length;
 
@@ -111,13 +124,37 @@ export function App() {
         }}
         onUpdateSession={state.updateSession}
         onDeleteSession={state.deleteSession}
-        onPage={setPage}
+        onPage={navigate}
       />
       <main>
-        <header className="page-header">
-          <div className="page-header-title">
-            <h1>{title}</h1>
+        {/* Single unified 48px macOS toolbar (zero stacked double headers) */}
+        <header className="page-header unified-topbar">
+          <div className="page-header-left">
+            {tabs ? (
+              <div className="topbar-segmented" role="tablist" aria-label={`${title}子视图`}>
+                {tabs.map(tab => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTabPage === tab.id}
+                    className={activeTabPage === tab.id ? 'seg-btn active' : 'seg-btn'}
+                    onClick={() => setPage(tab.id)}
+                  >
+                    <span>{tab.label}</span>
+                    {tab.id === 'delegations' && activeTaskCount > 0 && (
+                      <span className="seg-count">{activeTaskCount}</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="page-header-title">
+                <h1>{title}</h1>
+              </div>
+            )}
           </div>
+
           <div className="page-header-meta">
             {companion.focus.state === 'focusing' && (
               <button type="button" className="focus-pill" onClick={() => setPage('focus')}>
@@ -125,38 +162,39 @@ export function App() {
                 {String(companion.focus.seconds_remaining % 60).padStart(2, '0')}
               </button>
             )}
+            {space === 'profile' && (
+              <button
+                type="button"
+                className="topbar-util-btn"
+                onClick={() => {
+                  setAuditInitialTab('growth');
+                  setAuditOpen(true);
+                }}
+              >
+                <Icon name="clock" size={14} />
+                <span>变更与成长</span>
+              </button>
+            )}
           </div>
         </header>
 
-        {tabs && (
-          <div className="subtab-bar" role="tablist" aria-label={`${title}子视图`}>
-            {tabs.map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={page === tab.id}
-                className={page === tab.id ? 'subtab active' : 'subtab'}
-                onClick={() => setPage(tab.id)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        )}
-
         {state.error && <div className="error" role="alert">{state.error}</div>}
 
-        {page === 'briefing' ? (
-          <BriefingOverview tasks={state.tasks} onNavigate={setPage} />
-        ) : page === 'daily-report' ? (
-          <DailyReportPanel companionName={companion.name} companionPreferences={companion.preferences} />
+        {page === 'briefing' || page === 'daily-report' ? (
+          <DailyReportPanel
+            companionName={companion.name}
+            companionPreferences={companion.preferences}
+            onNavigateInbox={() => setPage('delegations')}
+          />
+        ) : page === 'delegations' || page === 'tasks' || page === 'notifications' ? (
+          <BriefingInboxPanel
+            tasks={state.tasks}
+            onCancelTask={state.cancel}
+            onSelectSession={select}
+            initialSection={page === 'notifications' ? 'notifications' : page === 'tasks' ? 'tasks' : 'delegations'}
+          />
         ) : page === 'projects' ? (
           <ProjectsPanel sessionId={state.selected} />
-        ) : page === 'notifications' ? (
-          <NotificationsPanel />
-        ) : page === 'delegations' ? (
-          <DelegationsPanel />
         ) : page === 'chat' ? (
           <div className="chat-workspace">
             {state.connected
@@ -197,12 +235,6 @@ export function App() {
               projectSlot={<ProjectSelector inline sessionId={state.selected} connected={state.connected} />}
             />
           </div>
-        ) : page === 'tasks' ? (
-          <TaskList tasks={state.tasks} onCancel={state.cancel} onSelect={select} />
-        ) : page === 'history' ? (
-          <HistoryPanel sessionId={state.selected} onSelect={select} />
-        ) : page === 'progress' ? (
-          <ProgressPanel />
         ) : page === 'companionship' ? (
           <CompanionshipPanel sessionId={state.selected} />
         ) : page === 'focus' ? (
@@ -213,13 +245,21 @@ export function App() {
           <SettingsPanel />
         ) : (
           <KnowledgePanel
-            key={page}
-            page={page}
+            key={page === 'skills' ? 'skills' : 'memory'}
+            page={page === 'skills' ? 'skills' : 'memory'}
             onboarding={companion.onboarding}
             onEditOnboarding={() => setEditingOnboarding(true)}
+            companionName={companion.name}
           />
         )}
       </main>
+      <ProfileAuditDrawer
+        open={auditOpen}
+        initialTab={auditInitialTab}
+        sessionId={state.selected}
+        onSelectSession={select}
+        onClose={() => setAuditOpen(false)}
+      />
       {editingOnboarding && companion.onboarding && (
         <OnboardingWizard
           initial={companion.onboarding}

@@ -5,6 +5,7 @@ import { activeAtmosphere, ATMOSPHERE_THEMES, readUiThemePrefs, subscribeUiPrefs
 import { CompanionAvatar } from './CompanionAvatar';
 import { Icon, type IconName } from './Icon';
 import type { Page } from './KnowledgePanel';
+import { DEFAULT_PAGE_SIZE, PaginationBar, usePagination } from './Pagination';
 
 export type SpaceId = 'chat' | 'briefing' | 'profile' | 'companion' | 'settings';
 
@@ -18,7 +19,7 @@ export function pageToSpace(page: Page): SpaceId {
 
 const primarySpaces: Array<{ id: Exclude<SpaceId, 'settings'>; defaultPage: Page; label: string; icon: IconName }> = [
   { id: 'chat', defaultPage: 'chat', label: '对话', icon: 'chat' },
-  { id: 'briefing', defaultPage: 'briefing', label: '管家简报', icon: 'briefing' },
+  { id: 'briefing', defaultPage: 'daily-report', label: '管家简报', icon: 'briefing' },
   { id: 'profile', defaultPage: 'memory', label: '记忆与画像', icon: 'profile' },
   { id: 'companion', defaultPage: 'appearance', label: '桌宠与专注', icon: 'companionship' },
 ];
@@ -167,6 +168,9 @@ export function Sidebar({
     };
   }, [sessions]);
 
+  const ungroupedPager = usePagination(activeUngrouped, DEFAULT_PAGE_SIZE);
+  const archivedPager = usePagination(archivedSessions, DEFAULT_PAGE_SIZE);
+
   const renderSessionRow = (session: ChatSession) => {
     const sid = session.id || '';
     const isSelected = sid === selected && page === 'chat';
@@ -246,7 +250,7 @@ export function Sidebar({
             title={`当前主题：${theme.name}（点击切换到「${nextTheme.name}」）`}
             onClick={cycleTheme}
           >
-            <Icon name="palette" size={16} />
+            <Icon name="palette" size={15} />
           </button>
           <button
             type="button"
@@ -255,15 +259,19 @@ export function Sidebar({
             title="唤起快速聊天"
             onClick={() => { void window.lobuddy?.windowAction('chat'); }}
           >
-            <Icon name="sparkles" size={16} />
+            <Icon name="sparkles" size={15} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn new-chat-icon-btn"
+            aria-label="新对话"
+            title="新对话"
+            onClick={onCreate}
+          >
+            <Icon name="plus" size={16} />
           </button>
         </div>
       </div>
-
-      <button type="button" className="primary new-chat" onClick={onCreate}>
-        <Icon name="plus" size={17} />
-        <span>新对话</span>
-      </button>
 
       <nav className="primary-nav" aria-label="主导航">
         {primarySpaces.map(item => (
@@ -304,7 +312,15 @@ export function Sidebar({
             );
           })}
 
-          {activeUngrouped.map(renderSessionRow)}
+          {ungroupedPager.pageItems.map(renderSessionRow)}
+          <PaginationBar
+            compact
+            page={ungroupedPager.page}
+            totalPages={ungroupedPager.totalPages}
+            total={ungroupedPager.total}
+            pageSize={ungroupedPager.pageSize}
+            onChange={ungroupedPager.setPage}
+          />
 
           {sessions.length === 0 && <p className="quiet">还没有对话</p>}
 
@@ -320,7 +336,19 @@ export function Sidebar({
                 <span>已归档</span>
                 <small>{archivedSessions.length}</small>
               </button>
-              {showArchived && archivedSessions.map(renderSessionRow)}
+              {showArchived && (
+                <>
+                  {archivedPager.pageItems.map(renderSessionRow)}
+                  <PaginationBar
+                    compact
+                    page={archivedPager.page}
+                    totalPages={archivedPager.totalPages}
+                    total={archivedPager.total}
+                    pageSize={archivedPager.pageSize}
+                    onChange={archivedPager.setPage}
+                  />
+                </>
+              )}
             </div>
           )}
         </div>

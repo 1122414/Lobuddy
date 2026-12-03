@@ -4,9 +4,11 @@ import {
   Brain,
   Check,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Compass,
+  Folder,
   FolderHeart,
   Grid2x2,
   Heart,
@@ -28,6 +30,7 @@ import {
   Sparkles,
   Square,
   Sun,
+  Target,
   Timer,
   TrendingUp,
   Workflow,
@@ -71,7 +74,10 @@ export type IconName =
   | 'clock'
   | 'journal'
   | 'search'
-  | 'chevron-right';
+  | 'chevron-left'
+  | 'chevron-right'
+  | 'folder'
+  | 'target';
 
 const icons: Record<IconName, LucideIcon> = {
   mic: Mic,
@@ -109,7 +115,10 @@ const icons: Record<IconName, LucideIcon> = {
   clock: Clock,
   journal: BookOpen,
   search: Search,
+  'chevron-left': ChevronLeft,
   'chevron-right': ChevronRight,
+  folder: Folder,
+  target: Target,
 };
 
 export function Icon({ name, size = 18, className }: { name: IconName; size?: number; className?: string }) {
