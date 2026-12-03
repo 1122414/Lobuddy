@@ -109,6 +109,8 @@ export function App() {
         onCreate={() => {
           void state.create().then(() => setPage('chat')).catch(() => undefined);
         }}
+        onUpdateSession={state.updateSession}
+        onDeleteSession={state.deleteSession}
         onPage={setPage}
       />
       <main>

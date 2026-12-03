@@ -1,16 +1,46 @@
 import sharp from 'sharp';
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { mkdir, lstat, chmod } from 'node:fs/promises';
 import { extname, isAbsolute, join } from 'node:path';
+import { promisify } from 'node:util';
 import { ImageInfoSchema, ImageReferenceSchema } from '@lobuddy/contracts';
 import { atomicPrivateWrite, readPrivate } from '../storage/files.js';
+const execFileAsync = promisify(execFile);
 const FORMATS: Record<string, string> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' };
 const EXTENSIONS: Record<string, string> = { '.png': 'png', '.jpg': 'jpeg', '.jpeg': 'jpeg', '.gif': 'gif', '.webp': 'webp' };
 const MAX_BYTES = 5 * 1024 * 1024;
+const IMAGE_OCR_JXA = `
+function run(argv) {
+  ObjC.import('Vision');
+  ObjC.import('Foundation');
+  const url = $.NSURL.fileURLWithPath(argv[0]);
+  const handler = $.VNImageRequestHandler.alloc.initWithURLOptions(url, $({}));
+  const req = $.VNRecognizeTextRequest.alloc.init;
+  req.recognitionLevel = 0;
+  req.recognitionLanguages = $(['zh-Hans', 'en-US']);
+  req.usesLanguageCorrection = true;
+  const err = Ref();
+  const ok = handler.performRequestsError($([req]), err);
+  const obs = req.results;
+  const lines = [];
+  if (ok && obs) {
+    const n = Math.min(Number(obs.count), 80);
+    for (let i = 0; i < n; i++) {
+      const cands = obs.objectAtIndex(i).topCandidates(1);
+      if (cands && Number(cands.count) > 0) {
+        const s = String(ObjC.unwrap(cands.objectAtIndex(0).string) || '').trim();
+        if (s) lines.push(s);
+      }
+    }
+  }
+  return lines.join('\\n');
+}
+`;
 export class ImageStore {
   constructor(private readonly root: string) {}
   private async decode(data: Buffer) {
-    const image = sharp(data, { limitInputPixels: 40_000_000, failOn: 'warning' });
+    const image = sharp(data, { limitInputPixels: 40_000_000, failOn: 'error' });
     const info = await image.metadata();
     if (!info.format || !FORMATS[info.format] || !info.width || !info.height || Math.max(info.width, info.height) > 16384 || info.width * info.height > 40_000_000) throw Error('图片实际格式或尺寸不符合限制');
     const preview = await image.resize(320, 320, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#000' }).jpeg({ quality: 75 }).toBuffer();
@@ -47,5 +77,19 @@ export class ImageStore {
     if (createHash('sha256').update(data).digest('hex') !== id) throw Error('图片校验失败，请重新选择');
     const { format, ...info } = await this.decode(data);
     return ImageInfoSchema.parse({ image_id: id, media_type: FORMATS[format], ...info });
+  }
+  async ocrText(id: string): Promise<string> {
+    if (process.platform !== 'darwin') return '';
+    try {
+      ImageReferenceSchema.parse({ image_id: id });
+      const filePath = join(this.root, id);
+      const { stdout } = await execFileAsync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', IMAGE_OCR_JXA, filePath], {
+        timeout: 4500,
+        maxBuffer: 256 * 1024,
+      });
+      return stdout.trim().slice(0, 2000);
+    } catch {
+      return '';
+    }
   }
 }

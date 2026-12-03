@@ -18,6 +18,8 @@ export function createStorageService(options: { data: string; workspace: string;
       'session.create': params => {
         const session = ChatSessionSchema.parse({ id: randomUUID(), title: params.title }); chat.saveSession(session); return session;
       },
+      'session.update': params => chat.updateSession(params),
+      'session.delete': params => ({ deleted: chat.deleteSession(params.session_id) }),
       'session.list': params => chat.sessions(params.limit),
       'session.history': params => chat.messages(params.session_id),
     };

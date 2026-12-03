@@ -147,6 +147,8 @@ export const requestSchemas = {
   "skill.candidate.resolve": models.CandidateResolveSchema,
   "service.health": models.EmptySchema,
   "session.create": models.SessionCreateSchema,
+  "session.update": models.SessionUpdateSchema,
+  "session.delete": models.SessionReferenceSchema,
   "session.list": models.EmptySchema,
   "session.history": models.SessionReferenceSchema,
   "turn.send": models.TurnSendSchema,

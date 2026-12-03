@@ -78,11 +78,27 @@ export const ChatSessionSchema = z.object({
   "id": unicodeString({}).default("default"),
   "pet_id": unicodeString({}).default("default"),
   "title": unicodeString({}).default("Chat History"),
+  "group": unicodeString({ max: 40 }).default(""),
+  "archived": z.boolean().default(false),
+  "pinned": z.boolean().default(false),
   "created_at": dateTimeString().default(localTimestamp),
   "updated_at": dateTimeString().default(localTimestamp),
   "messages": z.array(ChatMessageSchema).default([]),
 });
 export type ChatSession = z.infer<typeof ChatSessionSchema>;
+
+export const SessionUpdateSchema = z.strictObject({
+  "session_id": unicodeString({ min: 1, max: 128 }),
+  "title": unicodeString({ min: 1, max: 100 }).optional(),
+  "group": unicodeString({ max: 40 }).optional(),
+  "archived": z.boolean().optional(),
+  "pinned": z.boolean().optional(),
+});
+export type SessionUpdate = z.infer<typeof SessionUpdateSchema>;
+
+export const SessionDeleteResponseSchema = z.strictObject({
+  "deleted": z.boolean(),
+});
 
 export const EvolutionStageSchema = z.union([z.literal(1),z.literal(2),z.literal(3)]);
 export type EvolutionStage = z.infer<typeof EvolutionStageSchema>;

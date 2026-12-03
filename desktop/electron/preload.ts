@@ -57,6 +57,7 @@ const api: DesktopAPI = {
   configureCredential: account => ipcRenderer.invoke('credential:configure', account),
   restart: () => ipcRenderer.invoke('app:restart'),
   pickImage: () => ipcRenderer.invoke('image:pick'),
+  importImageData: base64Data => ipcRenderer.invoke('image:importData', base64Data),
   request: (method, params, id) => ipcRenderer.invoke('business:request', method, params, id),
   subscribe: listener => {
     const handler = (_event: Electron.IpcRendererEvent, event: ServiceEvent) => listener(event);

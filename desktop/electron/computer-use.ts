@@ -44,12 +44,12 @@ const SENSITIVE_URL_PATTERNS: readonly RegExp[] = [
 
 const SECURE_TEXT_PATTERN = /password|passwd|passcode|pin\b|otp|验证码|密码|口令|密保|私钥|secret/i;
 
-const BROWSER_URL_SCRIPTS: Record<string, string> = {
-  Safari: 'tell application "Safari" to if (count of windows) > 0 then return URL of current tab of front window',
-  'Google Chrome': 'tell application "Google Chrome" to if (count of windows) > 0 then return URL of active tab of front window',
-  Arc: 'tell application "Arc" to if (count of windows) > 0 then return URL of active tab of front window',
-  'Microsoft Edge': 'tell application "Microsoft Edge" to if (count of windows) > 0 then return URL of active tab of front window',
-  'Brave Browser': 'tell application "Brave Browser" to if (count of windows) > 0 then return URL of active tab of front window',
+const BROWSER_TAB_SCRIPTS: Record<string, string> = {
+  Safari: 'tell application "Safari" to if (count of windows) > 0 then return (URL of current tab of front window) & linefeed & (name of current tab of front window)',
+  'Google Chrome': 'tell application "Google Chrome" to if (count of windows) > 0 then return (URL of active tab of front window) & linefeed & (title of active tab of front window)',
+  Arc: 'tell application "Arc" to if (count of windows) > 0 then return (URL of active tab of front window) & linefeed & (title of active tab of front window)',
+  'Microsoft Edge': 'tell application "Microsoft Edge" to if (count of windows) > 0 then return (URL of active tab of front window) & linefeed & (title of active tab of front window)',
+  'Brave Browser': 'tell application "Brave Browser" to if (count of windows) > 0 then return (URL of active tab of front window) & linefeed & (title of active tab of front window)',
 };
 
 // macOS virtual keycodes (Carbon HIToolbox Events.h)
@@ -125,6 +125,7 @@ export interface WindowBounds {
 export interface ComputerObservation {
   frontApp: string;
   browserUrl?: string;
+  browserTitle?: string;
   windowBounds?: WindowBounds;
   screenWidth: number;
   screenHeight: number;
@@ -271,8 +272,9 @@ export function formatObservationText(obs: ComputerObservation): string {
   if (obs.windowBounds) {
     lines.push(`当前活动窗口位置：(${obs.windowBounds.x}, ${obs.windowBounds.y}) ${obs.windowBounds.width}x${obs.windowBounds.height}`);
   }
-  if (obs.browserUrl) {
-    lines.push(`当前公开页面：${obs.browserUrl}`);
+  if (obs.browserTitle || obs.browserUrl) {
+    const cleanUrl = obs.browserUrl ? obs.browserUrl.split('?')[0] : '';
+    lines.push(`当前已打开的公开网页：${obs.browserTitle ? `「${obs.browserTitle}」 ` : ''}${cleanUrl}（以页面实际内容与下方 OCR/元素为准，切勿仅凭 URL 参数猜测页面未加载或未登录）`);
   }
   if (obs.note) {
     lines.push(`提示：${obs.note}`);
@@ -478,6 +480,22 @@ function loadNativeMacBridge(): NativeMacBridge | null {
       const appEl = AXUIElementCreateApplication(pid);
       if (!appEl) return { elements: [] };
       try {
+        // Enable Chromium/Electron accessibility tree (Chrome, Arc, Edge, Cursor, VS Code)
+        const manualKey = makeCfStr('AXManualAccessibility');
+        const enhancedKey = makeCfStr('AXEnhancedUserInterface');
+        try {
+          const cfTruePtr = cf.symbol('kCFBooleanTrue', 'void *');
+          const cfTrue = cfTruePtr ? koffi.decode(cfTruePtr, 'void *') : null;
+          if (cfTrue) {
+            if (manualKey) AXUIElementSetAttributeValue(appEl, manualKey, cfTrue);
+            if (enhancedKey) AXUIElementSetAttributeValue(appEl, enhancedKey, cfTrue);
+          }
+        } catch {
+          // Ignore on native apps that don't support AXManualAccessibility
+        } finally {
+          if (manualKey) CFRelease(manualKey);
+          if (enhancedKey) CFRelease(enhancedKey);
+        }
         let winRef = copyAxAttr(appEl, 'AXFocusedWindow');
         if (!winRef) {
           const winsRef = copyAxAttr(appEl, 'AXWindows');
@@ -701,16 +719,22 @@ async function queryFrontAppInfo(): Promise<{ name: string; pid: number }> {
   }
 }
 
-async function queryBrowserUrl(appName: string): Promise<string | undefined> {
-  const script = BROWSER_URL_SCRIPTS[appName];
+async function queryBrowserTabInfo(appName: string): Promise<{ url: string; title: string } | undefined> {
+  const script = BROWSER_TAB_SCRIPTS[appName];
   if (!script || process.platform !== 'darwin') return undefined;
   try {
     const { stdout } = await execFileAsync('/usr/bin/osascript', ['-e', script], { timeout: 1500 });
-    const url = stdout.trim();
-    return url || undefined;
+    const [rawUrl = '', rawTitle = ''] = stdout.trim().split('\n');
+    const url = rawUrl.trim();
+    if (!url) return undefined;
+    return { url, title: rawTitle.trim().slice(0, 120) };
   } catch {
     return undefined;
   }
+}
+
+async function queryBrowserUrl(appName: string): Promise<string | undefined> {
+  return (await queryBrowserTabInfo(appName))?.url;
 }
 
 const VISION_OCR_JXA = `
@@ -749,16 +773,29 @@ function run(argv) {
 }
 `;
 
-async function recognizeScreenText(filePath: string, screenWidth: number, screenHeight: number): Promise<ObservedOcrLine[]> {
+async function recognizeScreenText(
+  filePath: string,
+  regionWidth: number,
+  regionHeight: number,
+  offsetX = 0,
+  offsetY = 0,
+): Promise<ObservedOcrLine[]> {
   if (process.platform !== 'darwin') return [];
   try {
     const { stdout } = await execFileAsync(
       '/usr/bin/osascript',
-      ['-l', 'JavaScript', '-e', VISION_OCR_JXA, filePath, String(screenWidth), String(screenHeight)],
+      ['-l', 'JavaScript', '-e', VISION_OCR_JXA, filePath, String(regionWidth), String(regionHeight)],
       { timeout: 4500, maxBuffer: 512 * 1024 },
     );
     const parsed = JSON.parse(stdout.trim() || '[]') as ObservedOcrLine[];
-    return Array.isArray(parsed) ? parsed.filter(item => item && typeof item.text === 'string' && item.text.trim()) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(item => item && typeof item.text === 'string' && item.text.trim())
+      .map(item => ({
+        text: item.text,
+        cx: Math.round(item.cx + offsetX),
+        cy: Math.round(item.cy + offsetY),
+      }));
   } catch {
     return [];
   }
@@ -768,15 +805,24 @@ async function captureScreenJpeg(
   screenWidth: number,
   screenHeight: number,
   maxWidth = 1280,
+  region?: WindowBounds,
 ): Promise<{ dataBase64: string; mediaType: 'image/jpeg'; width: number; height: number; ocrLines: ObservedOcrLine[] } | null> {
   if (process.platform !== 'darwin') return null;
   const tempPath = join(tmpdir(), `lobuddy-cu-${randomUUID()}.jpg`);
+  const useRegion = Boolean(region && region.width >= 120 && region.height >= 100);
+  const captureW = useRegion ? region!.width : screenWidth;
+  const captureH = useRegion ? region!.height : screenHeight;
+  const offsetX = useRegion ? region!.x : 0;
+  const offsetY = useRegion ? region!.y : 0;
+  const captureArgs = useRegion
+    ? ['-x', '-t', 'jpg', '-R', `${offsetX},${offsetY},${captureW},${captureH}`, tempPath]
+    : ['-x', '-t', 'jpg', tempPath];
   try {
-    await execFileAsync('/usr/sbin/screencapture', ['-x', '-t', 'jpg', tempPath], { timeout: 5000 });
+    await execFileAsync('/usr/sbin/screencapture', captureArgs, { timeout: 5000 });
     await execFileAsync('/usr/bin/sips', ['-Z', String(maxWidth), '-s', 'formatOptions', '72', tempPath], { timeout: 5000 }).catch(() => undefined);
     const [{ stdout: dims }, ocrLines] = await Promise.all([
       execFileAsync('/usr/bin/sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', tempPath], { timeout: 3000 }).catch(() => ({ stdout: '' })),
-      recognizeScreenText(tempPath, screenWidth, screenHeight),
+      recognizeScreenText(tempPath, captureW, captureH, offsetX, offsetY),
     ]);
     const wMatch = /pixelWidth:\s*(\d+)/.exec(dims);
     const hMatch = /pixelHeight:\s*(\d+)/.exec(dims);
@@ -1020,7 +1066,11 @@ export class ComputerUseController {
       };
     }
 
-    const browserUrl = await (this.options.probeBrowserUrl ?? queryBrowserUrl)(frontApp);
+    const browserTab = this.options.probeBrowserUrl
+      ? await this.options.probeBrowserUrl(frontApp).then(u => (u ? { url: u, title: '' } : undefined))
+      : await queryBrowserTabInfo(frontApp);
+    const browserUrl = browserTab?.url;
+    const browserTitle = browserTab?.title;
     if (browserUrl && isSensitiveWebsiteUrl(browserUrl)) {
       this.options.hideTargetBadge?.();
       return {
@@ -1055,7 +1105,7 @@ export class ComputerUseController {
     let image: { dataBase64: string; mediaType: 'image/jpeg'; width: number; height: number; ocrLines?: ObservedOcrLine[] } | null = null;
     let note: string | undefined;
     if (includeImage && this.config.visionMode !== 'ax_only') {
-      image = await (this.options.captureScreen ?? (() => captureScreenJpeg(screenSize.width, screenSize.height, 1280)))();
+      image = await (this.options.captureScreen ?? (() => captureScreenJpeg(screenSize.width, screenSize.height, 1280, windowBounds)))();
       if (!image) {
         note = '当前未能获取屏幕截图（可能尚未授予「屏幕录制」权限），已退化为无障碍元素树结构模式。';
       }
@@ -1074,6 +1124,7 @@ export class ComputerUseController {
     const obs: ComputerObservation = {
       frontApp,
       ...(browserUrl ? { browserUrl } : {}),
+      ...(browserTitle ? { browserTitle } : {}),
       ...(windowBounds ? { windowBounds } : {}),
       screenWidth: screenSize.width,
       screenHeight: screenSize.height,

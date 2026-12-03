@@ -1,6 +1,7 @@
-import { clipboard, powerMonitor, app, dialog, ipcMain, net, protocol, screen, session, shell, systemPreferences } from 'electron';
-import { constants, realpathSync } from 'node:fs';
+import { clipboard, nativeImage, powerMonitor, app, dialog, ipcMain, net, protocol, screen, session, shell, systemPreferences } from 'electron';
+import { constants, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import type { ComputerUseConfig, WindowAction } from '../../shared/desktop-api';
 import { Windows } from './windows';
@@ -223,12 +224,45 @@ app.whenReady().then(async () => {
     trusted(event);
     return service.request('companion.import_avatar', { path: result.filePaths[0] }, crypto.randomUUID());
   });
+  const importNormalizedPng = async (pngBytes: Buffer) => {
+    if (!pngBytes.length || pngBytes.length > 25 * 1024 * 1024) throw Error('图片无效或超过大小限制');
+    const tempPath = join(tmpdir(), `lobuddy-img-${crypto.randomUUID()}.png`);
+    try {
+      writeFileSync(tempPath, pngBytes, { mode: 0o600 });
+      return await service.request('image.import', { path: tempPath }, crypto.randomUUID());
+    } finally {
+      try { unlinkSync(tempPath); } catch { /* ignore */ }
+    }
+  };
   ipcMain.handle('image:pick', async event => {
     trusted(event);
-    const result = await dialog.showOpenDialog(windows.senderWindow(event), { title: '选择图片', properties: ['openFile'], filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }] });
+    const result = await dialog.showOpenDialog(windows.senderWindow(event), {
+      title: '选择图片',
+      properties: ['openFile'],
+      filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'bmp', 'tiff'] }],
+    });
     if (result.canceled || !result.filePaths[0]) return null;
     trusted(event);
-    return service.request('image.import', { path: result.filePaths[0] }, crypto.randomUUID());
+    const selectedPath = result.filePaths[0];
+    try {
+      return await service.request('image.import', { path: selectedPath }, crypto.randomUUID());
+    } catch {
+      // Fallback: normalize mismatched extension / HEIC / EXIF-warning images via Electron nativeImage
+      const img = nativeImage.createFromPath(selectedPath);
+      if (img.isEmpty()) throw Error('图片无法读取，请确认格式、大小和尺寸。');
+      return importNormalizedPng(img.toPNG());
+    }
+  });
+  ipcMain.handle('image:importData', async (event, base64Data: unknown) => {
+    trusted(event);
+    if (typeof base64Data !== 'string' || !base64Data.length || base64Data.length > 28_000_000) {
+      throw Error('图片数据无效');
+    }
+    const clean = base64Data.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+    const raw = Buffer.from(clean, 'base64');
+    const img = nativeImage.createFromBuffer(raw);
+    if (img.isEmpty()) throw Error('粘贴的图片无法解析');
+    return importNormalizedPng(img.toPNG());
   });
   ipcMain.handle('external:open', (event, url: unknown) => { trusted(event); return shell.openExternal(externalURL(url)); });
   service.on('event', event => {

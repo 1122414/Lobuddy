@@ -331,3 +331,33 @@ test('chat recency uses write time and malformed pet traits keep the legacy fall
     assert.equal(chat.messages('session')[0]!.created_at, '2000-01-01T00:00:00');
   } finally { store.close(); await rm(root, { recursive: true, force: true }); }
 });
+test('chat session update supports rename, pin, group, archive and cascading delete', async () => {
+  const { ChatRepository } = await import('./storage/chat.js');
+  const { ChatSessionSchema, ChatMessageSchema } = await import('@lobuddy/contracts');
+  const root = await mkdtemp(join(tmpdir(), 'lobuddy-session-org-'));
+  const store = new Store(join(root, 'lobuddy.db'), { create: true });
+  try {
+    const chat = new ChatRepository(store);
+    chat.saveSession(ChatSessionSchema.parse({ id: 's1', title: '第一个对话', created_at: '2026-01-01T00:00:00', updated_at: '2026-01-01T00:00:00' }));
+    chat.saveSession(ChatSessionSchema.parse({ id: 's2', title: '第二个对话', created_at: '2026-01-02T00:00:00', updated_at: '2026-01-02T00:00:00' }));
+    chat.saveMessage(ChatMessageSchema.parse({ id: 'm1', session_id: 's1', role: 'assistant', content: '回复', reasoning: '思考过程' }));
+    const updated = chat.updateSession({ session_id: 's1', title: '求职跟进', group: '求职', pinned: true, archived: false });
+    assert.equal(updated.title, '求职跟进');
+    assert.equal(updated.group, '求职');
+    assert.equal(updated.pinned, true);
+    assert.equal(updated.archived, false);
+    // Pinned session sorts before newer unpinned session
+    const ordered = chat.sessions(20);
+    assert.equal(ordered[0]!.id, 's1');
+    assert.equal(ordered[0]!.group, '求职');
+    // Archive & unarchive
+    const archived = chat.updateSession({ session_id: 's1', archived: true });
+    assert.equal(archived.archived, true);
+    assert.equal(chat.getSession('s1')!.archived, true);
+    // Delete cleans messages and session
+    assert.equal(chat.deleteSession('s1'), true);
+    assert.equal(chat.getSession('s1'), undefined);
+    assert.equal(chat.messages('s1').length, 0);
+    assert.equal(chat.deleteSession('s1'), false);
+  } finally { store.close(); await rm(root, { recursive: true, force: true }); }
+});

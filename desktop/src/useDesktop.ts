@@ -66,6 +66,25 @@ export function useDesktop() {
     return session.id!;
   };
   return { sessions, tasks, messages, approvals, selected, connected, error, select, create,
+    updateSession: async (session_id: string, patch: { title?: string; group?: string; archived?: boolean; pinned?: boolean }) => {
+      const updated = await perform(() => request('session.update', { session_id, ...patch }));
+      setSessions(current => {
+        const next = current.map(item => (item.id === session_id ? updated : item));
+        return next.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)));
+      });
+      return updated;
+    },
+    deleteSession: async (session_id: string) => {
+      await perform(() => request('session.delete', { session_id }));
+      setSessions(current => {
+        const remaining = current.filter(item => item.id !== session_id);
+        if (selectedRef.current === session_id) {
+          const fallback = remaining.find(item => !item.archived)?.id || remaining[0]?.id || '';
+          select(fallback);
+        }
+        return remaining;
+      });
+    },
     send: async (text: string, lane: 'foreground' | 'background', image_id?: string) => {
       const id = selectedRef.current || await create();
       // The ID belongs to this submission only. Never auto-retry an uncertain result.

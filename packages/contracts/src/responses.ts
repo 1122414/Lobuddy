@@ -150,6 +150,8 @@ export const responseSchemas = {
   "skill.candidate.resolve": z.strictObject({ "changed": z.boolean() }),
   "service.health": HealthSchema,
   "session.create": models.ChatSessionSchema,
+  "session.update": models.ChatSessionSchema,
+  "session.delete": models.SessionDeleteResponseSchema,
   "session.list": z.array(models.ChatSessionSchema),
   "session.history": z.array(models.ChatMessageSchema),
   "turn.send": models.TurnStateSchema,
