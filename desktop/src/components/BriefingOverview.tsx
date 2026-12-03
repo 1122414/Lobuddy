@@ -43,6 +43,14 @@ const sourceKindLabel: Record<WatchSourceKind, string> = {
 
 const activeDelegation = (d: DelegationView) => !['completed', 'cancelled', 'failed'].includes(d.status || 'draft');
 
+function urlHost(raw: string): string {
+  try {
+    return new URL(raw).hostname.replace(/^www\./i, '');
+  } catch {
+    return '';
+  }
+}
+
 export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; onNavigate: (page: Page) => void }) {
   const [notifications, setNotifications] = useState<NotificationView[]>([]);
   const [care, setCare] = useState<ResultsByMethod['care.get'] | null>(null);
@@ -122,7 +130,7 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
     setError('');
     setWatchNotice('');
     try {
-      await request('watchlist.save', {
+      const saved = await request('watchlist.save', {
         title: watchTitle.trim(),
         domain: watchDomain.trim() || '通用',
         keywords: [],
@@ -132,7 +140,14 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
       setWatchTitle('');
       setWatchTarget('');
       setShowWatchForm(false);
-      setWatchNotice('已加入关注清单，点击「立即刷新」即可抓取最新动态。');
+      const res = await request('watchlist.refresh', { watch_id: saved.id }).catch(() => null);
+      if (res && res.errors.length) {
+        setWatchNotice(`已加入关注清单，首次抓取暂未成功（${res.errors[0]!.reason}），稍后会自动重试。`);
+      } else if (res) {
+        setWatchNotice(`已加入关注清单并立即抓取了 ${res.added} 条动态；后续每 4 小时自动刷新并由桌宠主动推送。`);
+      } else {
+        setWatchNotice('已加入关注清单，点击「立即刷新」即可抓取最新动态。');
+      }
       await loadAll(reviewDays);
     } catch (failure) {
       setError(errorText(failure));
@@ -347,9 +362,12 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
         <div className="card-header">
           <div>
             <h3>全领域关注速报（Watchlist）</h3>
-            <small className="quiet">支持 RSS / Atom、公开检索、GitHub 发布与已开启的 B站/抖音 Media Lens 插件，所有外部内容均隔离展示。</small>
+            <small className="quiet">主动推送的数据来源：支持 RSS / Atom、公开检索、GitHub 发布与已开启的 B站/抖音插件；每 4 小时自动刷新并由桌宠空闲时主动冒泡推送，点「存知识库」可永久归档到 workspace/KNOWLEDGE.md。</small>
           </div>
           <div className="watchlist-actions">
+            <button type="button" className="ghost-link" onClick={() => onNavigate('memory')}>
+              查看知识库
+            </button>
             <button type="button" className="secondary-btn" onClick={() => setShowWatchForm(v => !v)}>
               {showWatchForm ? '收起' : '+ 新增关注'}
             </button>
@@ -477,45 +495,53 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
           </p>
         ) : (
           <div className="compact-list">
-            {feedCards.slice(0, 6).map(card => (
-              <article className="compact-row" key={card.id}>
-                <div className="compact-row-body">
-                  <span className="eyebrow">{card.watch_title || card.source_label} · {sourceKindLabel[card.source_kind]}</span>
-                  <p><strong>{card.title}</strong></p>
-                  {card.summary && <p className="feed-summary">{card.summary.slice(0, 180)}</p>}
-                  <small>{new Date(card.published_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>
-                </div>
-                <div className="feed-card-actions">
-                  {card.url && (
-                    <button type="button" className="secondary-btn" onClick={() => openCardExternal(card)}>原文</button>
-                  )}
-                  <button
-                    type="button"
-                    className="secondary-btn"
-                    disabled={busyId === card.id}
-                    onClick={() => void archiveCard(card)}
-                  >
-                    {archivedCardIds.includes(card.id) ? '已入库' : '存知识库'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost-link"
-                    disabled={busyId === card.id}
-                    onClick={() => void cardAction(card.id, card.status === 'saved' ? 'unread' : 'save')}
-                  >
-                    {card.status === 'saved' ? '已收藏' : '收藏'}
-                  </button>
-                  <button
-                    type="button"
-                    className="ghost-link"
-                    disabled={busyId === card.id}
-                    onClick={() => void cardAction(card.id, 'dismiss')}
-                  >
-                    不感兴趣
-                  </button>
-                </div>
-              </article>
-            ))}
+            {feedCards.slice(0, 6).map(card => {
+              const host = card.url ? urlHost(card.url) : '';
+              const sourceDisplay = card.source_label && host && !card.source_label.includes(host)
+                ? `${card.source_label} (${host})`
+                : card.source_label || host || sourceKindLabel[card.source_kind];
+              return (
+                <article className="compact-row" key={card.id}>
+                  <div className="compact-row-body">
+                    <span className="eyebrow">{card.watch_title || '关注动态'} · {sourceKindLabel[card.source_kind]}</span>
+                    <p><strong>{card.title}</strong></p>
+                    {card.summary && <p className="feed-summary">{card.summary.slice(0, 180)}</p>}
+                    <small>
+                      信息源：{sourceDisplay} · {new Date(card.published_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                    </small>
+                  </div>
+                  <div className="feed-card-actions">
+                    {card.url && (
+                      <button type="button" className="secondary-btn" onClick={() => openCardExternal(card)}>原文</button>
+                    )}
+                    <button
+                      type="button"
+                      className="secondary-btn"
+                      disabled={busyId === card.id}
+                      onClick={() => void archiveCard(card)}
+                    >
+                      {archivedCardIds.includes(card.id) ? '已入库' : '存知识库'}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost-link"
+                      disabled={busyId === card.id}
+                      onClick={() => void cardAction(card.id, card.status === 'saved' ? 'unread' : 'save')}
+                    >
+                      {card.status === 'saved' ? '已收藏' : '收藏'}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost-link"
+                      disabled={busyId === card.id}
+                      onClick={() => void cardAction(card.id, 'dismiss')}
+                    >
+                      不感兴趣
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
       </section>

@@ -49,6 +49,24 @@ const formatMemoryDate = (iso?: string) => {
   return date.startsWith(`${year}-`) ? date.slice(5) : date;
 };
 
+const isKnowledgeArchiveItem = (item: MemoryItem) =>
+  item.source === 'knowledge_archive' || (item.title || '').startsWith('资料 ·');
+
+function extractArchiveSource(content: string): { sourceLabel?: string; url?: string } {
+  let sourceLabel: string | undefined;
+  let url: string | undefined;
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim();
+    if (!sourceLabel && trimmed.startsWith('来源：')) {
+      sourceLabel = trimmed.slice(3).trim();
+    } else if (!url && trimmed.startsWith('链接：')) {
+      const candidate = trimmed.slice(3).trim();
+      if (/^https?:\/\//i.test(candidate)) url = candidate;
+    }
+  }
+  return { sourceLabel, url };
+}
+
 export type Page = 'briefing' | 'projects' | 'notifications' | 'delegations' | 'chat' | 'tasks' | 'memory' | 'skills' | 'history' | 'progress' | 'settings' | 'focus' | 'appearance' | 'companionship';
 
 export function KnowledgePanel({
@@ -64,7 +82,7 @@ export function KnowledgePanel({
   const [skills, setSkills] = useState<SkillRecord[]>([]);
   const [candidates, setCandidates] = useState<SkillCandidate[]>([]);
   const [query, setQuery] = useState('');
-  const [activeKind, setActiveKind] = useState<'all' | MemoryType>('all');
+  const [activeKind, setActiveKind] = useState<'all' | 'knowledge_archive' | MemoryType>('all');
   const [memory, setMemory] = useState<MemoryItem | null>(null);
   const [skill, setSkill] = useState<SkillDetail | null>(null);
   const [candidate, setCandidate] = useState<SkillCandidate | null>(null);
@@ -107,13 +125,23 @@ export function KnowledgePanel({
   const closeMemory = () => { if (busy) return; setMemory(null); setRemoving(false); };
   const filtered = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase());
   const create = () => { setNotice(''); setError(''); setRemoving(false); setCandidate(null);
-    if (isMemory) setMemory({ id: '', memory_type: activeKind === 'all' ? 'user_profile' : activeKind, title: '', content: '', source: 'manual' });
+    if (isMemory) setMemory({ id: '', memory_type: activeKind === 'all' || activeKind === 'knowledge_archive' ? 'user_profile' : activeKind, title: '', content: '', source: 'manual' });
     else setSkill({ record: { id: '', name: '', path: '', description: '' }, content: '---\nname: my-skill\ndescription: 描述适用的任务\n---\n\n## When to use\nUse this skill when the user asks for ...\n\n## Steps\n1. 描述执行步骤。\n' });
   };
+
+  const archiveItems = useMemo(
+    () => memories.filter(item => isKnowledgeArchiveItem(item) && filtered(`${item.title || ''} ${item.content}`)),
+    [memories, query],
+  );
+  const totalArchiveCount = useMemo(
+    () => memories.filter(isKnowledgeArchiveItem).length,
+    [memories],
+  );
 
   const memoryCounts = useMemo(() => {
     const counts = new Map<MemoryType, number>();
     for (const item of memories) {
+      if (isKnowledgeArchiveItem(item)) continue;
       counts.set(item.memory_type, (counts.get(item.memory_type) || 0) + 1);
     }
     return counts;
@@ -125,7 +153,9 @@ export function KnowledgePanel({
   );
 
   const memoryGroups = useMemo(() => {
+    if (activeKind === 'knowledge_archive') return [];
     const matched = memories.filter(item => {
+      if (isKnowledgeArchiveItem(item)) return false;
       if (activeKind !== 'all' && item.memory_type !== activeKind) return false;
       return filtered(`${item.title || ''} ${item.content}`);
     });
@@ -199,6 +229,75 @@ export function KnowledgePanel({
     );
   };
 
+  const archiveChapter = (activeKind === 'all' || activeKind === 'knowledge_archive') ? (
+    <section className="memory-chapter tone-accent is-wide" key="knowledge_archive">
+      <header className="memory-chapter-head">
+        <div className="memory-chapter-title-wrap">
+          <span className="memory-dot tone-accent" aria-hidden="true" />
+          <div>
+            <h3>资料知识库（本地 KNOWLEDGE.md）</h3>
+            <p>联网搜索与关注速报归档后的资料保存在 SQLite 并实时同步到本机 workspace/KNOWLEDGE.md，附带信息源链接，后续对话会自动召回。</p>
+          </div>
+        </div>
+        <span className="memory-chapter-count">{archiveItems.length}</span>
+      </header>
+      {archiveItems.length === 0 ? (
+        <div style={{ padding: '8px 4px' }}>
+          <p className="quiet">
+            {totalArchiveCount === 0
+              ? '知识库还是空的：在「管家简报 → 关注速报」点「存知识库」，或在聊天搜到新资料后让我帮你归档，就会显示在这里并生成 workspace/KNOWLEDGE.md。'
+              : '没有匹配当前搜索关键词的知识库条目。'}
+          </p>
+        </div>
+      ) : (
+        <div className="memory-entries knowledge-list">
+          {archiveItems.map(item => {
+            const meta = extractArchiveSource(item.content);
+            const dateLabel = formatMemoryDate(item.updated_at);
+            return (
+              <div
+                key={item.id}
+                className={`memory-entry knowledge-card ${memory?.id === item.id ? 'selected' : ''}`}
+                style={{ cursor: 'pointer' }}
+                onClick={() => openMemory(item)}
+              >
+                <span className="memory-entry-main">
+                  <span className="memory-entry-top">
+                    <span className="memory-entry-title">{item.title || '归档资料'}</span>
+                    {meta.sourceLabel && <Chip tone="accent">信息源 · {meta.sourceLabel}</Chip>}
+                  </span>
+                  <span className="memory-entry-body">{item.content}</span>
+                  <span className="memory-entry-meta">
+                    {dateLabel ? `归档于 ${dateLabel} · ` : ''}workspace/KNOWLEDGE.md
+                    {meta.url && (
+                      <>
+                        {' · '}
+                        <button
+                          type="button"
+                          className="ghost-link"
+                          style={{ padding: 0, fontSize: 'inherit' }}
+                          onClick={event => {
+                            event.stopPropagation();
+                            void window.lobuddy?.openExternal(meta.url!).catch(() => undefined);
+                          }}
+                        >
+                          打开信息源原文
+                        </button>
+                      </>
+                    )}
+                  </span>
+                </span>
+                <span className="memory-entry-chevron" aria-hidden="true">
+                  <Icon name="chevron-right" size={15} />
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </section>
+  ) : null;
+
   const memoryBoard = (
     <section className="memory-board" aria-label="记忆手账">
       <div className="memory-toolbar">
@@ -211,6 +310,16 @@ export function KnowledgePanel({
             onClick={() => setActiveKind('all')}
           >
             全部 <span>{memories.length}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeKind === 'knowledge_archive'}
+            className={`memory-filter-pill ${activeKind === 'knowledge_archive' ? 'active' : ''}`}
+            onClick={() => setActiveKind('knowledge_archive')}
+          >
+            <span className="memory-dot tone-accent" aria-hidden="true" />
+            资料知识库 <span>{totalArchiveCount}</span>
           </button>
           {visibleKinds.map(kind => (
             <button
@@ -232,34 +341,47 @@ export function KnowledgePanel({
             className="search-input"
             type="search"
             aria-label="筛选"
-            placeholder="查找记忆内容"
+            placeholder="查找记忆与知识库内容"
             value={query}
             onChange={event => setQuery(event.target.value)}
           />
         </div>
       </div>
 
-      {memories.length === 0 ? (
+      {activeKind === 'knowledge_archive' ? (
+        <div className="memory-single-column">
+          {archiveChapter}
+        </div>
+      ) : memories.length === 0 ? (
         <div className="memory-empty-sheet">
           <Empty title="记忆手账还是空的">
             聊天的偏好和约定会慢慢沉淀在这里，你也可以手动记下第一条。
           </Empty>
           <button type="button" className="secondary-btn" onClick={create}>添加第一条记忆</button>
         </div>
-      ) : memoryGroups.length === 0 ? (
+      ) : memoryGroups.length === 0 && archiveItems.length === 0 ? (
         <div className="memory-empty-sheet">
           <Empty title="没有找到匹配的记忆">换个关键词，或切回「全部」分类看看。</Empty>
           <button type="button" className="secondary-btn" onClick={() => { setQuery(''); setActiveKind('all'); }}>清除筛选</button>
         </div>
-      ) : memoryGroups.length === 1 ? (
-        <div className="memory-single-column">
-          {renderChapter(memoryGroups[0], memoryGroups[0].items.length > 2)}
-        </div>
       ) : (
-        <div className="memory-columns">
-          <div className="memory-column">{balancedColumns[0].map(group => renderChapter(group))}</div>
-          <div className="memory-column">{balancedColumns[1].map(group => renderChapter(group))}</div>
-        </div>
+        <>
+          {archiveChapter && (
+            <div className="memory-single-column" style={{ marginBottom: 14 }}>
+              {archiveChapter}
+            </div>
+          )}
+          {memoryGroups.length === 1 ? (
+            <div className="memory-single-column">
+              {renderChapter(memoryGroups[0], memoryGroups[0].items.length > 2)}
+            </div>
+          ) : memoryGroups.length > 1 ? (
+            <div className="memory-columns">
+              <div className="memory-column">{balancedColumns[0].map(group => renderChapter(group))}</div>
+              <div className="memory-column">{balancedColumns[1].map(group => renderChapter(group))}</div>
+            </div>
+          ) : null}
+        </>
       )}
     </section>
   );
@@ -319,6 +441,29 @@ export function KnowledgePanel({
                 <dl className="kv">
                   <dt>记录 ID</dt><dd>{memory.id}</dd>
                   <dt>来源</dt><dd>{sourceName(memory.source)}</dd>
+                  {(() => {
+                    const meta = extractArchiveSource(memory.content);
+                    return (
+                      <>
+                        {meta.sourceLabel && <><dt>信息源</dt><dd>{meta.sourceLabel}</dd></>}
+                        {meta.url && (
+                          <>
+                            <dt>原文链接</dt>
+                            <dd>
+                              <button
+                                type="button"
+                                className="ghost-link"
+                                style={{ padding: 0 }}
+                                onClick={() => void window.lobuddy?.openExternal(meta.url!).catch(() => undefined)}
+                              >
+                                {meta.url}
+                              </button>
+                            </dd>
+                          </>
+                        )}
+                      </>
+                    );
+                  })()}
                   <dt>会话 ID</dt><dd>{memory.source_session_id || '手动添加'}</dd>
                   <dt>消息 ID</dt><dd>{memory.source_message_id || '—'}</dd>
                   <dt>可信度</dt><dd>{Math.round((memory.confidence || 0) * 100)}%</dd>

@@ -102,6 +102,7 @@ test('BriefingDelivery gates Watchlist bubbles by persona, focus/DND, daily cap,
     assert.equal(first.kind, 'briefing');
     assert.equal(first.source_label, '前端与工具动态');
     assert.match(first.text, /刷到一条/);
+    assert.match(first.text, /来源：科技日报/);
     assert.match(first.text, /TypeScript 7/);
 
     // Clicking the card hands off into a session with untrusted briefing card context.

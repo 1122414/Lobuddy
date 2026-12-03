@@ -251,6 +251,7 @@ test('WatchlistService web_search uses searchWeb credentials and parses hits int
     const cards = watchlist.listCards();
     assert.equal(cards.length, 1);
     assert.equal(cards[0]!.source_kind, 'web_search');
+    assert.equal(cards[0]!.source_label, '校招资讯');
     assert.equal(cards[0]!.title, '秋招补录开放公司名单');
     assert.equal(cards[0]!.url, 'https://jobs.example.com/list');
   } finally {

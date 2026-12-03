@@ -292,6 +292,12 @@ export class WatchlistService {
       now,
     );
     const saved = this.get(id)!;
+    if (!existing && parsed.enabled) {
+      const autoState = this.autoRefreshState();
+      if (autoState.next_due_at > now) {
+        this.saveAutoRefreshState({ ...autoState, next_due_at: now });
+      }
+    }
     this.options.onChanged?.('watchlist.save');
     return saved;
   }

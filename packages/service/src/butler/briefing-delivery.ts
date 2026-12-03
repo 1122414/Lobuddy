@@ -27,16 +27,26 @@ const BriefingBubbleStateSchema = z.strictObject({
 
 type BriefingBubbleState = z.infer<typeof BriefingBubbleStateSchema>;
 
+function urlHost(raw: string): string {
+  try {
+    return new URL(raw).hostname.replace(/^www\./i, '');
+  } catch {
+    return '';
+  }
+}
+
 export function formatBriefingBubbleText(card: BriefingCard, persona: PersonaPreset): string {
-  const source = codepointSlice(sanitizeMemory(card.watch_title || card.source_label || '你关注的来源'), 24);
+  const topic = codepointSlice(sanitizeMemory(card.watch_title || card.source_label || '你关注的来源'), 24);
+  const origin = codepointSlice(sanitizeMemory(card.source_label || urlHost(card.url)), 24);
+  const originTag = origin && origin !== topic ? `（来源：${origin}）` : '';
   const title = codepointSlice(sanitizeMemory(card.title), 64);
   if (persona === 'banter') {
-    return `刚帮你刷到一条「${source}」的新动静：${title}，要展开瞅一眼不？`;
+    return `刚帮你刷到一条「${topic}」的新动静${originTag}：${title}，要展开瞅一眼不？`;
   }
   if (persona === 'calm') {
-    return `「${source}」有条新更新：${title}。需要的话点开看。`;
+    return `「${topic}」有条新更新${originTag}：${title}。需要的话点开看。`;
   }
-  return `你关注的「${source}」有新动态：${title}，要不要顺手看看？`;
+  return `你关注的「${topic}」有新动态${originTag}：${title}，要不要顺手看看？`;
 }
 
 export class BriefingDelivery {

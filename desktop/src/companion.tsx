@@ -1032,6 +1032,15 @@ export function PetSurface() {
                 <span className="bubble-badge">
                   <Icon name="briefing" size={11} />
                   速报 · {state.notice?.source_label || '关注动态'}
+                  {(() => {
+                    if (!state.notice?.url) return '';
+                    try {
+                      const host = new URL(state.notice.url).hostname.replace(/^www\./i, '');
+                      return host && !(state.notice.source_label || '').includes(host) ? ` · ${host}` : '';
+                    } catch {
+                      return '';
+                    }
+                  })()}
                 </span>
               </div>
             )}

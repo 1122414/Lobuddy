@@ -133,10 +133,10 @@ export async function fetchSourceEntries(
       signal,
       fetcher,
     });
-    const label = codepointSlice((source.label || `公开检索 · ${source.target}`).trim(), 120);
+    const fallbackLabel = codepointSlice((source.label || `公开检索 · ${source.target}`).trim(), 120);
     return result.hits.map(hit => ({
       source_kind: 'web_search' as const,
-      source_label: label,
+      source_label: codepointSlice((hit.source || fallbackLabel).trim(), 120),
       title: codepointSlice(hit.title, 200),
       summary: codepointSlice(hit.snippet, 1200),
       url: safeHttpUrl(hit.url),
