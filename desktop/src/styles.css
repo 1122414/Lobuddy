@@ -678,11 +678,19 @@ main {
   text-overflow: ellipsis;
 }
 
+.page-header-meta,
+.page-header button,
+.page-header .topbar-segmented,
+.page-header a,
+.page-header input,
+.page-header select {
+  -webkit-app-region: no-drag;
+}
+
 .page-header-meta {
   display: flex;
   align-items: center;
   gap: 8px;
-  -webkit-app-region: no-drag;
 }
 
 .focus-pill {
