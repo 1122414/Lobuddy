@@ -68,6 +68,7 @@ export const ChatMessageSchema = z.object({
   "session_id": unicodeString({}).default("default"),
   "role": unicodeString({}),
   "content": unicodeString({}),
+  "reasoning": z.union([unicodeString({}), z.null()]).default(null),
   "image_path": z.union([unicodeString({}), z.null()]).default(null),
   "created_at": dateTimeString().default(localTimestamp),
 });
@@ -430,6 +431,7 @@ export const TurnStateSchema = z.strictObject({
   "workflow_version": unicodeString({}).default(""),
   "workflow_input": z.record(z.string(), JsonValueSchema).default({}),
   "output_text": unicodeString({}).default(""),
+  "reasoning_text": unicodeString({}).default(""),
   "error": unicodeString({}).default(""),
 });
 export type TurnState = z.infer<typeof TurnStateSchema>;

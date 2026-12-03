@@ -6,6 +6,7 @@ import type { ChatMessage, CompanionPreferences, ConfigChangeRecord, OnboardingV
 import { CompanionAvatar } from './CompanionAvatar';
 import { ConfigReceiptCard } from './ConfigReceiptCard';
 import { active } from './TaskList';
+import { extractThinking, ThinkingBlock } from './ThinkingBlock';
 
 function friendGreeting(name: string, persona: PersonaPreset, hour: number): { title: string; subtitle: string; quick: string } {
   const period = hour < 6 ? 'late' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
@@ -237,28 +238,34 @@ export function Conversation({
         </div>
       )}
 
-      {messages.map(message => (
-        <article key={message.id} className={`message ${message.role}`}>
-          {message.role !== 'user' && (
-            <CompanionAvatar preferences={companionPreferences} name={companionName} size={avatarSize} />
-          )}
-          <div>
-            <div className="message-content">
-              {message.image_path && <Attachment id={message.image_path} />}
-              <Content text={message.content} />
+      {messages.map(message => {
+        const parsed = message.role === 'assistant'
+          ? extractThinking(message.content, message.reasoning)
+          : { reasoning: '', content: message.content, isUnclosedThink: false };
+        return (
+          <article key={message.id} className={`message ${message.role}`}>
+            {message.role !== 'user' && (
+              <CompanionAvatar preferences={companionPreferences} name={companionName} size={avatarSize} />
+            )}
+            <div className="message-column">
+              {parsed.reasoning && <ThinkingBlock reasoning={parsed.reasoning} />}
+              <div className="message-content">
+                {message.image_path && <Attachment id={message.image_path} />}
+                <Content text={parsed.content} />
+              </div>
+              {message.id && (receiptsByReply.get(message.id) ?? []).map(record => (
+                <ConfigReceiptCard key={record.id} record={record} onReverted={handleReverted} />
+              ))}
+              <time>
+                {message.created_at
+                  ? new Date(message.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+                  : ''}
+              </time>
+              <DelegateReminder message={message} sessionId={sessionId} />
             </div>
-            {message.id && (receiptsByReply.get(message.id) ?? []).map(record => (
-              <ConfigReceiptCard key={record.id} record={record} onReverted={handleReverted} />
-            ))}
-            <time>
-              {message.created_at
-                ? new Date(message.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-                : ''}
-            </time>
-            <DelegateReminder message={message} sessionId={sessionId} />
-          </div>
-        </article>
-      ))}
+          </article>
+        );
+      })}
 
       {live.map(task => {
         const isRunning = active(task);
@@ -281,13 +288,18 @@ export function Conversation({
             </article>
           );
         }
+        const parsedLive = extractThinking(task.output_text || '', task.reasoning_text);
+        const stillThinking = isRunning && (parsedLive.isUnclosedThink || (Boolean(parsedLive.reasoning) && !parsedLive.content));
         return (
           <article key={task.turn_id} className="message assistant message-live">
             <CompanionAvatar preferences={companionPreferences} name={companionName} size={avatarSize} thinking={isRunning} />
             <div className="live-reply-wrap">
-              {task.output_text ? (
+              {parsedLive.reasoning && (
+                <ThinkingBlock reasoning={parsedLive.reasoning} streaming={stillThinking} />
+              )}
+              {parsedLive.content ? (
                 <div className="message-content">
-                  <Content text={task.output_text} />
+                  <Content text={parsedLive.content} />
                 </div>
               ) : (
                 <div className="message-content typing-bubble" role="status" aria-label={task.lane === 'background' ? '后台处理中' : '正在回复'}>
@@ -296,7 +308,13 @@ export function Conversation({
                     <i />
                     <i />
                   </span>
-                  <span className="typing-label">{task.lane === 'background' ? '在后台帮你弄着…' : '正在想…'}</span>
+                  <span className="typing-label">
+                    {stillThinking
+                      ? '正在整理思路…'
+                      : task.lane === 'background'
+                        ? '在后台帮你弄着…'
+                        : '正在想…'}
+                  </span>
                 </div>
               )}
               {isRunning && (

@@ -28,8 +28,12 @@ export class ChatRepository {
     return messages;
   }
   messages(sessionId: string, limit = 1000): ChatMessage[] {
-    return this.decode(this.store.connection.prepare('SELECT * FROM chat_message WHERE session_id=? ORDER BY created_at ASC LIMIT ?')
-      .all(sessionId, bounded(limit, 1000)));
+    return this.decode(this.store.connection.prepare(
+      `SELECT m.*, mr.reasoning AS reasoning
+       FROM chat_message m
+       LEFT JOIN message_reasoning mr ON mr.message_id = m.id
+       WHERE m.session_id=? ORDER BY m.created_at ASC LIMIT ?`,
+    ).all(sessionId, bounded(limit, 1000)));
   }
   saveMessage(value: ChatMessage): void {
     const message = ChatMessageSchema.parse(value);
@@ -37,6 +41,11 @@ export class ChatRepository {
       this.store.run(`INSERT INTO chat_message(id,session_id,role,content,image_path,created_at) VALUES(?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET session_id=excluded.session_id,role=excluded.role,content=excluded.content,image_path=excluded.image_path,created_at=excluded.created_at`,
         message.id, message.session_id, message.role, message.content, message.image_path, message.created_at);
+      if (message.reasoning && message.reasoning.trim()) {
+        this.store.run('INSERT OR REPLACE INTO message_reasoning(message_id,reasoning) VALUES(?,?)', message.id, message.reasoning);
+      } else {
+        this.store.run('DELETE FROM message_reasoning WHERE message_id=?', message.id);
+      }
       this.store.run('UPDATE chat_session SET updated_at=? WHERE id=?', localTimestamp(), message.session_id);
     });
   }

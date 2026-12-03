@@ -74,8 +74,13 @@ export class TurnRepository {
   }
   saveReply(state: TurnState): void {
     if (state.status !== 'completed') return;
+    const replyId = `${state.turn_id}-reply`;
     this.store.run("INSERT OR IGNORE INTO chat_message(id,session_id,role,content,created_at) VALUES(?,?,'assistant',?,?)",
-      `${state.turn_id}-reply`, state.session_id, state.output_text, localTimestamp());
+      replyId, state.session_id, state.output_text, localTimestamp());
+    const reasoning = state.reasoning_text.trim();
+    if (reasoning) {
+      this.store.run('INSERT OR REPLACE INTO message_reasoning(message_id,reasoning) VALUES(?,?)', replyId, reasoning);
+    }
   }
   event(state: TurnState, kind: string, data: ServiceEvent['data']): ServiceEvent {
     const insertion = this.store.run("INSERT INTO service_event(event_json) VALUES ('{}')");

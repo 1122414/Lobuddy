@@ -15,7 +15,7 @@ import { BridgeTransport, object, text, type ObjectValue } from './transport.js'
 export const name = 'lobuddy-bridge';
 export const inject = ['agents', 'tools', 'systemPrompt', 'attachments', 'llm'];
 const toolNames = ['lobuddy_organize', 'lobuddy_digest', 'lobuddy_read_file', 'lobuddy_write_file', 'lobuddy_session_search', 'lobuddy_memory_propose', 'lobuddy_knowledge_archive', 'lobuddy_skill_read', 'lobuddy_local_resolve', 'lobuddy_local_open', 'lobuddy_exec', 'lobuddy_web_fetch', 'lobuddy_web_search', 'lobuddy_settings_read', 'lobuddy_configure', 'lobuddy_watchlist_manage', 'lobuddy_activity_review', 'lobuddy_media_inspect', 'lobuddy_delegation_manage', 'lobuddy_mcp_call'];
-type Turn = { sessionId: string; taskId: string; turnId: string; lane: string; cancelled: boolean };
+type Turn = { sessionId: string; taskId: string; turnId: string; lane: string; cancelled: boolean; hasReasoning: boolean; stepHasReasoningDelta: boolean };
 type Pending = { turn: Turn; resolve: (value: unknown) => void; reject: (error: Error) => void };
 
 export async function apply(ctx: Context): Promise<void> {
@@ -86,7 +86,7 @@ export async function apply(ctx: Context): Promise<void> {
       if (method === 'turn.send') {
         analysis.cancel();
         const turn: Turn = { sessionId: text(params.sessionId), taskId: text(params.taskId),
-          turnId: text(params.turnId), lane: text(params.lane), cancelled: false };
+          turnId: text(params.turnId), lane: text(params.lane), cancelled: false, hasReasoning: false, stepHasReasoningDelta: false };
         const input = text(params.text, 100000);
         const handle = handles.get(turn.sessionId);
         if (!handle || !bridge.connected || active.has(turn.sessionId) || seenTurns.has(turn.turnId) ||
@@ -340,6 +340,12 @@ export async function apply(ctx: Context): Promise<void> {
   ctx.on('agent/assistant-stream', ({ agent, frame }) => {
     const turn = active.get(agent.id);
     if (!turn || !bridge.connected || frame.type !== 'chunk') return;
+    if (!turn.cancelled && frame.chunk.type === 'reasoning-delta' && frame.chunk.text) {
+      if (!turn.stepHasReasoningDelta && turn.hasReasoning) emit(turn, 'reasoning.delta', { text: '\n\n' });
+      turn.stepHasReasoningDelta = true;
+      turn.hasReasoning = true;
+      emit(turn, 'reasoning.delta', { text: frame.chunk.text });
+    }
     if (!turn.cancelled && frame.chunk.type === 'text-delta') emit(turn, 'text.delta', { text: frame.chunk.text });
     if (frame.chunk.type === 'usage') emit(turn, 'usage', { usage: frame.chunk.usage });
   });
@@ -347,6 +353,12 @@ export async function apply(ctx: Context): Promise<void> {
     const turn = active.get(session.id);
     if (!turn || turn.cancelled || !bridge.connected) return;
     if (event.type === 'assistant/message') {
+      const reasoning = event.data.message.content.filter((b) => b.type === 'reasoning').map((b) => b.text).join('');
+      if (reasoning && !turn.stepHasReasoningDelta) {
+        emit(turn, 'reasoning.delta', { text: (turn.hasReasoning ? '\n\n' : '') + reasoning });
+        turn.hasReasoning = true;
+      }
+      turn.stepHasReasoningDelta = false;
       emit(turn, 'text.final', { text: event.data.message.content.filter((b) => b.type === 'text').map((b) => b.text).join('') });
     }
   });

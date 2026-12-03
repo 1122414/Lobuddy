@@ -193,6 +193,15 @@ export class TaskCoordinator {
       const effect = this.tool(job, event); job.effects.add(effect);
       void effect.finally(() => job.effects.delete(effect)).catch(() => {}); return;
     }
+    if (event.kind === 'reasoning.delta') {
+      if (typeof event.data.text !== 'string') throw new EngineError('引擎思考事件无效');
+      if (Buffer.byteLength(state.reasoning_text) + Buffer.byteLength(event.data.text) <= 262144) {
+        state.reasoning_text += event.data.text;
+        this.turns.save(state);
+      }
+      this.emit(state, event.kind, event.data);
+      return;
+    }
     if (event.kind === 'text.delta' || event.kind === 'text.final') {
       if (typeof event.data.text !== 'string') throw new EngineError('引擎文本事件无效');
       state.output_text = event.kind === 'text.delta' ? state.output_text + event.data.text : event.data.text;

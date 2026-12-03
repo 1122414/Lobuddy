@@ -3427,6 +3427,140 @@ button.item .item-body {
   gap: 16px;
 }
 
+/* ===== Collapsible Model Reasoning Block ===== */
+.message-column {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.message.user .message-column {
+  align-items: flex-end;
+}
+
+.thinking-block {
+  margin-bottom: 8px;
+  max-width: min(640px, 100%);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-subtle) 72%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  overflow: hidden;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.thinking-block:hover,
+.thinking-block.is-expanded {
+  border-color: var(--line-strong);
+}
+
+.thinking-block.is-streaming {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+}
+
+.thinking-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: color 140ms ease, background 140ms ease;
+}
+
+.thinking-toggle:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent-soft) 35%, transparent);
+}
+
+.thinking-toggle-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.thinking-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.72;
+  flex-shrink: 0;
+}
+
+.thinking-dot.pulse {
+  opacity: 1;
+  box-shadow: 0 0 8px var(--accent);
+  animation: thinking-pulse 1.3s ease-in-out infinite;
+}
+
+@keyframes thinking-pulse {
+  0%, 100% { opacity: 0.45; transform: scale(0.9); }
+  50% { opacity: 1; transform: scale(1.18); }
+}
+
+.thinking-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.thinking-label {
+  color: var(--text);
+  font-weight: 550;
+}
+
+.thinking-count {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.thinking-toggle-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.thinking-chevron {
+  transition: transform 160ms ease;
+}
+
+.thinking-block.is-expanded .thinking-chevron {
+  transform: rotate(90deg);
+}
+
+.thinking-body {
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg-elevated) 55%, transparent);
+  max-height: 340px;
+  overflow-y: auto;
+}
+
+.thinking-text {
+  padding-left: 10px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+  font-size: 12.5px;
+  line-height: 1.68;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* ===== Personal Butler Daily Report ===== */
 .daily-report-page {
   display: flex;
