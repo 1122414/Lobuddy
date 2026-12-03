@@ -87,7 +87,6 @@ const K_CG_HID_EVENT_TAP = 0;
 const K_CG_SCROLL_EVENT_UNIT_PIXEL = 0;
 const K_CG_ESC_VK = 53;
 const KILL_SWITCH_POLL_MS = 40;
-const KILL_SWITCH_MOVE_THRESHOLD_PX = 24;
 
 export const DEFAULT_COMPUTER_USE_CONFIG: ComputerUseConfig = {
   enabled: true,
@@ -138,9 +137,10 @@ export interface ComputerObservation {
 }
 
 export interface ComputerUseActionInput {
-  action: 'observe' | 'focus_app' | 'click' | 'double_click' | 'right_click' | 'move' | 'drag' | 'scroll' | 'type' | 'hotkey' | 'wait';
+  action: 'observe' | 'focus_app' | 'open_url' | 'click' | 'double_click' | 'right_click' | 'move' | 'drag' | 'scroll' | 'type' | 'hotkey' | 'wait';
   target?: 'screen' | 'front_window';
   app_name?: string;
+  url?: string;
   element_id?: number;
   x?: number;
   y?: number;
@@ -248,20 +248,18 @@ export function isForbiddenHotkey(keys: readonly string[]): boolean {
   return false;
 }
 
+/**
+ * Physical mouse movement never aborts automation because Maki operates via an
+ * independent virtual cursor (AXPress / atomic cursor-restored events).
+ * Only an intentional Esc key press (or clicking the Stop button) aborts.
+ */
 export function shouldTriggerKillSwitch(params: {
-  expectedPos: { x: number; y: number } | null;
-  actualPos: { x: number; y: number } | null;
+  expectedPos?: { x: number; y: number } | null;
+  actualPos?: { x: number; y: number } | null;
   escPressed: boolean;
   thresholdPx?: number;
-}): 'esc' | 'mouse_moved' | null {
+}): 'esc' | null {
   if (params.escPressed) return 'esc';
-  if (!params.expectedPos || !params.actualPos) return null;
-  const dx = params.actualPos.x - params.expectedPos.x;
-  const dy = params.actualPos.y - params.expectedPos.y;
-  const dist = Math.hypot(dx, dy);
-  if (dist > (params.thresholdPx ?? KILL_SWITCH_MOVE_THRESHOLD_PX)) {
-    return 'mouse_moved';
-  }
   return null;
 }
 
@@ -302,7 +300,11 @@ interface NativeMacBridge {
   isAccessibilityTrusted: () => boolean;
   isEscPressed: () => boolean;
   getMouseLocation: () => { x: number; y: number } | null;
+  warpMouse?: (x: number, y: number) => void;
   inspectAxWindow?: (pid: number) => { windowBounds?: WindowBounds; elements: ObservedUiElement[] };
+  pressAxElement?: (elementId: number) => boolean;
+  setAxElementValue?: (elementId: number, value: string) => boolean;
+  releaseAxCache?: () => void;
   moveMouse: (x: number, y: number) => void;
   clickMouse: (x: number, y: number, button: 'left' | 'right', clicks: 1 | 2) => void;
   dragMouse: (fromX: number, fromY: number, toX: number, toY: number) => Promise<void>;
@@ -343,6 +345,8 @@ function loadNativeMacBridge(): NativeMacBridge | null {
     const AXIsProcessTrusted = as.func('AXIsProcessTrusted', 'bool', []);
     const AXUIElementCreateApplication = as.func('AXUIElementCreateApplication', 'void *', ['int32']);
     const AXUIElementCopyAttributeValue = as.func('AXUIElementCopyAttributeValue', 'int32', ['void *', 'void *', '_Out_ void **']);
+    const AXUIElementPerformAction = as.func('AXUIElementPerformAction', 'int32', ['void *', 'void *']);
+    const AXUIElementSetAttributeValue = as.func('AXUIElementSetAttributeValue', 'int32', ['void *', 'void *', 'void *']);
     const AXValueGetPoint = as.func('AXValueGetValue', 'bool', ['void *', 'int32', koffi.out(koffi.pointer(CGPoint))]);
     const AXValueGetSize = as.func('AXValueGetValue', 'bool', ['void *', 'int32', koffi.out(koffi.pointer(CGSize))]);
     const CFStringCreateWithCString = cf.func('CFStringCreateWithCString', 'void *', ['void *', 'str', 'uint32']);
@@ -354,6 +358,8 @@ function loadNativeMacBridge(): NativeMacBridge | null {
     const CFArrayGetValueAtIndex = cf.func('CFArrayGetValueAtIndex', 'void *', ['void *', 'long']);
     const CFRetain = cf.func('CFRetain', 'void *', ['void *']);
     const CGEventSourceKeyState = cg.func('CGEventSourceKeyState', 'bool', ['int', 'uint16']);
+    const CGWarpMouseCursorPosition = cg.func('CGWarpMouseCursorPosition', 'int32', [CGPoint]);
+    const CGAssociateMouseAndMouseCursorPosition = cg.func('CGAssociateMouseAndMouseCursorPosition', 'int32', ['bool']);
     const CGEventCreate = cg.func('CGEventCreate', 'void *', ['void *']);
     const CGEventGetLocation = cg.func('CGEventGetLocation', CGPoint, ['void *']);
     const CGEventCreateMouseEvent = cg.func('CGEventCreateMouseEvent', 'void *', ['void *', 'uint32', CGPoint, 'uint32']);
@@ -424,7 +430,50 @@ function loadNativeMacBridge(): NativeMacBridge | null {
       };
     };
 
+    const retainedAxElements = new Map<number, unknown>();
+    const releaseAxCache = () => {
+      for (const ref of retainedAxElements.values()) {
+        try { CFRelease(ref); } catch { /* ignore */ }
+      }
+      retainedAxElements.clear();
+    };
+
+    const pressAxElement = (elementId: number): boolean => {
+      const ref = retainedAxElements.get(elementId);
+      if (!ref) return false;
+      const actionKey = makeCfStr('AXPress');
+      if (!actionKey) return false;
+      try {
+        return AXUIElementPerformAction(ref, actionKey) === 0;
+      } catch {
+        return false;
+      } finally {
+        CFRelease(actionKey);
+      }
+    };
+
+    const setAxElementValue = (elementId: number, value: string): boolean => {
+      const ref = retainedAxElements.get(elementId);
+      if (!ref) return false;
+      const attrKey = makeCfStr('AXValue');
+      const valRef = makeCfStr(value);
+      if (!attrKey || !valRef) {
+        if (attrKey) CFRelease(attrKey);
+        if (valRef) CFRelease(valRef);
+        return false;
+      }
+      try {
+        return AXUIElementSetAttributeValue(ref, attrKey, valRef) === 0;
+      } catch {
+        return false;
+      } finally {
+        CFRelease(attrKey);
+        CFRelease(valRef);
+      }
+    };
+
     const inspectAxWindow = (pid: number): { windowBounds?: WindowBounds; elements: ObservedUiElement[] } => {
+      releaseAxCache();
       if (!pid || pid <= 0) return { elements: [] };
       const appEl = AXUIElementCreateApplication(pid);
       if (!appEl) return { elements: [] };
@@ -471,8 +520,12 @@ function loadNativeMacBridge(): NativeMacBridge | null {
                 // Skip unlabeled static text or layout cells to keep prompt signal crisp
                 const useful = secure || role !== 'AXStaticText' || cleanTitle.length > 0;
                 if (useful) {
+                  const nextId = elements.length + 1;
+                  if (!secure) {
+                    retainedAxElements.set(nextId, CFRetain(item.el));
+                  }
                   elements.push({
-                    id: elements.length + 1,
+                    id: nextId,
                     role,
                     title: secure ? '' : cleanTitle,
                     x: bounds.x,
@@ -553,7 +606,16 @@ function loadNativeMacBridge(): NativeMacBridge | null {
           return null;
         }
       },
+      warpMouse: (x, y) => {
+        try {
+          CGWarpMouseCursorPosition({ x, y });
+          CGAssociateMouseAndMouseCursorPosition(true);
+        } catch { /* ignore */ }
+      },
       inspectAxWindow,
+      pressAxElement,
+      setAxElementValue,
+      releaseAxCache,
       moveMouse: (x, y) => {
         const ev = CGEventCreateMouseEvent(null, K_CG_EVENT_MOUSE_MOVED, { x, y }, 0);
         postEvent(ev);
@@ -744,6 +806,8 @@ export interface ComputerUseControllerOptions {
   hideOverlay?: () => void;
   showTargetBadge?: (params: { appName: string; bounds: WindowBounds; petIconDataUrl?: string | null }) => void;
   hideTargetBadge?: () => void;
+  moveVirtualCursor?: (params: { x: number; y: number; petIconDataUrl?: string | null }) => void;
+  hideVirtualCursor?: () => void;
   showClickEffect?: (params: {
     x: number;
     y: number;
@@ -774,8 +838,8 @@ export class ComputerUseController {
   };
   private lastElements: ObservedUiElement[] = [];
   private cachedPetIcon: { url: string | null; at: number } | null = null;
+  private virtualCursorPos: { x: number; y: number } | null = null;
   private killSwitchTimer: ReturnType<typeof setInterval> | null = null;
-  private expectedMousePos: { x: number; y: number } | null = null;
   private takeoverReason: string | null = null;
   private port?: Electron.MessagePortMain;
 
@@ -858,19 +922,12 @@ export class ComputerUseController {
   private startKillSwitch(): void {
     if (this.killSwitchTimer) return;
     const native = this.native;
-    this.expectedMousePos = native?.getMouseLocation() ?? null;
     this.killSwitchTimer = setInterval(() => {
       if (!this.live.active || this.takeoverReason) return;
-      const actualPos = native?.getMouseLocation() ?? null;
       const escPressed = Boolean(native?.isEscPressed());
-      const trigger = shouldTriggerKillSwitch({
-        expectedPos: this.expectedMousePos,
-        actualPos,
-        escPressed,
-        thresholdPx: KILL_SWITCH_MOVE_THRESHOLD_PX,
-      });
+      const trigger = shouldTriggerKillSwitch({ escPressed });
       if (trigger) {
-        this.stopByUser(trigger === 'esc' ? '用户按下 Esc 接管桌面' : '检测到用户移动鼠标，立即交还控制权');
+        this.stopByUser('用户按下 Esc 停止了虚拟鼠标操作');
       }
     }, KILL_SWITCH_POLL_MS);
     this.killSwitchTimer.unref?.();
@@ -881,7 +938,6 @@ export class ComputerUseController {
       clearInterval(this.killSwitchTimer);
       this.killSwitchTimer = null;
     }
-    this.expectedMousePos = null;
   }
 
   stopByUser(reason = '用户手动停止了桌面操作'): void {
@@ -889,6 +945,8 @@ export class ComputerUseController {
     this.stopKillSwitch();
     this.options.hideOverlay?.();
     this.options.hideTargetBadge?.();
+    this.options.hideVirtualCursor?.();
+    this.virtualCursorPos = null;
     this.emitLive({
       active: false,
       status: 'stopped_by_user',
@@ -900,6 +958,9 @@ export class ComputerUseController {
     this.stopKillSwitch();
     this.options.hideOverlay?.();
     this.options.hideTargetBadge?.();
+    this.options.hideVirtualCursor?.();
+    this.native?.releaseAxCache?.();
+    this.virtualCursorPos = null;
     this.takeoverReason = null;
     this.lastElements = [];
     if (this.live.active || this.live.status !== 'idle') {
@@ -1091,7 +1152,7 @@ export class ComputerUseController {
 
       // Guard target app/page before any mutating input
       const currentApp = input.action === 'focus_app' && input.app_name ? input.app_name : preApp;
-      if (isAppBlocked(currentApp, this.config.blockedApps)) {
+      if (input.action !== 'open_url' && isAppBlocked(currentApp, this.config.blockedApps)) {
         return {
           ok: false,
           blocked: true,
@@ -1099,7 +1160,7 @@ export class ComputerUseController {
           text: `已拒绝操作：应用「${currentApp}」位于安全保护名单中，禁止自动化接管。`,
         };
       }
-      if (input.action !== 'focus_app') {
+      if (input.action !== 'focus_app' && input.action !== 'open_url') {
         const url = await (this.options.probeBrowserUrl ?? queryBrowserUrl)(preApp);
         if (url && isSensitiveWebsiteUrl(url)) {
           return {
@@ -1112,11 +1173,12 @@ export class ComputerUseController {
       }
 
       const native = this.native;
-      if (!native && input.action !== 'focus_app') {
+      if (!native && input.action !== 'focus_app' && input.action !== 'open_url') {
         return { ok: false, blocked: true, text: 'macOS 原生输入引擎暂不可用。' };
       }
 
       let targetElementTitle: string | undefined;
+      let targetElementId: number | undefined;
       const resolvePoint = (): { x: number; y: number } | { error: string } => {
         if (input.element_id !== undefined) {
           const el = this.lastElements.find(item => item.id === input.element_id);
@@ -1124,6 +1186,7 @@ export class ComputerUseController {
           if (isSecureElement(el)) {
             return { error: `元素 #${el.id} 为密码/安全输入框，系统禁止自动点击或输入。` };
           }
+          targetElementId = el.id;
           targetElementTitle = el.title || el.role;
           return { x: el.cx, y: el.cy };
         }
@@ -1137,21 +1200,38 @@ export class ComputerUseController {
         return { error: '缺少目标坐标 (x, y) 或 element_id。' };
       };
 
-      const smoothMove = async (targetX: number, targetY: number): Promise<boolean> => {
-        if (!native) return false;
-        const start = native.getMouseLocation() ?? { x: targetX, y: targetY };
-        const steps = 6;
+      const petIconDataUrl = await this.resolvePetIcon();
+
+      // Glides Maki's independent virtual mini-pet cursor across the screen WITHOUT touching the user's physical mouse!
+      const glideVirtualCursor = async (targetX: number, targetY: number): Promise<boolean> => {
+        const screenSize = this.options.getScreenSize?.() ?? { width: 1440, height: 900 };
+        const start = this.virtualCursorPos ?? { x: Math.round(screenSize.width / 2), y: Math.round(screenSize.height / 2) };
+        const steps = 8;
         for (let i = 1; i <= steps; i++) {
           if (this.takeoverReason) return false;
           const t = i / steps;
-          const nx = Math.round(start.x + (targetX - start.x) * t);
-          const ny = Math.round(start.y + (targetY - start.y) * t);
-          this.expectedMousePos = { x: nx, y: ny };
-          native.moveMouse(nx, ny);
+          const ease = 1 - (1 - t) * (1 - t);
+          const nx = Math.round(start.x + (targetX - start.x) * ease);
+          const ny = Math.round(start.y + (targetY - start.y) * ease);
+          this.virtualCursorPos = { x: nx, y: ny };
+          this.options.moveVirtualCursor?.({ x: nx, y: ny, petIconDataUrl });
           await sleep(14);
         }
-        this.expectedMousePos = { x: targetX, y: targetY };
+        this.virtualCursorPos = { x: targetX, y: targetY };
+        this.options.moveVirtualCursor?.({ x: targetX, y: targetY, petIconDataUrl });
         return !this.takeoverReason;
+      };
+
+      // Executes an atomic synthetic coordinate event and instantly restores the user's physical cursor so it is never hijacked.
+      const withPreservedPhysicalCursor = async (work: () => void | Promise<void>): Promise<void> => {
+        const savedPhysical = native?.getMouseLocation() ?? null;
+        try {
+          await work();
+        } finally {
+          if (savedPhysical && native?.warpMouse) {
+            native.warpMouse(savedPhysical.x, savedPhysical.y);
+          }
+        }
       };
 
       let actionSummary = '';
@@ -1167,11 +1247,28 @@ export class ComputerUseController {
           actionSummary = `已切换至应用「${name}」`;
           break;
         }
+        case 'open_url': {
+          const rawUrl = input.url?.trim() ?? '';
+          if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+            return { ok: false, text: 'open_url 需要提供合法的 http:// 或 https:// 公开网址。' };
+          }
+          if (isSensitiveWebsiteUrl(rawUrl)) {
+            return { ok: false, blocked: true, text: '已拒绝打开：该网址属于隐私/登录/支付或本机受保护地址，请由用户自行打开。' };
+          }
+          if (this.options.openExternalUrl) {
+            await this.options.openExternalUrl(rawUrl);
+          } else {
+            await execFileAsync('/usr/bin/open', [rawUrl], { timeout: 4000 });
+          }
+          await sleep(450);
+          actionSummary = `已在浏览器中打开 ${rawUrl}`;
+          break;
+        }
         case 'move': {
           const pt = resolvePoint();
           if ('error' in pt) return { ok: false, text: pt.error };
-          if (!await smoothMove(pt.x, pt.y)) return checkTakeover()!;
-          actionSummary = `已将鼠标移动至 (${pt.x}, ${pt.y})`;
+          if (!await glideVirtualCursor(pt.x, pt.y)) return checkTakeover()!;
+          actionSummary = `已将虚拟光标移动至 (${pt.x}, ${pt.y})`;
           break;
         }
         case 'click':
@@ -1179,8 +1276,7 @@ export class ComputerUseController {
         case 'right_click': {
           const pt = resolvePoint();
           if ('error' in pt) return { ok: false, text: pt.error };
-          if (!await smoothMove(pt.x, pt.y)) return checkTakeover()!;
-          const petIconDataUrl = await this.resolvePetIcon();
+          if (!await glideVirtualCursor(pt.x, pt.y)) return checkTakeover()!;
           this.options.showClickEffect?.({
             x: pt.x,
             y: pt.y,
@@ -1188,13 +1284,21 @@ export class ComputerUseController {
             label: targetElementTitle ? targetElementTitle.slice(0, 10) : undefined,
             petIconDataUrl,
           });
-          native!.clickMouse(
-            pt.x,
-            pt.y,
-            input.action === 'right_click' ? 'right' : 'left',
-            input.action === 'double_click' ? 2 : 1,
-          );
-          actionSummary = `已执行 ${input.action} (${pt.x}, ${pt.y})${targetElementTitle ? ` [${targetElementTitle}]` : ''}`;
+          // Prefer native AXPress for single left-click on an element_id (0ms physical mouse touch!)
+          const axPressed = input.action === 'click'
+            && targetElementId !== undefined
+            && Boolean(native?.pressAxElement?.(targetElementId));
+          if (!axPressed) {
+            await withPreservedPhysicalCursor(() => {
+              native!.clickMouse(
+                pt.x,
+                pt.y,
+                input.action === 'right_click' ? 'right' : 'left',
+                input.action === 'double_click' ? 2 : 1,
+              );
+            });
+          }
+          actionSummary = `已通过虚拟光标执行 ${input.action} (${pt.x}, ${pt.y})${targetElementTitle ? ` [${targetElementTitle}]` : ''}${axPressed ? '（无扰动 AXPress）' : ''}`;
           break;
         }
         case 'drag': {
@@ -1203,22 +1307,31 @@ export class ComputerUseController {
           if (typeof input.to_x !== 'number' || typeof input.to_y !== 'number') {
             return { ok: false, text: 'drag 需要提供终点坐标 to_x 和 to_y。' };
           }
-          if (!await smoothMove(pt.x, pt.y)) return checkTakeover()!;
-          const petIconDataUrl = await this.resolvePetIcon();
+          const toX = Math.round(input.to_x);
+          const toY = Math.round(input.to_y);
+          if (!await glideVirtualCursor(pt.x, pt.y)) return checkTakeover()!;
           this.options.showClickEffect?.({ x: pt.x, y: pt.y, kind: 'drag', petIconDataUrl });
-          this.expectedMousePos = { x: Math.round(input.to_x), y: Math.round(input.to_y) };
-          await native!.dragMouse(pt.x, pt.y, Math.round(input.to_x), Math.round(input.to_y));
-          this.options.showClickEffect?.({ x: Math.round(input.to_x), y: Math.round(input.to_y), kind: 'drag', label: '松开', petIconDataUrl });
-          actionSummary = `已从 (${pt.x}, ${pt.y}) 拖拽至 (${Math.round(input.to_x)}, ${Math.round(input.to_y)})`;
+          await withPreservedPhysicalCursor(async () => {
+            await native!.dragMouse(pt.x, pt.y, toX, toY);
+          });
+          this.virtualCursorPos = { x: toX, y: toY };
+          this.options.moveVirtualCursor?.({ x: toX, y: toY, petIconDataUrl });
+          this.options.showClickEffect?.({ x: toX, y: toY, kind: 'drag', label: '松开', petIconDataUrl });
+          actionSummary = `已从 (${pt.x}, ${pt.y}) 拖拽至 (${toX}, ${toY})`;
           break;
         }
         case 'scroll': {
           const dx = Math.round(input.delta_x ?? 0);
           const dy = Math.round(input.delta_y ?? -240);
           if (input.x !== undefined && input.y !== undefined) {
-            if (!await smoothMove(Math.round(input.x), Math.round(input.y))) return checkTakeover()!;
+            if (!await glideVirtualCursor(Math.round(input.x), Math.round(input.y))) return checkTakeover()!;
           }
-          native!.scrollWheel(dx, dy);
+          await withPreservedPhysicalCursor(() => {
+            if (input.x !== undefined && input.y !== undefined) {
+              native!.moveMouse(Math.round(input.x), Math.round(input.y));
+            }
+            native!.scrollWheel(dx, dy);
+          });
           actionSummary = `已滚动页面 (dx=${dx}, dy=${dy})`;
           break;
         }
@@ -1226,37 +1339,45 @@ export class ComputerUseController {
           const text = input.text ?? '';
           if (!text) return { ok: false, text: 'type 需要提供非空文本 text。' };
           let effectPoint: { x: number; y: number } | null = null;
-          // If coordinates or element_id were supplied, focus that field first
+          let axValueSet = false;
           if (input.element_id !== undefined || (input.x !== undefined && input.y !== undefined)) {
             const pt = resolvePoint();
             if ('error' in pt) return { ok: false, text: pt.error };
-            if (!await smoothMove(pt.x, pt.y)) return checkTakeover()!;
+            if (!await glideVirtualCursor(pt.x, pt.y)) return checkTakeover()!;
             effectPoint = pt;
-            native!.clickMouse(pt.x, pt.y, 'left', 1);
-            await sleep(90);
+            // Try direct AXValue first when targeting a text element by id (0ms mouse & clipboard touch!)
+            if (targetElementId !== undefined && native?.setAxElementValue?.(targetElementId, text)) {
+              axValueSet = true;
+            } else {
+              await withPreservedPhysicalCursor(() => {
+                native!.clickMouse(pt.x, pt.y, 'left', 1);
+              });
+              await sleep(90);
+            }
           } else {
-            effectPoint = native!.getMouseLocation();
+            effectPoint = this.virtualCursorPos ?? native!.getMouseLocation();
           }
           const tookOver = checkTakeover();
           if (tookOver) return tookOver;
           if (effectPoint) {
-            const petIconDataUrl = await this.resolvePetIcon();
             this.options.showClickEffect?.({ x: effectPoint.x, y: effectPoint.y, kind: 'type', label: '输入', petIconDataUrl });
           }
-          // Clipboard-backed paste avoids Chinese IME composition conflicts, then restores user clipboard.
-          const prevClip = this.options.clipboardRead ? await this.options.clipboardRead() : null;
-          if (this.options.clipboardWrite) {
-            await this.options.clipboardWrite(text);
-            await sleep(40);
-            native!.pressKey(KEY_CODES.v!, MODIFIER_FLAGS.cmd!);
-            await sleep(130);
-            if (prevClip !== null) {
-              try { await this.options.clipboardWrite(prevClip); } catch { /* ignore */ }
+          if (!axValueSet) {
+            // Clipboard-backed paste avoids Chinese IME composition conflicts, then restores user clipboard.
+            const prevClip = this.options.clipboardRead ? await this.options.clipboardRead() : null;
+            if (this.options.clipboardWrite) {
+              await this.options.clipboardWrite(text);
+              await sleep(40);
+              native!.pressKey(KEY_CODES.v!, MODIFIER_FLAGS.cmd!);
+              await sleep(130);
+              if (prevClip !== null) {
+                try { await this.options.clipboardWrite(prevClip); } catch { /* ignore */ }
+              }
+            } else {
+              return { ok: false, text: '剪贴板输入通道不可用。' };
             }
-          } else {
-            return { ok: false, text: '剪贴板输入通道不可用。' };
           }
-          actionSummary = `已输入 ${[...text].length} 个字符`;
+          actionSummary = `已输入 ${[...text].length} 个字符${axValueSet ? '（无扰动直写）' : ''}`;
           break;
         }
         case 'hotkey': {

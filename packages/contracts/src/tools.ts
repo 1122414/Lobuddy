@@ -10,9 +10,10 @@ export const DigestArgumentsSchema = z.strictObject({ sources: z.array(text(4096
 export const MemoryArgumentsSchema = z.strictObject({ memory_type: z.enum(['user_profile','project_memory','episodic_memory','procedural_memory']),
   title: text(100, 0), content: text(2000), confidence: z.number().min(0).max(1) });
 export const ComputerUseArgumentsSchema = z.strictObject({
-  action: z.enum(['observe', 'focus_app', 'click', 'double_click', 'right_click', 'move', 'drag', 'scroll', 'type', 'hotkey', 'wait']),
+  action: z.enum(['observe', 'focus_app', 'open_url', 'click', 'double_click', 'right_click', 'move', 'drag', 'scroll', 'type', 'hotkey', 'wait']),
   target: z.enum(['screen', 'front_window']).optional(),
   app_name: text(120).optional(),
+  url: text(2048).optional(),
   element_id: z.number().int().min(1).max(120).optional(),
   x: z.number().finite().min(0).max(10000).optional(),
   y: z.number().finite().min(0).max(10000).optional(),

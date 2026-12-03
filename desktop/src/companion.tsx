@@ -926,7 +926,7 @@ export function PetSurface() {
   useEffect(() => {
     const stop = window.lobuddy?.onComputerUseState?.(cu => {
       if (cu.status === 'stopped_by_user') {
-        showTransientBubble('好嘞，鼠标交还给你啦～', 3600, 'speaking');
+        showTransientBubble('好嘞，虚拟光标已经停下啦～', 3600, 'speaking');
       } else if (cu.active) {
         const appPart = cu.appName ? `「${cu.appName}」` : '桌面';
         const detail = cu.reason ? `：${cu.reason}` : '';

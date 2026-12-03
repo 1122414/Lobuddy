@@ -29,6 +29,9 @@ export class ComputerUseOverlay {
   private barVisible = false;
   private badgeWin?: BrowserWindow;
   private badgeVisible = false;
+  private cursorWin?: BrowserWindow;
+  private cursorVisible = false;
+  private cursorPetUrl = '';
   private clickWin?: BrowserWindow;
   private clickHideTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -156,7 +159,7 @@ export class ComputerUseOverlay {
       ${avatarHtml}
       <span class="title">${escapeHtml(text)}</span>
     </div>
-    <span class="hint">按 Esc 或动鼠标随时接管</span>
+    <span class="hint">独立虚拟光标 · 实体鼠标自由用 · 按 Esc 停止</span>
     <a class="stop" href="lobuddy-overlay://stop">停止</a>
   </div>
 </body>
@@ -302,6 +305,108 @@ export class ComputerUseOverlay {
       this.badgeWin.hide();
     }
     this.badgeVisible = false;
+  }
+
+  /**
+   * Moves Maki's independent virtual mini-pet cursor to `(x, y)` without touching the user's physical mouse.
+   */
+  moveVirtualCursor(params: { x: number; y: number; petIconDataUrl?: string | null }): void {
+    const size = 66;
+    // Tip of the SVG pointer sits at (6, 4) inside the 66x66 window
+    const wx = Math.round(params.x - 6);
+    const wy = Math.round(params.y - 4);
+    const avatar = safeDataImageUrl(params.petIconDataUrl);
+
+    if (!this.cursorWin || this.cursorWin.isDestroyed()) {
+      const win = new BrowserWindow({
+        width: size,
+        height: size,
+        x: wx,
+        y: wy,
+        frame: false,
+        transparent: true,
+        resizable: false,
+        movable: false,
+        focusable: false,
+        skipTaskbar: true,
+        hasShadow: false,
+        alwaysOnTop: true,
+        show: false,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      win.setIgnoreMouseEvents(true);
+      win.setContentProtection(true);
+      win.on('closed', () => {
+        this.cursorWin = undefined;
+        this.cursorVisible = false;
+        this.cursorPetUrl = '';
+      });
+      this.cursorWin = win;
+    } else {
+      this.cursorWin.setPosition(wx, wy, false);
+    }
+
+    if (this.cursorPetUrl !== avatar || !this.cursorVisible) {
+      this.cursorPetUrl = avatar;
+      const petHtml = avatar
+        ? `<img class="pet" src="${avatar}" alt="" />`
+        : `<div class="pet-dot"></div>`;
+      const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  .wrap { position: relative; width: 100%; height: 100%; }
+  .arrow {
+    position: absolute; left: 4px; top: 2px;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.55));
+  }
+  .pet {
+    position: absolute; left: 24px; top: 22px;
+    width: 32px; height: 32px; border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid #60a5fa;
+    background: rgba(15, 22, 38, 0.92);
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.4), 0 0 10px rgba(96, 165, 250, 0.55);
+  }
+  .pet-dot {
+    position: absolute; left: 26px; top: 24px;
+    width: 14px; height: 14px; border-radius: 50%;
+    background: #60a5fa;
+    border: 2px solid #fff;
+    box-shadow: 0 0 10px #60a5fa;
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <svg class="arrow" width="24" height="24" viewBox="0 0 24 24" fill="none">
+      <path d="M4 3L20 11.5L12.5 13.5L9.5 21L4 3Z" fill="#60a5fa" stroke="#ffffff" stroke-width="2" stroke-linejoin="round"/>
+    </svg>
+    ${petHtml}
+  </div>
+</body>
+</html>`;
+      void this.cursorWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => undefined);
+      if (!this.cursorVisible) {
+        this.cursorWin.showInactive();
+        this.cursorVisible = true;
+      }
+    }
+  }
+
+  hideVirtualCursor(): void {
+    if (this.cursorWin && !this.cursorWin.isDestroyed()) {
+      this.cursorWin.hide();
+    }
+    this.cursorVisible = false;
   }
 
   /**
@@ -487,6 +592,7 @@ export class ComputerUseOverlay {
     }
     this.barVisible = false;
     this.hideTargetBadge();
+    this.hideVirtualCursor();
   }
 
   destroy(): void {
@@ -494,13 +600,15 @@ export class ComputerUseOverlay {
       clearTimeout(this.clickHideTimer);
       this.clickHideTimer = null;
     }
-    for (const win of [this.barWin, this.badgeWin, this.clickWin]) {
+    for (const win of [this.barWin, this.badgeWin, this.cursorWin, this.clickWin]) {
       if (win && !win.isDestroyed()) win.destroy();
     }
     this.barWin = undefined;
     this.badgeWin = undefined;
+    this.cursorWin = undefined;
     this.clickWin = undefined;
     this.barVisible = false;
     this.badgeVisible = false;
+    this.cursorVisible = false;
   }
 }

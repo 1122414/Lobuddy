@@ -41,10 +41,9 @@ test('Computer Use guardrails enforce hard blocklists, sensitive URLs, secure fi
   assert.equal(isForbiddenHotkey(['cmd', 'ctrl', 'q']), true);
   assert.equal(isForbiddenHotkey(['cmd', 'opt', 'esc']), true);
 
-  // Kill switch
-  assert.equal(shouldTriggerKillSwitch({ expectedPos: { x: 100, y: 100 }, actualPos: { x: 110, y: 105 }, escPressed: false }), null);
-  assert.equal(shouldTriggerKillSwitch({ expectedPos: { x: 100, y: 100 }, actualPos: { x: 140, y: 100 }, escPressed: false }), 'mouse_moved');
-  assert.equal(shouldTriggerKillSwitch({ expectedPos: { x: 100, y: 100 }, actualPos: { x: 100, y: 100 }, escPressed: true }), 'esc');
+  // Kill switch: moving physical mouse NEVER aborts (virtual cursor is independent); Esc stops immediately
+  assert.equal(shouldTriggerKillSwitch({ expectedPos: { x: 100, y: 100 }, actualPos: { x: 800, y: 600 }, escPressed: false }), null);
+  assert.equal(shouldTriggerKillSwitch({ escPressed: true }), 'esc');
 
   // Config normalization
   const cfg = normalizeComputerUseConfig({ enabled: true, approvalMode: 'step', visionMode: 'ax_only', maxActionsPerTurn: 999, blockedApps: ['WeChat', 'WeChat', ''] });
@@ -63,6 +62,10 @@ test('ComputerUseController observes, clicks by element_id, pastes Chinese safel
   const keysPressed = [];
   const clickEffects = [];
   const targetBadges = [];
+  const virtualMoves = [];
+  const openedUrls = [];
+  const warpedPositions = [];
+  let axPressedIds = [];
   let overlayShown = 0;
   let overlayHidden = 0;
   let badgeHidden = 0;
@@ -75,6 +78,8 @@ test('ComputerUseController observes, clicks by element_id, pastes Chinese safel
     isAccessibilityTrusted: () => true,
     isEscPressed: () => escDown,
     getMouseLocation: () => cursor,
+    warpMouse: (x, y) => { cursor = { x, y }; warpedPositions.push({ x, y }); },
+    pressAxElement: id => { axPressedIds.push(id); return id === 1; },
     moveMouse: (x, y) => { cursor = { x, y }; },
     clickMouse: (x, y, button, count) => clicks.push({ x, y, button, count }),
     dragMouse: async (_fx, _fy, tx, ty) => { cursor = { x: tx, y: ty }; },
@@ -92,7 +97,9 @@ test('ComputerUseController observes, clicks by element_id, pastes Chinese safel
     hideOverlay: () => { overlayHidden += 1; },
     showTargetBadge: b => targetBadges.push(b),
     hideTargetBadge: () => { badgeHidden += 1; },
+    moveVirtualCursor: pt => virtualMoves.push(pt),
     showClickEffect: e => clickEffects.push(e),
+    openExternalUrl: async u => { openedUrls.push(u); },
     clipboardRead: () => clip,
     clipboardWrite: val => { clip = val; },
     probeFrontApp: async () => frontApp,
@@ -128,12 +135,29 @@ test('ComputerUseController observes, clicks by element_id, pastes Chinese safel
     assert.equal(targetBadges[0].appName, 'Notes');
     assert.equal(targetBadges[0].petIconDataUrl, 'data:image/png;base64,AAAA');
 
-    // 2. Click by element_id hits exact center (140, 215) and shows mini-pet click ripple
+    // 2. Click by element_id glides independent virtual cursor & uses AXPress (0 physical mouse movement!)
     const clicked = await controller.execute({ action: 'click', element_id: 1, reason: '点击新建备忘录' });
     assert.equal(clicked.ok, true);
-    assert.equal(clicks.length, 1);
-    assert.deepEqual(clicks[0], { x: 140, y: 215, button: 'left', count: 1 });
+    assert.deepEqual(axPressedIds, [1]);
+    assert.equal(clicks.length, 0); // AXPress handled it without touching physical mouse!
+    assert.deepEqual(cursor, { x: 500, y: 400 }); // Physical cursor untouched
+    assert.ok(virtualMoves.length > 0);
     assert.ok(clickEffects.some(e => e.x === 140 && e.y === 215 && e.kind === 'click' && e.petIconDataUrl === 'data:image/png;base64,AAAA'));
+
+    // 2b. Coordinate click uses atomic event + instantly restores physical mouse back to (500, 400)
+    const coordClick = await controller.execute({ action: 'click', x: 320, y: 260, reason: '点页面位置' });
+    assert.equal(coordClick.ok, true);
+    assert.equal(clicks.length, 1);
+    assert.deepEqual(clicks[0], { x: 320, y: 260, button: 'left', count: 1 });
+    assert.deepEqual(warpedPositions.at(-1), { x: 500, y: 400 });
+
+    // 2c. open_url opens public Bilibili search directly, and blocks sensitive login URLs
+    const opened = await controller.execute({ action: 'open_url', url: 'https://search.bilibili.com/all?keyword=明日方舟', reason: '打开 B 站搜索' });
+    assert.equal(opened.ok, true);
+    assert.deepEqual(openedUrls, ['https://search.bilibili.com/all?keyword=明日方舟']);
+    const blockedOpen = await controller.execute({ action: 'open_url', url: 'https://login.bank.example.com/auth', reason: '打开登录页' });
+    assert.equal(blockedOpen.ok, false);
+    assert.equal(blockedOpen.blocked, true);
 
     // 3. Attempting to click secure field #2 is strictly blocked
     const secClick = await controller.execute({ action: 'click', element_id: 2, reason: '点密码框' });
@@ -159,12 +183,18 @@ test('ComputerUseController observes, clicks by element_id, pastes Chinese safel
     assert.equal(blockedUrl.ok, false);
     assert.equal(blockedUrl.blocked, true);
 
-    // 7. Physical mouse move during wait triggers live Kill Switch -> USER_TAKEOVER
+    // 7. Moving physical mouse does NOT interrupt wait; pressing Esc triggers live Kill Switch -> USER_TAKEOVER
     frontApp = 'Notes';
     browserUrl = undefined;
-    const waitPromise = controller.execute({ action: 'wait', wait_ms: 400, reason: '等待页面加载' });
-    setTimeout(() => { cursor = { x: 980, y: 760 }; }, 60);
-    const taken = await waitPromise;
+    const waitOkPromise = controller.execute({ action: 'wait', wait_ms: 150, reason: '等待页面加载' });
+    setTimeout(() => { cursor = { x: 980, y: 760 }; }, 40);
+    const waitOk = await waitOkPromise;
+    assert.equal(waitOk.ok, true);
+
+    const waitEscPromise = controller.execute({ action: 'wait', wait_ms: 400, reason: '等待页面加载' });
+    setTimeout(() => { escDown = true; }, 60);
+    const taken = await waitEscPromise;
+    escDown = false;
     assert.equal(taken.ok, false);
     assert.equal(taken.abortedByUser, true);
     assert.match(taken.text, /USER_TAKEOVER/);

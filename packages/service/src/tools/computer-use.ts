@@ -157,7 +157,7 @@ export class GovernedComputerUse {
       const approved = await this.approve(
         'lobuddy_computer_use',
         `高危桌面操作：${label}`,
-        `${risk.detail}。确认继续执行吗？（执行期间按 Esc 或移动鼠标可随时接管）`,
+        `${risk.detail}。确认继续执行吗？（使用独立虚拟鼠标操作，不打扰实体鼠标；按 Esc 可随时中止）`,
       );
       if (!approved || !this.active()) throw Error('高危桌面操作未获批准');
       this.taskAuthorized = true;
@@ -168,7 +168,7 @@ export class GovernedComputerUse {
           ? `允许本次任务操作你的 Mac：${label}`
           : `桌面操作：${label}`,
         status.config.approvalMode === 'task'
-          ? '同意后本次任务将连贯观察并操作桌面（高危操作仍会二次确认；按 Esc 或移动鼠标可随时毫秒级接管）。'
+          ? '同意后将使用独立虚拟小宠物光标连贯操作（实体鼠标可正常自由使用；高危操作仍会二次确认，按 Esc 或点顶部「停止」随时中止）。'
           : '当前为「每步确认」模式，将确认本次桌面操作。',
       );
       if (!approved || !this.active()) throw Error('桌面操作未获批准');

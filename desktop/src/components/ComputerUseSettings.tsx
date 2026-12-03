@@ -76,7 +76,7 @@ export function ComputerUseSettings() {
   return (
     <Card
       title="桌面操作（Computer Use）"
-      description="对标 Codex 的受治理 macOS 桌面操作能力：支持截图视觉 + 无障碍元素树双引擎、任务级放行与高危二次拦截，执行期间按 Esc 或轻移鼠标即可毫秒级急停接管。"
+      description="独立虚拟小宠物光标操作 macOS 桌面（不抢占实体鼠标，支持原生 AXPress/AXValue 无扰动交互、截图视觉 + 无障碍树 + Apple Vision 离线 OCR），按 Esc 或点顶部「停止」随时中止。"
     >
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="status-banner" role="status">{notice}</p>}
