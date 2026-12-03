@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppUpdateState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetRoamState, PetTypingState } from '../../shared/desktop-api';
+import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetRoamState, PetTypingState } from '../../shared/desktop-api';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
 const api: DesktopAPI = {
@@ -24,6 +24,11 @@ const api: DesktopAPI = {
     ipcRenderer.on('butler:dailyReport', handler);
     return () => { ipcRenderer.removeListener('butler:dailyReport', handler); };
   },
+  onComputerUseState: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, state: ComputerUseLiveState) => listener(state);
+    ipcRenderer.on('computer:state', handler);
+    return () => { ipcRenderer.removeListener('computer:state', handler); };
+  },
   typingStatus: () => ipcRenderer.invoke('pet:typingStatus'),
   requestTypingKeyAccess: () => ipcRenderer.invoke('pet:typingPermission'),
   updateStatus: () => ipcRenderer.invoke('app:updateStatus'),
@@ -36,6 +41,10 @@ const api: DesktopAPI = {
   dailyReportRead: (day: string) => ipcRenderer.invoke('journal:reportRead', day),
   dailyReportGenerate: (day?: string) => ipcRenderer.invoke('journal:reportGenerate', day),
   dailyReportOpenFolder: (day?: string) => ipcRenderer.invoke('journal:reportOpenFolder', day),
+  computerUseStatus: () => ipcRenderer.invoke('computer:status'),
+  computerUseConfigure: (patch: Partial<ComputerUseConfig>) => ipcRenderer.invoke('computer:configure', patch),
+  computerUseOpenPermission: (kind: 'screen' | 'accessibility') => ipcRenderer.invoke('computer:openPermission', kind),
+  computerUseStop: () => ipcRenderer.invoke('computer:stop'),
   voicePermission: () => ipcRenderer.invoke("voice:permission"),
   pickSource: options => ipcRenderer.invoke("source:pick", options),
   windowAction: action => ipcRenderer.invoke('window:action', action),

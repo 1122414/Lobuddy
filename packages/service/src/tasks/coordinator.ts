@@ -6,6 +6,7 @@ import { EngineError } from '../engine/transport.js';
 import type { Engine } from '../engine/runtime.js';
 import { Approvals } from './approvals.js';
 import { GovernedTools, type ButlerTools, type ConfigureTools, type KnowledgeTools } from '../tools/governed.js';
+import type { ComputerUseDriver } from '../tools/computer-use.js';
 import type { SearchCredentials } from '../tools/search.js';
 import { ImageStore } from '../tools/images.js';
 import { RpcFault } from '../fault.js';
@@ -24,6 +25,7 @@ export type CoordinatorOptions = {
   configure?: ConfigureTools;
   butler?: ButlerTools;
   searchCredentials?: () => SearchCredentials;
+  computerUse?: ComputerUseDriver;
   beforeStart?: (state: TurnState) => void; settled?: (state: TurnState) => void;
 };
 export class TaskCoordinator {
@@ -215,10 +217,16 @@ export class TaskCoordinator {
     if (typeof callId !== 'string') { await this.cancel(job.state.turn_id); return; }
     let result: Record<string, unknown>;
     try {
-      const value = await job.tools!.execute(event.data);
+      const outcome = await job.tools!.executeRich(event.data);
       this.emit(job.state, 'tool.completed', { name: event.data.name ?? '', call_id: callId });
-      result = { ok: true, value };
-    } catch { result = { ok: false, error: '操作被拒绝、已取消或超出预算' }; }
+      result = { ok: true, value: outcome.text, ...(outcome.image ? { image: outcome.image } : {}) };
+    } catch (error) {
+      const isComputerUse = event.data.name === 'lobuddy_computer_use';
+      const msg = isComputerUse && error instanceof Error && error.message.length <= 240
+        ? error.message
+        : '操作被拒绝、已取消或超出预算';
+      result = { ok: false, error: msg };
+    }
     try { await this.engine?.call('tool.resolve', { callId, turnId: job.state.turn_id, ...result }); }
     catch { /* Loss of the stream separately terminates ownership; never replay a tool. */ }
   }
@@ -252,7 +260,7 @@ export class TaskCoordinator {
       job.tools = new GovernedTools(state, settings, this.approvals, this.ledger.outcomes, job.abort.signal,
         () => !this.closed && state.status === 'running' && this.connected && !job.abort.signal.aborted,
         this.options.applicationRoot, this.options.knowledge, this.options.configure, this.options.butler,
-        this.options.searchCredentials?.());
+        this.options.searchCredentials?.(), this.options.computerUse);
       const image = state.image_id ? await this.options.images.get(state.image_id) : null;
       job.abort.signal.throwIfAborted();
       timer = setTimeout(() => {
@@ -275,6 +283,7 @@ export class TaskCoordinator {
     } finally {
       clearTimeout(timer); job.abort.abort(); this.approvals.deny(state.turn_id);
       await Promise.allSettled(job.effects);
+      await job.tools?.finish();
       this.workflowExecution.finishBudget(state.run_id);
       const settled = this.ledger.finish(state);
       if (state.workflow_version) this.workflows.observe(state.workflow_version,state.turn_id,

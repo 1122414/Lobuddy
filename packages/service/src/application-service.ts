@@ -25,9 +25,10 @@ import { BriefingDelivery } from './butler/briefing-delivery.js';
 import { ActivityReviewService } from './butler/activity-review.js';
 import { DailyNarrativeService } from './butler/daily-narrative.js';
 import { DelegationToolService } from './butler/delegation-tool.js';
+import type { ComputerUseDriver } from './tools/computer-use.js';
 
 export async function createApplicationService(input: unknown, publish: (event: ServiceEvent) => void,
-  engineFactory?: () => Engine,speechDriver?: SpeechDriver) {
+  engineFactory?: () => Engine, speechDriver?: SpeechDriver, computerUse?: ComputerUseDriver) {
   const options = ServiceConnectSchema.parse(input);
   if (!options.storage) throw new RpcFault('invalid_request');
   const storage = createStorageService({ ...options.storage,environment: options.config });
@@ -63,7 +64,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
       onChanged: scope => configTool?.emitChanged(scope),
     });
     const coordinator: TaskCoordinator = tasks = new TaskCoordinator({ store: storage.store, settings: () => storage.settings.effective(),
-      images, applicationRoot: engine?.applicationRoot ?? process.cwd(), searchCredentials, publish: event => {
+      images, applicationRoot: engine?.applicationRoot ?? process.cwd(), searchCredentials, computerUse, publish: event => {
         if (voice?.active && event.turn_id) voice.turnEvent(event.turn_id,event.kind,coordinator.turns.get(event.turn_id).output_text);
         publish(event);
       },

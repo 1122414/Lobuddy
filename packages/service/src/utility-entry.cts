@@ -11,10 +11,12 @@ parent.once('message', event => {
     const options = ServiceConnectSchema.parse(event.data);
     phase = 'modules';const { RpcServer, portTransport } = await import('./index.js');
     const { createApplicationService } = await import('./application-service.js');
+    const { PortComputerUseDriver } = await import('./tools/computer-use.js');
     const { SpeechClient } = await import('@lobuddy/speech');
     const speech = event.ports[1] ? new SpeechClient(portTransport(event.ports[1], 'electron')) : undefined;
+    const computerUse = event.ports[2] ? new PortComputerUseDriver(event.ports[2]) : undefined;
     let server: InstanceType<typeof RpcServer>;
-    phase = 'storage';const service = options.storage ? await createApplicationService(options, event => server.publish(event),undefined,speech) : undefined;
+    phase = 'storage';const service = options.storage ? await createApplicationService(options, event => server.publish(event), undefined, speech, computerUse) : undefined;
     phase = 'server';
     server = new RpcServer(portTransport(port, 'electron'), service?.handlers ?? {
       'service.health': () => ({ protocol: 2, engine: 'ts-unconfigured', connected: false,

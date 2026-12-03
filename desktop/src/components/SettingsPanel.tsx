@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { JsonValue, SettingsView } from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
 import { AboutSettings } from './AboutSettings';
+import { ComputerUseSettings } from './ComputerUseSettings';
 import { ExternalMcpSettings } from './ExternalMcpSettings';
 import { JevSettings } from './JevSettings';
 import { LearningSettings } from './LearningSettings';
@@ -214,6 +215,7 @@ export function SettingsPanel() {
             </div>
           </Card>
 
+          <ComputerUseSettings />
           <VoiceSettings />
           <LearningSettings />
           <JevSettings />

@@ -1,8 +1,8 @@
-import { powerMonitor, app, dialog, ipcMain, net, protocol, session, shell, systemPreferences } from 'electron';
+import { clipboard, powerMonitor, app, dialog, ipcMain, net, protocol, screen, session, shell, systemPreferences } from 'electron';
 import { constants, realpathSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import type { WindowAction } from '../../shared/desktop-api';
+import type { ComputerUseConfig, WindowAction } from '../../shared/desktop-api';
 import { Windows } from './windows';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -12,6 +12,8 @@ import { ServiceClient } from './service-client';
 import { desktopStartup } from './startup';
 import { configureCredential } from './credential-vault';
 import { AppUpdater } from './updater';
+import { ComputerUseController } from './computer-use';
+import { ComputerUseOverlay } from './computer-overlay';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'lobuddy', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.enableSandbox();
@@ -21,6 +23,8 @@ let quitting = false;
 let askingQuit = false;
 let restarting = false;
 let windows: Windows;
+let computerUse: ComputerUseController | undefined;
+let computerOverlay: ComputerUseOverlay | undefined;
 if (!app.requestSingleInstanceLock()) app.quit();
 function trusted(event: Electron.IpcMainInvokeEvent): void { windows.trusted(event); }
 
@@ -30,6 +34,34 @@ app.whenReady().then(async () => {
   const data = startup.data;
   const workspace = startup.options.storage?.workspace ?? join(data, 'workspace');
   windows = new Windows(service, bundle, data, workspace);
+  computerOverlay = new ComputerUseOverlay(() => { computerUse?.stopByUser('用户点击浮条停止接管'); });
+  computerUse = new ComputerUseController({
+    dataDir: data,
+    getCompanionName: () => 'Lobuddy',
+    getScreenSize: () => {
+      const bounds = screen.getPrimaryDisplay().bounds;
+      return { width: bounds.width, height: bounds.height };
+    },
+    onStateChange: state => windows.broadcast('computer:state', state),
+    showOverlay: params => computerOverlay?.show(params),
+    hideOverlay: () => computerOverlay?.hide(),
+    clipboardRead: () => clipboard.readText(),
+    clipboardWrite: value => clipboard.writeText(value),
+  });
+  ipcMain.handle('computer:status', event => { trusted(event); return computerUse!.getSnapshot(); });
+  ipcMain.handle('computer:configure', (event, patch: Partial<ComputerUseConfig>) => {
+    trusted(event);
+    return computerUse!.configure(patch ?? {});
+  });
+  ipcMain.handle('computer:openPermission', (event, kind: unknown) => {
+    trusted(event);
+    const safeKind = kind === 'screen' ? 'screen' : 'accessibility';
+    return computerUse!.openPermissionSettings(safeKind);
+  });
+  ipcMain.handle('computer:stop', event => {
+    trusted(event);
+    computerUse!.stopByUser('用户手动停止桌面操作');
+  });
   const updater = new AppUpdater({
     currentVersion: app.getVersion(),
     isPackaged: app.isPackaged,
@@ -198,7 +230,10 @@ app.whenReady().then(async () => {
     if (event.kind === 'config.changed') windows.refreshNow();
   });
   service.on('status', connected => windows.broadcast('business:status', connected));
-  service.start(startup.options);
+  service.start({
+    ...startup.options,
+    attachComputerUsePort: port => computerUse?.attachPort(port),
+  });
   windows.start();
   if (app.isPackaged && process.env.LOBUDDY_DISABLE_UPDATE_CHECK !== '1') {
     setTimeout(() => { void updater.checkForUpdates(); }, 15_000).unref();
@@ -228,10 +263,10 @@ app.on('before-quit', event => {
       const choice = await dialog.showMessageBox({ type: 'info', title: '退出 Lobuddy', message: `还有 ${pending} 项未结束的委托`, detail: '退出后停止执行和采音。提醒将在下次启动时按逾期规则处理；结果未知的写操作不会重放。', buttons: ['退出', '留在托盘'], defaultId: 0, cancelId: 0 });
       if (choice.response !== 0) return;
     }
-    quitting = true; windows?.stop();
+    quitting = true; computerUse?.close(); computerOverlay?.destroy(); windows?.stop();
     await service.denyApprovals(); await service.stop(); app.quit();
   })().catch(() => {
-    quitting = true; windows?.stop();
+    quitting = true; computerUse?.close(); computerOverlay?.destroy(); windows?.stop();
     void service.stop().finally(() => app.quit());
   }).finally(() => { askingQuit = false; });
 });

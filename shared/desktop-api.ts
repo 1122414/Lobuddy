@@ -130,12 +130,41 @@ export interface DailyReportDocument {
   chatSessions: number;
   completedDelegations: number;
 }
+export type ComputerUseApprovalMode = 'task' | 'step';
+export type ComputerUseVisionMode = 'auto' | 'vision' | 'ax_only';
+export interface ComputerUseConfig {
+  enabled: boolean;
+  approvalMode: ComputerUseApprovalMode;
+  visionMode: ComputerUseVisionMode;
+  blockedApps: string[];
+  maxActionsPerTurn: number;
+}
+export interface ComputerUsePermissions {
+  screenRecording: boolean;
+  accessibility: boolean;
+  platformSupported: boolean;
+}
+export interface ComputerUseLiveState {
+  active: boolean;
+  status: 'idle' | 'observing' | 'acting' | 'stopped_by_user';
+  appName?: string;
+  action?: string;
+  reason?: string;
+  updatedAt: string;
+}
+export interface ComputerUseSnapshot {
+  config: ComputerUseConfig;
+  permissions: ComputerUsePermissions;
+  live: ComputerUseLiveState;
+  hardBlockedApps: string[];
+}
 export interface DesktopAPI {
   onVoiceStop(listener: () => void): () => void;
   onPetRoam(listener: (state: PetRoamState) => void): () => void;
   onPetTyping(listener: (state: PetTypingState) => void): () => void;
   onAppUpdate(listener: (state: AppUpdateState) => void): () => void;
   onDailyReportReady(listener: (entry: DailyReportEntry) => void): () => void;
+  onComputerUseState(listener: (state: ComputerUseLiveState) => void): () => void;
   typingStatus(): Promise<PetTypingState>;
   requestTypingKeyAccess(): Promise<{ granted: boolean }>;
   updateStatus(): Promise<AppUpdateState>;
@@ -148,6 +177,10 @@ export interface DesktopAPI {
   dailyReportRead(day: string): Promise<DailyReportDocument | null>;
   dailyReportGenerate(day?: string): Promise<DailyReportDocument>;
   dailyReportOpenFolder(day?: string): Promise<void>;
+  computerUseStatus(): Promise<ComputerUseSnapshot>;
+  computerUseConfigure(patch: Partial<ComputerUseConfig>): Promise<ComputerUseSnapshot>;
+  computerUseOpenPermission(kind: 'screen' | 'accessibility'): Promise<void>;
+  computerUseStop(): Promise<void>;
   voicePermission(): Promise<boolean>;
   pickSource(options: Omit<SourceShare, "kind" | "locator" | "text">): Promise<SourceView | null>;
   windowAction(action: WindowAction): Promise<void>;

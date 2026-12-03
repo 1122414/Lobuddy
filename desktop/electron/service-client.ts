@@ -6,7 +6,11 @@ import type { ResultsByMethod } from '../../shared/desktop-api';
 import type { ServiceConnectSchema, ParametersByMethod as RpcParameters } from '@lobuddy/contracts' with { 'resolution-mode': 'import' };
 import type { z } from 'zod';
 import type { RpcClient } from '@lobuddy/service' with { 'resolution-mode': 'import' };
-export type ServiceStartup = z.infer<typeof ServiceConnectSchema> & { root: string; speechModels: string };
+export type ServiceStartup = z.infer<typeof ServiceConnectSchema> & {
+  root: string;
+  speechModels: string;
+  attachComputerUsePort?: (port: Electron.MessagePortMain) => void;
+};
 /** Main-process owner; renderer requests cannot select the runtime, paths, or credentials. */
 export class ServiceClient extends EventEmitter {
   private client?: RpcClient;
@@ -28,7 +32,7 @@ export class ServiceClient extends EventEmitter {
     const { utilityProcess,MessageChannelMain } = await import('electron');
     const { RpcClient,portTransport } = await import('@lobuddy/service');
     const { hostSpeech } = await import('@lobuddy/speech/electron');
-    const { root,speechModels,...connect } = options;
+    const { root, speechModels, attachComputerUsePort, ...connect } = options;
     const child = this.child = utilityProcess.fork(join(root,'packages/service/dist/utility-entry.cjs'),[],{
       stdio:'pipe',serviceName:'Lobuddy business',env:{PATH:'/usr/bin:/bin',HOME:process.env.HOME,ORT_DISABLE_TELEMETRY:'1'},
     });
@@ -37,12 +41,13 @@ export class ServiceClient extends EventEmitter {
       if(diagnostic)this.emit('diagnostic',diagnostic[0]);
     });
     this.exit = new Promise(resolve => child.once('exit',()=>{ this.client?.close();this.speech?.close();this.status(false);resolve(); }));
-    const business = new MessageChannelMain(),speech = new MessageChannelMain();
+    const business = new MessageChannelMain(), speech = new MessageChannelMain(), computer = new MessageChannelMain();
     this.speech = hostSpeech(speech.port1,speechModels);
+    attachComputerUsePort?.(computer.port1);
     const client = this.client = new RpcClient(portTransport(business.port1,'electron'));
     client.on('connected',(connected:boolean)=>this.status(connected));client.on('event',event=>this.emit('event',event));
     client.on('resync',()=>this.emit('resync'));
-    child.postMessage(connect,[business.port2,speech.port2]); await client.start();
+    child.postMessage(connect,[business.port2,speech.port2,computer.port2]); await client.start();
   }
   private status(connected: boolean) { this.connected=connected;this.emit('status',connected); }
   async handshake(): Promise<void> { if(!this.starting)throw Error('Service not started');await this.starting; }

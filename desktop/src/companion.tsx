@@ -923,6 +923,19 @@ export function PetSurface() {
     return () => { stop?.(); };
   }, []);
 
+  useEffect(() => {
+    const stop = window.lobuddy?.onComputerUseState?.(cu => {
+      if (cu.status === 'stopped_by_user') {
+        showTransientBubble('好嘞，鼠标交还给你啦～', 3600, 'speaking');
+      } else if (cu.active) {
+        const appPart = cu.appName ? `「${cu.appName}」` : '桌面';
+        const detail = cu.reason ? `：${cu.reason}` : '';
+        showTransientBubble(`正在帮你操作${appPart}${detail}`, 4200, 'speaking');
+      }
+    });
+    return () => { stop?.(); };
+  }, []);
+
   useEffect(() => () => {
     if (reactionTimer.current) clearTimeout(reactionTimer.current);
     if (animTimer.current) clearTimeout(animTimer.current);
