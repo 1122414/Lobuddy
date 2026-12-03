@@ -10,7 +10,7 @@ export type SpaceId = 'chat' | 'briefing' | 'profile' | 'companion' | 'settings'
 
 export function pageToSpace(page: Page): SpaceId {
   if (page === 'chat') return 'chat';
-  if (page === 'briefing' || page === 'notifications' || page === 'delegations' || page === 'tasks') return 'briefing';
+  if (page === 'briefing' || page === 'daily-report' || page === 'notifications' || page === 'delegations' || page === 'tasks') return 'briefing';
   if (page === 'memory' || page === 'projects' || page === 'skills' || page === 'history' || page === 'progress') return 'profile';
   if (page === 'appearance' || page === 'focus' || page === 'companionship') return 'companion';
   return 'settings';

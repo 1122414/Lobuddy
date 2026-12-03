@@ -67,7 +67,7 @@ function extractArchiveSource(content: string): { sourceLabel?: string; url?: st
   return { sourceLabel, url };
 }
 
-export type Page = 'briefing' | 'projects' | 'notifications' | 'delegations' | 'chat' | 'tasks' | 'memory' | 'skills' | 'history' | 'progress' | 'settings' | 'focus' | 'appearance' | 'companionship';
+export type Page = 'briefing' | 'daily-report' | 'projects' | 'notifications' | 'delegations' | 'chat' | 'tasks' | 'memory' | 'skills' | 'history' | 'progress' | 'settings' | 'focus' | 'appearance' | 'companionship';
 
 export function KnowledgePanel({
   page,

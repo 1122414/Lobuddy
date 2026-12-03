@@ -7,6 +7,7 @@ export const TYPING_MILESTONES = [500, 1000, 2000, 3000, 5000, 8000, 10000] as c
 
 const K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE = 0;
 const K_CG_EVENT_KEY_DOWN = 10;
+const K_CG_ANY_INPUT_EVENT_TYPE = 0xffffffff;
 const MAX_PLAUSIBLE_POLL_DELTA = 200;
 const ACTIVE_HOLD_MS = 2400;
 const LAST_KEY_HOLD_MS = 520;
@@ -95,6 +96,7 @@ interface KoffiLike {
 export interface KeystrokeSample {
   keyDownCount: number;
   secondsSinceLastKeyDown: number;
+  secondsSinceAnyInput?: number;
   keyDetailAccess?: boolean;
   pressedKeys?: string[];
 }
@@ -115,6 +117,7 @@ interface PersistedTypingStats {
 export interface TypingTrackerOptions {
   dataDir: string;
   onState: (state: PetTypingState) => void;
+  onKeystrokeDelta?: (delta: number, kpm: number) => void;
   sampler?: KeystrokeSampler | null;
   requestKeyDetailAccess?: () => boolean;
   now?: () => number;
@@ -230,6 +233,7 @@ function getMacKeystrokeBackend(): MacKeystrokeBackend | null {
         }
         const keyDownCount = Number(counterFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_EVENT_KEY_DOWN));
         const secondsSinceLastKeyDown = Number(secondsFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_EVENT_KEY_DOWN));
+        const secondsSinceAnyInput = Number(secondsFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_ANY_INPUT_EVENT_TYPE));
         let pressedKeys: string[] = [];
         if (cachedAccess && secondsSinceLastKeyDown < 3.0) {
           const unique = new Set<string>();
@@ -243,6 +247,7 @@ function getMacKeystrokeBackend(): MacKeystrokeBackend | null {
         return {
           keyDownCount,
           secondsSinceLastKeyDown,
+          secondsSinceAnyInput: Number.isFinite(secondsSinceAnyInput) ? secondsSinceAnyInput : secondsSinceLastKeyDown,
           keyDetailAccess: cachedAccess,
           pressedKeys,
         };
@@ -327,6 +332,14 @@ export class TypingTracker {
 
   get available(): boolean {
     return this.sampler !== null;
+  }
+
+  getIdleSeconds(): number {
+    if (!this.sampler) return 0;
+    const sample = this.sampler();
+    if (!sample) return 0;
+    const idle = sample.secondsSinceAnyInput ?? sample.secondsSinceLastKeyDown;
+    return Number.isFinite(idle) && idle >= 0 ? idle : 0;
   }
 
   getState(): PetTypingState {
@@ -458,6 +471,9 @@ export class TypingTracker {
 
     const isTyping = this.lastKeyAt > 0 && nowMs - this.lastKeyAt <= ACTIVE_HOLD_MS;
     const kpm = this.computeKpm(nowMs, isTyping);
+    if (delta > 0) {
+      this.options.onKeystrokeDelta?.(delta, kpm);
+    }
     const nextState = this.buildState(isTyping, kpm, isTyping ? pressedKeys : [], milestoneHit);
     this.emitState(nextState, rolledOver || milestoneHit !== undefined);
     return nextState;

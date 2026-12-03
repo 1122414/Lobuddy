@@ -28,7 +28,8 @@ app.whenReady().then(async () => {
   const bundle = join(app.getAppPath(), 'dist');
   const startup = await desktopStartup();
   const data = startup.data;
-  windows = new Windows(service, bundle, data);
+  const workspace = startup.options.storage?.workspace ?? join(data, 'workspace');
+  windows = new Windows(service, bundle, data, workspace);
   const updater = new AppUpdater({
     currentVersion: app.getVersion(),
     isPackaged: app.isPackaged,
@@ -138,6 +139,28 @@ app.whenReady().then(async () => {
   ipcMain.handle('pet:appIconPreview', event => { trusted(event); return windows.appIconPreview(); });
   ipcMain.handle('pet:typingStatus', event => { trusted(event); return windows.typingStatus(); });
   ipcMain.handle('pet:typingPermission', event => { trusted(event); return windows.requestTypingKeyAccess(); });
+  ipcMain.handle('journal:status', event => { trusted(event); return windows.dailyJournalStatus(); });
+  ipcMain.handle('journal:configure', (event, patch: unknown) => {
+    trusted(event);
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw Error('Invalid journal config');
+    return windows.dailyJournalConfigure(patch as Record<string, unknown>);
+  });
+  ipcMain.handle('journal:reportList', event => { trusted(event); return windows.dailyReportList(); });
+  ipcMain.handle('journal:reportRead', (event, day: unknown) => {
+    trusted(event);
+    if (typeof day !== 'string') throw Error('Invalid report day');
+    return windows.dailyReportRead(day);
+  });
+  ipcMain.handle('journal:reportGenerate', (event, day: unknown) => {
+    trusted(event);
+    if (day !== undefined && typeof day !== 'string') throw Error('Invalid report day');
+    return windows.dailyReportGenerate(day);
+  });
+  ipcMain.handle('journal:reportOpenFolder', (event, day: unknown) => {
+    trusted(event);
+    if (day !== undefined && typeof day !== 'string') throw Error('Invalid report day');
+    return windows.dailyReportOpenFolder(day);
+  });
   ipcMain.handle('source:pick', async (event, options: unknown) => {
     trusted(event);
     if (!options || typeof options !== 'object' || Array.isArray(options)) throw Error('Invalid share scope');

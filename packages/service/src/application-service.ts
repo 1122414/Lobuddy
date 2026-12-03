@@ -23,6 +23,7 @@ import { ExternalMcpService } from './butler/mcp-plugins.js';
 import { WatchlistService } from './butler/watchlist.js';
 import { BriefingDelivery } from './butler/briefing-delivery.js';
 import { ActivityReviewService } from './butler/activity-review.js';
+import { DailyNarrativeService } from './butler/daily-narrative.js';
 import { DelegationToolService } from './butler/delegation-tool.js';
 
 export async function createApplicationService(input: unknown, publish: (event: ServiceEvent) => void,
@@ -47,6 +48,11 @@ export async function createApplicationService(input: unknown, publish: (event: 
     const mediaLens = new AgentMediaLensService(storage.store);
     const mcpPlugins = new ExternalMcpService(storage.store);
     const activityReview = new ActivityReviewService(storage.store);
+    const dailyNarrative = new DailyNarrativeService({
+      store: storage.store,
+      analyze: (prompt, signal) => coordinator.analyze(prompt, signal, 1024, 'off', true),
+      canRunAi: () => coordinator.connected && !coordinator.busy && !Boolean(voice?.active),
+    });
     const searchCredentials = () => ({
       bocha_api_key: options.credentials?.bocha_api_key,
       tavily_api_key: options.credentials?.tavily_api_key,
@@ -222,6 +228,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
       'briefing.preferences.get': () => watchlist.preferences(),
       'briefing.preferences.reset': p => watchlist.resetPreferences(p.key),
       'activity.review': p => activityReview.review(p),
+      'butler.daily_narrative': p => dailyNarrative.generate(p),
       'plugin.media_lens.get': () => mediaLens.view(),
       'plugin.media_lens.configure': p => {
         const saved = mediaLens.configure(p);

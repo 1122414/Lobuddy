@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppUpdateState, DesktopAPI, PetRoamState, PetTypingState } from '../../shared/desktop-api';
+import type { AppUpdateState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetRoamState, PetTypingState } from '../../shared/desktop-api';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
 const api: DesktopAPI = {
@@ -19,12 +19,23 @@ const api: DesktopAPI = {
     ipcRenderer.on('app:update', handler);
     return () => { ipcRenderer.removeListener('app:update', handler); };
   },
+  onDailyReportReady: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, entry: DailyReportEntry) => listener(entry);
+    ipcRenderer.on('butler:dailyReport', handler);
+    return () => { ipcRenderer.removeListener('butler:dailyReport', handler); };
+  },
   typingStatus: () => ipcRenderer.invoke('pet:typingStatus'),
   requestTypingKeyAccess: () => ipcRenderer.invoke('pet:typingPermission'),
   updateStatus: () => ipcRenderer.invoke('app:updateStatus'),
   checkForUpdates: () => ipcRenderer.invoke('app:checkUpdates'),
   downloadUpdate: () => ipcRenderer.invoke('app:downloadUpdate'),
   installUpdate: () => ipcRenderer.invoke('app:installUpdate'),
+  dailyJournalStatus: () => ipcRenderer.invoke('journal:status'),
+  dailyJournalConfigure: (patch: Partial<DailyJournalConfig>) => ipcRenderer.invoke('journal:configure', patch),
+  dailyReportList: () => ipcRenderer.invoke('journal:reportList'),
+  dailyReportRead: (day: string) => ipcRenderer.invoke('journal:reportRead', day),
+  dailyReportGenerate: (day?: string) => ipcRenderer.invoke('journal:reportGenerate', day),
+  dailyReportOpenFolder: (day?: string) => ipcRenderer.invoke('journal:reportOpenFolder', day),
   voicePermission: () => ipcRenderer.invoke("voice:permission"),
   pickSource: options => ipcRenderer.invoke("source:pick", options),
   windowAction: action => ipcRenderer.invoke('window:action', action),

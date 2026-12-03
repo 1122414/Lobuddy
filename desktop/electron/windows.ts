@@ -2,8 +2,9 @@ import { app, BrowserWindow, globalShortcut, Menu, nativeImage, screen, shell, T
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { CompanionPreferences } from '../../shared/desktop-protocol';
-import type { PetAtlasHint, PetTypingState, WindowAction, WindowStatus } from '../../shared/desktop-api';
+import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetTypingState, WindowAction, WindowStatus } from '../../shared/desktop-api';
 import { clampWindow, chatBounds, type Rect } from './geometry';
+import { DailyJournalService } from './daily-journal';
 import { petIconSignature, renderPetAppIcons, validatePetAtlasHint } from './pet-icon';
 import { PetRoamController } from './pet-roam';
 import { ServiceClient } from './service-client';
@@ -28,16 +29,20 @@ export class Windows {
   private readonly data: string;
   private readonly roam: PetRoamController;
   private readonly typing: TypingTracker;
+  private readonly journal: DailyJournalService;
   private atlasHint?: PetAtlasHint;
   private iconSignature = '';
   private appIconDataUrl: string | null = null;
   private iconSyncPending?: Promise<void>;
   onCheckUpdates?: () => void;
-  constructor(private service: ServiceClient, private bundle: string, data: string) {
+  constructor(private service: ServiceClient, private bundle: string, data: string, workspace?: string) {
     this.data = data;
     this.stateFile = join(data, 'window-state.json');
     this.typing = new TypingTracker({
       dataDir: data,
+      onKeystrokeDelta: (delta, kpm) => {
+        this.journal?.recordKeystrokes(delta, kpm);
+      },
       onState: state => {
         this.broadcast('pet:typing', state);
         const bucket = state.todayCount === 0 ? 0 : Math.floor(state.todayCount / 50) + 1;
@@ -45,6 +50,16 @@ export class Windows {
           this.lastTrayTypingBucket = bucket;
           this.menu();
         }
+      },
+    });
+    this.journal = new DailyJournalService({
+      dataDir: data,
+      workspaceDir: workspace || join(dirname(data), 'workspace'),
+      getIdleSeconds: () => this.typing.getIdleSeconds(),
+      fetchActivityReview: () => this.service.request('activity.review', { window_days: 1 }, crypto.randomUUID()).catch(() => null),
+      fetchNarrative: payload => this.service.request('butler.daily_narrative', payload as Parameters<ServiceClient['request']>[1] as never, crypto.randomUUID()),
+      onReportGenerated: entry => {
+        this.broadcast('butler:dailyReport', entry);
       },
     });
     this.roam = new PetRoamController({
@@ -235,6 +250,19 @@ export class Windows {
   }
   status(): WindowStatus { return { shortcuts: this.shortcuts, petVisible: this.windows.get('pet')?.isVisible() ?? false }; }
   typingStatus(): PetTypingState { return this.typing.getState(); }
+  dailyJournalStatus(): DailyJournalSnapshot { return this.journal.getSnapshot(); }
+  dailyJournalConfigure(patch: Partial<DailyJournalConfig>): DailyJournalConfig { return this.journal.configure(patch); }
+  dailyReportList(): DailyReportEntry[] { return this.journal.listReports(); }
+  dailyReportRead(day: string): DailyReportDocument | null { return this.journal.readReport(day); }
+  dailyReportGenerate(day?: string): Promise<DailyReportDocument> { return this.journal.generateReport(day); }
+  async dailyReportOpenFolder(day?: string): Promise<void> {
+    const file = day ? this.journal.getReportFilePath(day) : null;
+    if (file) {
+      shell.showItemInFolder(file);
+      return;
+    }
+    await shell.openPath(this.journal.getReportsDir());
+  }
   async requestTypingKeyAccess(): Promise<{ granted: boolean }> {
     const granted = this.typing.requestKeyDetailAccess();
     if (!granted && process.platform === 'darwin') {
@@ -288,6 +316,7 @@ export class Windows {
     }
     this.tray?.setContextMenu(Menu.buildFromTemplate([
       { label: '快速聊天', click: () => this.show('quick') }, { label: '管理窗口', click: () => this.show('manage') },
+      { label: '立即生成今日管家日报', click: () => { this.show('manage'); void this.journal.generateReport(); } },
       { label: this.focusState === 'focusing' ? '暂停专注' : this.focusState === 'paused' ? '继续专注' : '开始专注 · 25 分钟', click: () => { void this.focusToggle(); } },
       { label: '桌面闲逛与好奇', type: 'checkbox', checked: this.roamEnabled, click: () => { void this.roamToggle(); } },
       ...typingItems,
@@ -334,7 +363,8 @@ export class Windows {
     for (const [key, action] of Object.entries({ 'CommandOrControl+Alt+Space': () => this.show('quick'), 'CommandOrControl+Alt+L': () => this.show('manage'), 'CommandOrControl+Alt+F': () => { void this.focusToggle(); } })) this.shortcuts[key] = globalShortcut.register(key, action);
     const reposition = () => { const pet = this.windows.get('pet'); if (pet) { pet.setBounds(clampWindow(pet.getBounds(), this.areas())); this.savePosition(); } const quick = this.windows.get('quick'); if (quick) quick.setBounds(clampWindow(quick.getBounds(), this.areas())); };
     screen.on('display-removed', reposition); screen.on('display-metrics-changed', reposition);
+    this.journal.start();
     this.timer = setInterval(() => { void this.refresh(); }, 1000);
   }
-  stop() { this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
+  stop() { this.journal.stop(); this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
 }

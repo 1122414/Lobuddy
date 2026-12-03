@@ -35,3 +35,37 @@ export const CompanionChatterResponseSchema = z.strictObject({
   source: z.enum(['ai', 'local']),
 });
 export type CompanionChatterResponse = z.infer<typeof CompanionChatterResponseSchema>;
+export const ButlerDailyNarrativeRequestSchema = z.strictObject({
+  day: unicodeString({ min: 8, max: 16 }),
+  active_minutes: z.number().int().nonnegative().max(1440),
+  typing_keystrokes: z.number().int().nonnegative().max(2_000_000),
+  peak_kpm: z.number().int().nonnegative().max(2000).default(0),
+  peak_hour: z.number().int().min(-1).max(23).default(-1),
+  focus_minutes: z.number().int().nonnegative().max(1440).default(0),
+  chat_sessions: z.number().int().nonnegative().max(500).default(0),
+  completed_delegations: z.number().int().nonnegative().max(500).default(0),
+  top_apps: z.array(z.strictObject({
+    name: unicodeString({ min: 1, max: 60 }),
+    category: unicodeString({ min: 1, max: 30 }),
+    minutes: z.number().int().nonnegative().max(1440),
+    keystrokes: z.number().int().nonnegative().max(2_000_000).default(0),
+  })).max(12).default([]),
+  top_websites: z.array(z.strictObject({
+    host: unicodeString({ min: 1, max: 120 }),
+    title: unicodeString({ max: 120 }).default(''),
+    minutes: z.number().int().nonnegative().max(1440),
+  })).max(12).default([]),
+  highlights: z.array(unicodeString({ min: 1, max: 160 })).max(10).default([]),
+  open_loops: z.array(unicodeString({ min: 1, max: 160 })).max(10).default([]),
+});
+export type ButlerDailyNarrativeRequest = z.infer<typeof ButlerDailyNarrativeRequestSchema>;
+export const ButlerDailyNarrativeResponseSchema = z.strictObject({
+  headline: unicodeString({ min: 1, max: 160 }),
+  summary: unicodeString({ min: 1, max: 600 }),
+  insights: z.array(unicodeString({ min: 1, max: 180 })).max(6),
+  tomorrow_suggestions: z.array(unicodeString({ min: 1, max: 180 })).max(6),
+  closing_note: unicodeString({ min: 1, max: 160 }),
+  pet_name: unicodeString({ min: 1, max: 40 }),
+  source: z.enum(['ai', 'local']),
+});
+export type ButlerDailyNarrativeResponse = z.infer<typeof ButlerDailyNarrativeResponseSchema>;

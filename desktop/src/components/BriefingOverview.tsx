@@ -265,6 +265,10 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
           <h2>今日管家简报</h2>
           <p>个人近期回顾、全领域关注速报、托付进度与惦记中的近况，集中放在这里慢慢看。</p>
         </div>
+        <button type="button" className="primary" onClick={() => onNavigate('daily-report')}>
+          <Icon name="journal" size={15} />
+          <span>查看每日报告 (20:00)</span>
+        </button>
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       {watchNotice && <p className="notice-banner" role="status">{watchNotice}</p>}
