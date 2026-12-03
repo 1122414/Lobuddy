@@ -32,6 +32,7 @@ export class Windows {
   private iconSignature = '';
   private appIconDataUrl: string | null = null;
   private iconSyncPending?: Promise<void>;
+  onCheckUpdates?: () => void;
   constructor(private service: ServiceClient, private bundle: string, data: string) {
     this.data = data;
     this.stateFile = join(data, 'window-state.json');
@@ -290,7 +291,9 @@ export class Windows {
       { label: this.focusState === 'focusing' ? '暂停专注' : this.focusState === 'paused' ? '继续专注' : '开始专注 · 25 分钟', click: () => { void this.focusToggle(); } },
       { label: '桌面闲逛与好奇', type: 'checkbox', checked: this.roamEnabled, click: () => { void this.roamToggle(); } },
       ...typingItems,
-      { label: '显示桌宠', click: () => this.show('pet') }, { type: 'separator' }, { label: '退出 Lobuddy', click: () => app.quit() },
+      { label: '显示桌宠', click: () => this.show('pet') },
+      { label: '检查更新…', click: () => { this.onCheckUpdates?.(); } },
+      { type: 'separator' }, { label: '退出 Lobuddy', click: () => app.quit() },
     ]));
   }
   refreshNow(): void { void this.refresh(); }

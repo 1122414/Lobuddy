@@ -1,5 +1,5 @@
 // Standalone macOS arm64 bundle. Dependencies resolve entirely inside Resources/app.
-const { cpSync,mkdirSync,writeFileSync,readFileSync,existsSync,renameSync,symlinkSync }=require('node:fs');
+const { cpSync,mkdirSync,writeFileSync,readFileSync,existsSync,renameSync,rmSync,symlinkSync }=require('node:fs');
 const { dirname,join,resolve }=require('node:path');
 const { execFileSync }=require('node:child_process');
 const { createHash }=require('node:crypto');
@@ -11,10 +11,12 @@ if(!existsSync(join(assets,'dsh-runtime')))execFileSync(process.execPath,[join(r
 const runtime=readFileSync(join(assets,'dsh-runtime'));
 if(runtime.length!==native.dsh.runtimeSize||createHash('sha256').update(runtime).digest('hex')!==native.dsh.runtimeSha256)throw Error('DSH runtime differs from the pinned distribution');
 const version=(process.env.LOBUDDY_RELEASE_VERSION||'').trim()||JSON.parse(readFileSync(join(root,'package.json'),'utf8')).version;
-const destination=join(desktop,'release',`Lobuddy-${version}-${Date.now()}.app`);
-mkdirSync(dirname(destination),{recursive:true});
-cpSync(join(dirname(require.resolve('electron/package.json')),'dist/Electron.app'),destination,{recursive:true,verbatimSymlinks:true});
-const app=join(destination,'Contents/Resources/app');mkdirSync(app);
+const releaseDir=join(desktop,'release');
+const staging=join(releaseDir,`.Lobuddy-staging-${Date.now()}.app`);
+const destination=join(releaseDir,'Lobuddy.app');
+mkdirSync(releaseDir,{recursive:true});
+cpSync(join(dirname(require.resolve('electron/package.json')),'dist/Electron.app'),staging,{recursive:true,verbatimSymlinks:true});
+const app=join(staging,'Contents/Resources/app');mkdirSync(app);
 for(const folder of ['dist','dist-electron'])cpSync(join(desktop,folder),join(app,folder),{recursive:true});
 writeFileSync(join(app,'package.json'),JSON.stringify({name:'lobuddy-desktop',version,main:'dist-electron/desktop/electron/main.js'},null,2));
 execFileSync(process.execPath,[join(root,'scripts/ts/copy-runtime-dependencies.mjs'),join(root,'package.json'),'@lobuddy/service,@lobuddy/speech,@lobuddy/contracts,@lobuddy/domain,@deepseek-ai/dsh-llm,zod,sharp,koffi',join(app,'node_modules')],{stdio:'inherit',cwd:root});
@@ -29,7 +31,7 @@ cpSync(join(assets,'licenses'),join(app,'assets/licenses'),{recursive:true});
 writeFileSync(join(app,'assets/runtime-provenance.json'),JSON.stringify(native.dsh,null,2));
 cpSync(join(root,'qualification/ts-runtime/dependency-inventory.json'),join(app,'assets/dependency-inventory.json'));
 cpSync(join(root,'qualification/ts-runtime/model-manifest.json'),join(app,'assets/model-manifest.json'));
-const plist=join(destination,'Contents/Info.plist');
+const plist=join(staging,'Contents/Info.plist');
 let iconFile='electron.icns';
 (async()=>{
   try{
@@ -44,12 +46,14 @@ let iconFile='electron.icns';
     }
     const body=Buffer.concat(chunks);
     const header=Buffer.alloc(8);header.write('icns',0,4,'ascii');header.writeUInt32BE(body.length+8,4);
-    writeFileSync(join(destination,'Contents/Resources/Lobuddy.icns'),Buffer.concat([header,body]));
+    writeFileSync(join(staging,'Contents/Resources/Lobuddy.icns'),Buffer.concat([header,body]));
     iconFile='Lobuddy.icns';
   }catch(error){console.warn('Skipping default .icns generation:',error instanceof Error?error.message:error);}
-  for(const [key,value] of Object.entries({NSMicrophoneUsageDescription:'开启语音陪伴时在本机识别你的声音，结束后释放麦克风。',CFBundleName:'Lobuddy',CFBundleDisplayName:'Lobuddy',CFBundleIdentifier:'app.lobuddy.desktop',CFBundleExecutable:'Lobuddy',CFBundleIconFile:iconFile,CFBundleShortVersionString:version,LSMinimumSystemVersion:'14.0'}))execFileSync('/usr/bin/plutil',['-replace',key,'-string',value,plist]);
-  renameSync(join(destination,'Contents/MacOS/Electron'),join(destination,'Contents/MacOS/Lobuddy'));
-  // Verification must succeed before this build becomes the latest candidate.
-  execFileSync(process.execPath,[join(root,'scripts/ts/verify-package.mjs'),destination,'--write-manifest'],{stdio:'inherit',cwd:root});
-  writeFileSync(join(desktop,'release/latest.txt'),destination+'\n');console.log(destination);
-})().catch(error=>{console.error(error);process.exit(1);});
+  for(const [key,value] of Object.entries({NSMicrophoneUsageDescription:'开启语音陪伴时在本机识别你的声音，结束后释放麦克风。',CFBundleName:'Lobuddy',CFBundleDisplayName:'Lobuddy',CFBundleIdentifier:'app.lobuddy.desktop',CFBundleExecutable:'Lobuddy',CFBundleIconFile:iconFile,CFBundleShortVersionString:version,CFBundleVersion:version,LSMinimumSystemVersion:'14.0'}))execFileSync('/usr/bin/plutil',['-replace',key,'-string',value,plist]);
+  renameSync(join(staging,'Contents/MacOS/Electron'),join(staging,'Contents/MacOS/Lobuddy'));
+  // Verification must succeed before this build replaces Lobuddy.app.
+  execFileSync(process.execPath,[join(root,'scripts/ts/verify-package.mjs'),staging,'--write-manifest'],{stdio:'inherit',cwd:root});
+  if(existsSync(destination))rmSync(destination,{recursive:true,force:true});
+  renameSync(staging,destination);
+  writeFileSync(join(releaseDir,'latest.txt'),destination+'\n');console.log(destination);
+})().catch(error=>{rmSync(staging,{recursive:true,force:true});console.error(error);process.exit(1);});

@@ -11,6 +11,7 @@ import { assetPath, externalURL } from './policy';
 import { ServiceClient } from './service-client';
 import { desktopStartup } from './startup';
 import { configureCredential } from './credential-vault';
+import { AppUpdater } from './updater';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'lobuddy', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.enableSandbox();
@@ -28,6 +29,16 @@ app.whenReady().then(async () => {
   const startup = await desktopStartup();
   const data = startup.data;
   windows = new Windows(service, bundle, data);
+  const updater = new AppUpdater({
+    currentVersion: app.getVersion(),
+    isPackaged: app.isPackaged,
+    execPath: process.execPath,
+    onState: state => windows.broadcast('app:update', state),
+  });
+  windows.onCheckUpdates = () => {
+    windows.show('manage');
+    void updater.checkForUpdates();
+  };
   protocol.handle('lobuddy', async request => {
     const url = new URL(request.url);
     if (url.hostname === 'pet-asset') {
@@ -102,6 +113,24 @@ app.whenReady().then(async () => {
     return configureCredential(startup.vault,String(account));
   });
   ipcMain.handle('app:restart', event => { trusted(event); restarting = true; app.relaunch(); app.quit(); });
+  ipcMain.handle('app:updateStatus', event => { trusted(event); return updater.getState(); });
+  ipcMain.handle('app:checkUpdates', event => { trusted(event); return updater.checkForUpdates(); });
+  ipcMain.handle('app:downloadUpdate', event => { trusted(event); return updater.downloadUpdate(); });
+  ipcMain.handle('app:installUpdate', event => {
+    trusted(event);
+    const result = updater.installAndRestart(() => {
+      restarting = true;
+      app.quit();
+    });
+    if (!result.started) {
+      const downloaded = updater.getDownloadedPath();
+      if (downloaded) {
+        shell.showItemInFolder(downloaded);
+        return { started: false, revealed: true };
+      }
+    }
+    return result;
+  });
   ipcMain.handle('window:action', (event, action: WindowAction) => windows.action(event, action));
   ipcMain.handle('window:status', event => { trusted(event); return windows.status(); });
   ipcMain.handle('pet:hit', (event, interactive: unknown) => windows.hit(event, interactive));
@@ -148,6 +177,9 @@ app.whenReady().then(async () => {
   service.on('status', connected => windows.broadcast('business:status', connected));
   service.start(startup.options);
   windows.start();
+  if (app.isPackaged && process.env.LOBUDDY_DISABLE_UPDATE_CHECK !== '1') {
+    setTimeout(() => { void updater.checkForUpdates(); }, 15_000).unref();
+  }
   powerMonitor.on('suspend', () => { void service.request('runtime.power', { suspended: true }, crypto.randomUUID()).catch(() => undefined); });
   powerMonitor.on('resume', () => { void service.request('runtime.power', { suspended: false }, crypto.randomUUID()).catch(() => undefined); });
   try { await service.handshake(); } catch { /* Health requests display the disconnected state. */ }

@@ -42,12 +42,46 @@ export interface PetTypingState {
   lastKey?: PetTypedKey;
   milestone?: number;
 }
+export type AppUpdateStatus =
+  | 'idle'
+  | 'checking'
+  | 'up-to-date'
+  | 'available'
+  | 'downloading'
+  | 'verifying'
+  | 'ready'
+  | 'installing'
+  | 'error';
+export interface AppUpdateState {
+  currentVersion: string;
+  isPackaged: boolean;
+  installPath: string | null;
+  canAutoInstall: boolean;
+  repo: string;
+  status: AppUpdateStatus;
+  latestVersion?: string;
+  releaseName?: string;
+  releaseNotes?: string;
+  releaseUrl?: string;
+  publishedAt?: string;
+  assetName?: string;
+  assetSize?: number;
+  downloadedBytes?: number;
+  progress?: number;
+  checkedAt?: string;
+  error?: string;
+}
 export interface DesktopAPI {
   onVoiceStop(listener: () => void): () => void;
   onPetRoam(listener: (state: PetRoamState) => void): () => void;
   onPetTyping(listener: (state: PetTypingState) => void): () => void;
+  onAppUpdate(listener: (state: AppUpdateState) => void): () => void;
   typingStatus(): Promise<PetTypingState>;
   requestTypingKeyAccess(): Promise<{ granted: boolean }>;
+  updateStatus(): Promise<AppUpdateState>;
+  checkForUpdates(): Promise<AppUpdateState>;
+  downloadUpdate(): Promise<AppUpdateState>;
+  installUpdate(): Promise<{ started: boolean; revealed?: boolean }>;
   voicePermission(): Promise<boolean>;
   pickSource(options: Omit<SourceShare, "kind" | "locator" | "text">): Promise<SourceView | null>;
   windowAction(action: WindowAction): Promise<void>;

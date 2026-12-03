@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { JsonValue, SettingsView } from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
+import { AboutSettings } from './AboutSettings';
 import { ExternalMcpSettings } from './ExternalMcpSettings';
 import { JevSettings } from './JevSettings';
 import { LearningSettings } from './LearningSettings';
@@ -153,6 +154,7 @@ export function SettingsPanel() {
     <PageShell title="按你的习惯相处" description="密钥存储在 macOS 钥匙串中；模型与执行设置在重新启动后生效。">
       {error && <p className="error" role="alert">{error}</p>}
       {notice && <p className="notice-banner" role="status">{notice}</p>}
+      <AboutSettings />
       {data && (
         <>
           <form className="detail-stack" onSubmit={event => { event.preventDefault(); void save(); }}>
