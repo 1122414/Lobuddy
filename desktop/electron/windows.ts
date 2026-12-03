@@ -57,6 +57,7 @@ export class Windows {
       dataDir: data,
       workspaceDir: workspace || join(dirname(data), 'workspace'),
       getIdleSeconds: () => this.typing.getIdleSeconds(),
+      getTypingTodayCount: () => this.typing.getState().todayCount,
       fetchActivityReview: () => this.service.request('activity.review', { window_days: 1 }, crypto.randomUUID()).catch(() => null),
       fetchNarrative: payload => this.service.request('butler.daily_narrative', payload as Parameters<ServiceClient['request']>[1] as never, crypto.randomUUID()),
       onReportGenerated: entry => {

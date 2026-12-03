@@ -252,6 +252,7 @@ export function DailyReportPanel({
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
+  const [liveTypingCount, setLiveTypingCount] = useState(0);
 
   // Quiet top whisper bar (unread notifications) + bottom footprint / watchlist tabs
   const [notifications, setNotifications] = useState<NotificationView[]>([]);
@@ -303,6 +304,13 @@ export function DailyReportPanel({
       void loadListAndStatus(entry.day).catch(() => undefined);
     });
 
+    void window.lobuddy?.typingStatus?.()
+      .then(s => { if (alive && s) setLiveTypingCount(s.todayCount); })
+      .catch(() => undefined);
+    const stopTyping = window.lobuddy?.onPetTyping?.(s => {
+      if (alive) setLiveTypingCount(s.todayCount);
+    });
+
     const timer = setInterval(() => {
       void window.lobuddy?.dailyJournalStatus?.().then(status => { if (alive && status) setSnapshot(status); }).catch(() => undefined);
     }, 10_000);
@@ -311,6 +319,7 @@ export function DailyReportPanel({
       alive = false;
       clearInterval(timer);
       stopReady?.();
+      stopTyping?.();
     };
   }, []);
 
@@ -448,7 +457,13 @@ export function DailyReportPanel({
     }
   };
 
-  const activeStats: DailyJournalDayStats | null = doc?.stats ?? snapshot?.today ?? null;
+  const isViewingToday = Boolean(snapshot && (!currentDay || currentDay === snapshot.today.day));
+  const activeStats: DailyJournalDayStats | null = isViewingToday
+    ? (snapshot?.today ?? doc?.stats ?? null)
+    : (doc?.stats ?? snapshot?.today ?? null);
+  const displayedKeystrokes = activeStats
+    ? (isViewingToday ? Math.max(activeStats.totalKeystrokes, liveTypingCount) : activeStats.totalKeystrokes)
+    : 0;
   const unreadNotifs = notifications.filter(item => !['read', 'cancelled', 'missed'].includes(item.status || 'pending'));
 
   const categoryTotals = useMemo(() => {
@@ -553,7 +568,7 @@ export function DailyReportPanel({
             <>
               <span>活跃 <strong>{formatDuration(activeStats.activeSeconds)}</strong></span>
               <span className="sep">·</span>
-              <span>敲击 <strong>{activeStats.totalKeystrokes.toLocaleString()}</strong> 次</span>
+              <span>敲击 <strong>{displayedKeystrokes.toLocaleString()}</strong> 次</span>
               {topTwoApps && (
                 <>
                   <span className="sep">·</span>

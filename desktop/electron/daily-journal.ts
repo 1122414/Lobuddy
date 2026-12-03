@@ -365,6 +365,7 @@ export interface DailyJournalServiceOptions {
   dataDir: string;
   workspaceDir: string;
   getIdleSeconds?: () => number;
+  getTypingTodayCount?: () => number;
   frontAppProbe?: () => Promise<string | null>;
   browserTabProbe?: (appName: string) => Promise<{ url: string; title: string } | { denied: true } | null>;
   fetchActivityReview?: () => Promise<ActivityReview | null>;
@@ -451,8 +452,23 @@ export class DailyJournalService {
     return { ...this.config };
   }
 
+  private syncAuthoritativeTypingCount(): void {
+    if (!this.config.enabled || !this.config.trackTyping) return;
+    const authoritative = this.options.getTypingTodayCount?.();
+    if (typeof authoritative === 'number' && Number.isFinite(authoritative) && authoritative > this.stats.totalKeystrokes) {
+      const diff = authoritative - this.stats.totalKeystrokes;
+      this.stats.totalKeystrokes = authoritative;
+      const hour = new Date(this.now()).getHours();
+      this.stats.hourlyKeystrokes[hour] = (this.stats.hourlyKeystrokes[hour] ?? 0) + diff;
+      this.stats.updatedAt = new Date(this.now()).toISOString();
+      this.dirty = true;
+      this.scheduleSave();
+    }
+  }
+
   getSnapshot(): DailyJournalSnapshot {
     this.rolloverIfNeeded();
+    this.syncAuthoritativeTypingCount();
     return {
       config: { ...this.config },
       today: this.cloneStats(this.stats),
@@ -475,6 +491,7 @@ export class DailyJournalService {
       const app = this.findOrCreateApp(this.currentApp);
       app.keystrokes += delta;
     }
+    this.syncAuthoritativeTypingCount();
     this.stats.updatedAt = new Date(this.now()).toISOString();
     this.dirty = true;
     this.scheduleSave();
@@ -589,7 +606,10 @@ export class DailyJournalService {
     const isToday = day === this.day;
 
     const job = (async (): Promise<DailyReportDocument> => {
-      if (isToday) this.flushDayStats();
+      if (isToday) {
+        this.syncAuthoritativeTypingCount();
+        this.flushDayStats();
+      }
       const stats = isToday ? this.cloneStats(this.stats) : this.loadDayStats(day);
 
       let review: ActivityReview | null = options.preloadedReview ?? null;
