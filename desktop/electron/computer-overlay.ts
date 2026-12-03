@@ -9,26 +9,41 @@ function escapeHtml(text: string): string {
     .replaceAll("'", '&#39;');
 }
 
+function safeDataImageUrl(url?: string | null): string {
+  if (!url || !/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(url)) return '';
+  return url;
+}
+
+export type ClickEffectKind = 'click' | 'double_click' | 'right_click' | 'drag' | 'type';
+
 /**
- * Codex-style translucent top-center pill overlay indicating active desktop control.
- * Protected from screen capture (`setContentProtection(true)`) so it never confuses
- * the vision model, and exposes a single clickable "停止" kill button.
+ * Manages Codex-style visual overlays for active macOS Computer Use:
+ * 1. Top-center control banner with a single clickable "停止" kill button.
+ * 2. Controlled-app top-left mini-pet corner badge pinned to the active target window.
+ * 3. Instant click/input ripple + bouncing custom mini-pet indicator at the exact target coordinate.
+ *
+ * All windows enable `setContentProtection(true)` so screenshots never capture the overlays.
  */
 export class ComputerUseOverlay {
-  private win?: BrowserWindow;
-  private visible = false;
+  private barWin?: BrowserWindow;
+  private barVisible = false;
+  private badgeWin?: BrowserWindow;
+  private badgeVisible = false;
+  private clickWin?: BrowserWindow;
+  private clickHideTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly onStopClick: () => void) {}
 
-  show(params: { companionName?: string; appName?: string; reason?: string }): void {
+  show(params: { companionName?: string; appName?: string; reason?: string; petIconDataUrl?: string | null }): void {
     const label = params.companionName || 'Lobuddy';
     const appPart = params.appName ? ` [${params.appName}]` : '';
     const reasonPart = params.reason ? ` · ${params.reason}` : '';
     const text = `${label} 正在操作你的 Mac${appPart}${reasonPart}`;
+    const avatar = safeDataImageUrl(params.petIconDataUrl);
 
-    if (!this.win || this.win.isDestroyed()) {
+    if (!this.barWin || this.barWin.isDestroyed()) {
       const display = screen.getPrimaryDisplay();
-      const width = Math.min(680, Math.max(460, display.workArea.width - 80));
+      const width = Math.min(700, Math.max(480, display.workArea.width - 80));
       const height = 52;
       const x = Math.round(display.workArea.x + (display.workArea.width - width) / 2);
       const y = Math.round(display.workArea.y + 10);
@@ -63,11 +78,15 @@ export class ComputerUseOverlay {
         }
       });
       win.on('closed', () => {
-        this.win = undefined;
-        this.visible = false;
+        this.barWin = undefined;
+        this.barVisible = false;
       });
-      this.win = win;
+      this.barWin = win;
     }
+
+    const avatarHtml = avatar
+      ? `<img class="avatar" src="${avatar}" alt="" />`
+      : `<span class="dot"></span>`;
 
     const html = `<!doctype html>
 <html>
@@ -84,21 +103,27 @@ export class ComputerUseOverlay {
     box-sizing: border-box;
     height: 40px;
     margin: 6px 8px;
-    padding: 0 10px 0 14px;
+    padding: 0 10px 0 10px;
     border-radius: 999px;
-    background: rgba(16, 20, 32, 0.88);
-    border: 1px solid rgba(139, 178, 255, 0.52);
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+    background: rgba(16, 20, 32, 0.90);
+    border: 1px solid rgba(139, 178, 255, 0.56);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
     color: #f4f7ff;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     font-size: 12.5px;
   }
   .left {
-    display: flex; align-items: center; gap: 9px;
+    display: flex; align-items: center; gap: 8px;
     min-width: 0; flex: 1;
+  }
+  .avatar {
+    width: 24px; height: 24px; border-radius: 50%;
+    object-fit: cover; flex-shrink: 0;
+    border: 1.5px solid rgba(96, 165, 250, 0.85);
+    box-shadow: 0 0 8px rgba(96, 165, 250, 0.55);
   }
   .dot {
     width: 8px; height: 8px; border-radius: 50%;
@@ -128,7 +153,7 @@ export class ComputerUseOverlay {
 <body>
   <div class="bar">
     <div class="left">
-      <span class="dot"></span>
+      ${avatarHtml}
       <span class="title">${escapeHtml(text)}</span>
     </div>
     <span class="hint">按 Esc 或动鼠标随时接管</span>
@@ -137,25 +162,345 @@ export class ComputerUseOverlay {
 </body>
 </html>`;
 
-    void this.win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => undefined);
-    if (!this.visible) {
-      this.win.showInactive();
-      this.visible = true;
+    void this.barWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => undefined);
+    if (!this.barVisible) {
+      this.barWin.showInactive();
+      this.barVisible = true;
     }
+  }
+
+  /**
+   * Pins a click-through mini-pet badge right at the top-left corner of the controlled app's window.
+   */
+  showTargetBadge(params: {
+    appName: string;
+    bounds: { x: number; y: number; width: number; height: number };
+    petIconDataUrl?: string | null;
+  }): void {
+    const appName = params.appName.trim();
+    if (!appName || params.bounds.width < 40 || params.bounds.height < 40) return;
+
+    const display = screen.getDisplayNearestPoint({
+      x: Math.round(params.bounds.x + 20),
+      y: Math.round(params.bounds.y + 20),
+    });
+    const badgeWidth = Math.min(240, Math.max(150, appName.length * 14 + 104));
+    const badgeHeight = 40;
+    const x = Math.max(
+      display.workArea.x + 6,
+      Math.min(display.workArea.x + display.workArea.width - badgeWidth - 6, Math.round(params.bounds.x + 8)),
+    );
+    // Place just above the window top-left edge if room exists; otherwise tuck neatly inside top-left.
+    const aboveY = Math.round(params.bounds.y - badgeHeight - 2);
+    const y = aboveY >= display.workArea.y + 4
+      ? aboveY
+      : Math.max(display.workArea.y + 4, Math.round(params.bounds.y + 6));
+
+    if (!this.badgeWin || this.badgeWin.isDestroyed()) {
+      const win = new BrowserWindow({
+        width: badgeWidth,
+        height: badgeHeight,
+        x,
+        y,
+        frame: false,
+        transparent: true,
+        resizable: false,
+        movable: false,
+        focusable: false,
+        skipTaskbar: true,
+        hasShadow: false,
+        alwaysOnTop: true,
+        show: false,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      win.setIgnoreMouseEvents(true);
+      win.setContentProtection(true);
+      win.on('closed', () => {
+        this.badgeWin = undefined;
+        this.badgeVisible = false;
+      });
+      this.badgeWin = win;
+    } else {
+      this.badgeWin.setBounds({ x, y, width: badgeWidth, height: badgeHeight });
+    }
+
+    const avatar = safeDataImageUrl(params.petIconDataUrl);
+    const avatarHtml = avatar
+      ? `<img class="pet" src="${avatar}" alt="" />`
+      : `<span class="dot"></span>`;
+
+    const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+    user-select: none;
+  }
+  .badge {
+    box-sizing: border-box;
+    height: 32px;
+    margin: 4px;
+    padding: 0 11px 0 5px;
+    border-radius: 999px;
+    background: rgba(15, 22, 38, 0.90);
+    border: 1.5px solid rgba(96, 165, 250, 0.78);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32), 0 0 12px rgba(96, 165, 250, 0.28);
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    max-width: calc(100% - 8px);
+    color: #eef4ff;
+    font-size: 11.5px;
+    font-weight: 600;
+  }
+  .pet {
+    width: 22px; height: 22px; border-radius: 50%;
+    object-fit: cover; flex-shrink: 0;
+    border: 1px solid rgba(255, 255, 255, 0.45);
+  }
+  .pulse {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: #34d399;
+    box-shadow: 0 0 7px #34d399;
+    flex-shrink: 0;
+    animation: p 1.2s ease-in-out infinite;
+  }
+  @keyframes p { 0%, 100% { opacity: 0.45; } 50% { opacity: 1; } }
+  .name {
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+</style>
+</head>
+<body>
+  <div class="badge">
+    ${avatarHtml}
+    <span class="pulse"></span>
+    <span class="name">控制中 · ${escapeHtml(appName)}</span>
+  </div>
+</body>
+</html>`;
+
+    void this.badgeWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => undefined);
+    if (!this.badgeVisible) {
+      this.badgeWin.showInactive();
+      this.badgeVisible = true;
+    }
+  }
+
+  hideTargetBadge(): void {
+    if (this.badgeWin && !this.badgeWin.isDestroyed()) {
+      this.badgeWin.hide();
+    }
+    this.badgeVisible = false;
+  }
+
+  /**
+   * Renders an animated click ripple + bouncing miniature custom pet directly at `(x, y)`.
+   */
+  showClickEffect(params: {
+    x: number;
+    y: number;
+    kind: ClickEffectKind;
+    label?: string;
+    petIconDataUrl?: string | null;
+  }): void {
+    const size = 148;
+    const x = Math.round(params.x - size / 2);
+    const y = Math.round(params.y - size / 2);
+
+    if (!this.clickWin || this.clickWin.isDestroyed()) {
+      const win = new BrowserWindow({
+        width: size,
+        height: size,
+        x,
+        y,
+        frame: false,
+        transparent: true,
+        resizable: false,
+        movable: false,
+        focusable: false,
+        skipTaskbar: true,
+        hasShadow: false,
+        alwaysOnTop: true,
+        show: false,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+        },
+      });
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+      win.setIgnoreMouseEvents(true);
+      win.setContentProtection(true);
+      win.on('closed', () => {
+        this.clickWin = undefined;
+      });
+      this.clickWin = win;
+    } else {
+      this.clickWin.setBounds({ x, y, width: size, height: size });
+    }
+
+    const accent = params.kind === 'right_click'
+      ? '#fbbf24'
+      : params.kind === 'type'
+        ? '#34d399'
+        : params.kind === 'drag'
+          ? '#c084fc'
+          : '#60a5fa';
+    const actionLabel = params.label || (
+      params.kind === 'double_click' ? '双击'
+        : params.kind === 'right_click' ? '右键'
+          : params.kind === 'drag' ? '拖拽'
+            : params.kind === 'type' ? '输入'
+              : '点击'
+    );
+    const avatar = safeDataImageUrl(params.petIconDataUrl);
+    const petHtml = avatar
+      ? `<img class="mini-pet" src="${avatar}" alt="" />`
+      : `<div class="mini-pet-fallback">✦</div>`;
+
+    const html = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: transparent; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  }
+  .stage {
+    position: relative; width: 100%; height: 100%;
+    animation: fadeOut 900ms ease-out forwards;
+  }
+  .ring {
+    position: absolute; left: 50%; top: 50%;
+    width: 18px; height: 18px;
+    margin: -9px 0 0 -9px;
+    border-radius: 50%;
+    border: 2.5px solid ${accent};
+    box-shadow: 0 0 14px ${accent};
+    animation: ripple 720ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .ring.r2 {
+    animation-delay: 130ms;
+    border-width: 2px;
+    opacity: 0.7;
+  }
+  .core {
+    position: absolute; left: 50%; top: 50%;
+    width: 10px; height: 10px;
+    margin: -5px 0 0 -5px;
+    border-radius: 50%;
+    background: ${accent};
+    box-shadow: 0 0 12px ${accent}, 0 0 0 2px rgba(255, 255, 255, 0.9);
+    animation: pop 320ms ease-out forwards;
+  }
+  .pet-wrap {
+    position: absolute;
+    left: calc(50% + 14px);
+    top: calc(50% - 42px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    animation: hop 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  .mini-pet, .mini-pet-fallback {
+    width: 34px; height: 34px; border-radius: 50%;
+    object-fit: cover;
+    border: 2px solid ${accent};
+    background: rgba(16, 20, 32, 0.92);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.36);
+  }
+  .mini-pet-fallback {
+    display: flex; align-items: center; justify-content: center;
+    color: ${accent}; font-size: 16px;
+  }
+  .tag {
+    padding: 1px 6px; border-radius: 999px;
+    background: rgba(15, 22, 38, 0.92);
+    border: 1px solid ${accent};
+    color: #fff; font-size: 10px; font-weight: 600;
+    white-space: nowrap;
+  }
+  @keyframes ripple {
+    0% { transform: scale(0.4); opacity: 0.95; }
+    100% { transform: scale(3.4); opacity: 0; }
+  }
+  @keyframes pop {
+    0% { transform: scale(0.3); opacity: 1; }
+    60% { transform: scale(1.25); opacity: 1; }
+    100% { transform: scale(0.9); opacity: 0.85; }
+  }
+  @keyframes hop {
+    0% { transform: translateY(10px) scale(0.7); opacity: 0; }
+    45% { transform: translateY(-4px) scale(1.06); opacity: 1; }
+    100% { transform: translateY(0) scale(1); opacity: 1; }
+  }
+  @keyframes fadeOut {
+    0%, 72% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="ring"></div>
+    <div class="ring r2"></div>
+    <div class="core"></div>
+    <div class="pet-wrap">
+      ${petHtml}
+      <span class="tag">${escapeHtml(actionLabel)}</span>
+    </div>
+  </div>
+</body>
+</html>`;
+
+    void this.clickWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`).catch(() => undefined);
+    this.clickWin.showInactive();
+
+    if (this.clickHideTimer) clearTimeout(this.clickHideTimer);
+    this.clickHideTimer = setTimeout(() => {
+      if (this.clickWin && !this.clickWin.isDestroyed()) {
+        this.clickWin.hide();
+      }
+      this.clickHideTimer = null;
+    }, 920);
+    this.clickHideTimer.unref?.();
   }
 
   hide(): void {
-    if (this.win && !this.win.isDestroyed()) {
-      this.win.hide();
+    if (this.barWin && !this.barWin.isDestroyed()) {
+      this.barWin.hide();
     }
-    this.visible = false;
+    this.barVisible = false;
+    this.hideTargetBadge();
   }
 
   destroy(): void {
-    if (this.win && !this.win.isDestroyed()) {
-      this.win.destroy();
+    if (this.clickHideTimer) {
+      clearTimeout(this.clickHideTimer);
+      this.clickHideTimer = null;
     }
-    this.win = undefined;
-    this.visible = false;
+    for (const win of [this.barWin, this.badgeWin, this.clickWin]) {
+      if (win && !win.isDestroyed()) win.destroy();
+    }
+    this.barWin = undefined;
+    this.badgeWin = undefined;
+    this.clickWin = undefined;
+    this.barVisible = false;
+    this.badgeVisible = false;
   }
 }

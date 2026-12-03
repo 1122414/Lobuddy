@@ -61,8 +61,11 @@ test('ComputerUseController observes, clicks by element_id, pastes Chinese safel
   let clip = 'original-clipboard-value';
   const clicks = [];
   const keysPressed = [];
+  const clickEffects = [];
+  const targetBadges = [];
   let overlayShown = 0;
   let overlayHidden = 0;
+  let badgeHidden = 0;
   const states = [];
 
   let cursor = { x: 500, y: 400 };
@@ -81,15 +84,20 @@ test('ComputerUseController observes, clicks by element_id, pastes Chinese safel
 
   const controller = new ComputerUseController({
     dataDir: dir,
+    getPetIconDataUrl: async () => 'data:image/png;base64,AAAA',
     getScreenSize: () => ({ width: 1440, height: 900 }),
     native: mockNative,
     onStateChange: s => states.push(s.status),
     showOverlay: () => { overlayShown += 1; },
     hideOverlay: () => { overlayHidden += 1; },
+    showTargetBadge: b => targetBadges.push(b),
+    hideTargetBadge: () => { badgeHidden += 1; },
+    showClickEffect: e => clickEffects.push(e),
     clipboardRead: () => clip,
     clipboardWrite: val => { clip = val; },
     probeFrontApp: async () => frontApp,
     probeBrowserUrl: async () => browserUrl,
+    probeWindowBounds: async () => ({ x: 120, y: 80, width: 900, height: 640 }),
     probeAxElements: async () => [
       { id: 1, role: 'AXButton', title: '新建备忘录', x: 100, y: 200, w: 80, h: 30, cx: 140, cy: 215, secure: false },
       { id: 2, role: 'AXSecureTextField', title: '', x: 300, y: 300, w: 200, h: 30, cx: 400, cy: 315, secure: true },
@@ -99,23 +107,33 @@ test('ComputerUseController observes, clicks by element_id, pastes Chinese safel
       mediaType: 'image/jpeg',
       width: 1280,
       height: 800,
+      ocrLines: [
+        { text: '今天 lobuddy 成功添加了 computer use 功能', cx: 520, cy: 180 },
+        { text: 'should-be-filtered-inside-password-box', cx: 380, cy: 315 },
+      ],
     }),
   });
 
   try {
-    // 1. Observe returns AXTree + JPEG screenshot
+    // 1. Observe returns AXTree + JPEG screenshot + OCR (with secure box filtered) + pins target badge
     const obs = await controller.execute({ action: 'observe', reason: '查看当前备忘录窗口' });
     assert.equal(obs.ok, true);
     assert.ok(obs.image);
     assert.match(obs.text, /#1 \[AXButton\] "新建备忘录" @ \(140, 215\)/);
     assert.match(obs.text, /REDACTED_SECURE_FIELD/);
+    assert.match(obs.text, /今天 lobuddy 成功添加了 computer use 功能/);
+    assert.doesNotMatch(obs.text, /should-be-filtered-inside-password-box/);
     assert.ok(overlayShown >= 1);
+    assert.ok(targetBadges.length >= 1);
+    assert.equal(targetBadges[0].appName, 'Notes');
+    assert.equal(targetBadges[0].petIconDataUrl, 'data:image/png;base64,AAAA');
 
-    // 2. Click by element_id hits exact center (140, 215)
+    // 2. Click by element_id hits exact center (140, 215) and shows mini-pet click ripple
     const clicked = await controller.execute({ action: 'click', element_id: 1, reason: '点击新建备忘录' });
     assert.equal(clicked.ok, true);
     assert.equal(clicks.length, 1);
     assert.deepEqual(clicks[0], { x: 140, y: 215, button: 'left', count: 1 });
+    assert.ok(clickEffects.some(e => e.x === 140 && e.y === 215 && e.kind === 'click' && e.petIconDataUrl === 'data:image/png;base64,AAAA'));
 
     // 3. Attempting to click secure field #2 is strictly blocked
     const secClick = await controller.execute({ action: 'click', element_id: 2, reason: '点密码框' });
@@ -151,6 +169,7 @@ test('ComputerUseController observes, clicks by element_id, pastes Chinese safel
     assert.equal(taken.abortedByUser, true);
     assert.match(taken.text, /USER_TAKEOVER/);
     assert.ok(overlayHidden >= 1);
+    assert.ok(badgeHidden >= 1);
     assert.ok(states.includes('stopped_by_user'));
 
     // Direct text formatter check

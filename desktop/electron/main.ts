@@ -38,6 +38,7 @@ app.whenReady().then(async () => {
   computerUse = new ComputerUseController({
     dataDir: data,
     getCompanionName: () => 'Lobuddy',
+    getPetIconDataUrl: () => windows.appIconPreview(),
     getScreenSize: () => {
       const bounds = screen.getPrimaryDisplay().bounds;
       return { width: bounds.width, height: bounds.height };
@@ -45,6 +46,9 @@ app.whenReady().then(async () => {
     onStateChange: state => windows.broadcast('computer:state', state),
     showOverlay: params => computerOverlay?.show(params),
     hideOverlay: () => computerOverlay?.hide(),
+    showTargetBadge: params => computerOverlay?.showTargetBadge(params),
+    hideTargetBadge: () => computerOverlay?.hideTargetBadge(),
+    showClickEffect: params => computerOverlay?.showClickEffect(params),
     clipboardRead: () => clipboard.readText(),
     clipboardWrite: value => clipboard.writeText(value),
   });

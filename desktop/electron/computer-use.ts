@@ -110,14 +110,29 @@ export interface ObservedUiElement {
   secure: boolean;
 }
 
+export interface ObservedOcrLine {
+  text: string;
+  cx: number;
+  cy: number;
+}
+
+export interface WindowBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface ComputerObservation {
   frontApp: string;
   browserUrl?: string;
+  windowBounds?: WindowBounds;
   screenWidth: number;
   screenHeight: number;
   imageWidth: number;
   imageHeight: number;
   elements: ObservedUiElement[];
+  ocrLines?: ObservedOcrLine[];
   image?: { dataBase64: string; mediaType: 'image/jpeg' | 'image/png' };
   note?: string;
 }
@@ -255,6 +270,9 @@ export function formatObservationText(obs: ComputerObservation): string {
     `当前前台应用：${obs.frontApp || '未知'}`,
     `屏幕逻辑坐标尺寸：${obs.screenWidth}x${obs.screenHeight}（点击坐标 x/y 请直接使用此逻辑坐标系，或直接传 element_id）`,
   ];
+  if (obs.windowBounds) {
+    lines.push(`当前活动窗口位置：(${obs.windowBounds.x}, ${obs.windowBounds.y}) ${obs.windowBounds.width}x${obs.windowBounds.height}`);
+  }
   if (obs.browserUrl) {
     lines.push(`当前公开页面：${obs.browserUrl}`);
   }
@@ -268,7 +286,13 @@ export function formatObservationText(obs: ComputerObservation): string {
       lines.push(`#${el.id} [${el.role}] "${label}" @ (${el.cx}, ${el.cy}) [${el.w}x${el.h}]`);
     }
   } else {
-    lines.push('未读取到前台无障碍元素列表（请参考截图坐标或检查辅助功能权限）。');
+    lines.push('未读取到前台无障碍元素列表（请参考下方屏幕 OCR 文字坐标或检查辅助功能权限）。');
+  }
+  if (obs.ocrLines && obs.ocrLines.length > 0) {
+    lines.push('屏幕识别文字（Apple Vision 本地 OCR，含逻辑中心坐标，可直接用 x/y 点击或核验内容）：');
+    for (const line of obs.ocrLines) {
+      lines.push(`- "${line.text}" @ (${line.cx}, ${line.cy})`);
+    }
   }
   return lines.join('\n');
 }
@@ -278,6 +302,7 @@ interface NativeMacBridge {
   isAccessibilityTrusted: () => boolean;
   isEscPressed: () => boolean;
   getMouseLocation: () => { x: number; y: number } | null;
+  inspectAxWindow?: (pid: number) => { windowBounds?: WindowBounds; elements: ObservedUiElement[] };
   moveMouse: (x: number, y: number) => void;
   clickMouse: (x: number, y: number, button: 'left' | 'right', clicks: 1 | 2) => void;
   dragMouse: (fromX: number, fromY: number, toX: number, toY: number) => Promise<void>;
@@ -307,9 +332,27 @@ function loadNativeMacBridge(): NativeMacBridge | null {
     } catch {
       CGPoint = koffi.resolve('LobuddyCU_CGPoint');
     }
+    let CGSize: unknown;
+    try {
+      CGSize = koffi.struct('LobuddyCU_CGSize', { width: 'double', height: 'double' });
+    } catch {
+      CGSize = koffi.resolve('LobuddyCU_CGSize');
+    }
 
     const CGPreflightScreenCaptureAccess = cg.func('CGPreflightScreenCaptureAccess', 'bool', []);
     const AXIsProcessTrusted = as.func('AXIsProcessTrusted', 'bool', []);
+    const AXUIElementCreateApplication = as.func('AXUIElementCreateApplication', 'void *', ['int32']);
+    const AXUIElementCopyAttributeValue = as.func('AXUIElementCopyAttributeValue', 'int32', ['void *', 'void *', '_Out_ void **']);
+    const AXValueGetPoint = as.func('AXValueGetValue', 'bool', ['void *', 'int32', koffi.out(koffi.pointer(CGPoint))]);
+    const AXValueGetSize = as.func('AXValueGetValue', 'bool', ['void *', 'int32', koffi.out(koffi.pointer(CGSize))]);
+    const CFStringCreateWithCString = cf.func('CFStringCreateWithCString', 'void *', ['void *', 'str', 'uint32']);
+    const CFStringGetCString = cf.func('CFStringGetCString', 'bool', ['void *', 'uint8 *', 'long', 'uint32']);
+    const CFGetTypeID = cf.func('CFGetTypeID', 'uint64', ['void *']);
+    const CFStringGetTypeID = cf.func('CFStringGetTypeID', 'uint64', []);
+    const CFArrayGetTypeID = cf.func('CFArrayGetTypeID', 'uint64', []);
+    const CFArrayGetCount = cf.func('CFArrayGetCount', 'long', ['void *']);
+    const CFArrayGetValueAtIndex = cf.func('CFArrayGetValueAtIndex', 'void *', ['void *', 'long']);
+    const CFRetain = cf.func('CFRetain', 'void *', ['void *']);
     const CGEventSourceKeyState = cg.func('CGEventSourceKeyState', 'bool', ['int', 'uint16']);
     const CGEventCreate = cg.func('CGEventCreate', 'void *', ['void *']);
     const CGEventGetLocation = cg.func('CGEventGetLocation', CGPoint, ['void *']);
@@ -320,6 +363,161 @@ function loadNativeMacBridge(): NativeMacBridge | null {
     const CGEventSetFlags = cg.func('CGEventSetFlags', 'void', ['void *', 'uint64']);
     const CGEventPost = cg.func('CGEventPost', 'void', ['uint32', 'void *']);
     const CFRelease = cf.func('CFRelease', 'void', ['void *']);
+
+    const kCFStringEncodingUTF8 = 0x08000100;
+    const cfStringTypeId = CFStringGetTypeID();
+    const cfArrayTypeId = CFArrayGetTypeID();
+    const wantedRoles = new Set([
+      'AXButton', 'AXTextField', 'AXTextArea', 'AXSecureTextField', 'AXLink',
+      'AXCheckBox', 'AXRadioButton', 'AXPopUpButton', 'AXMenuButton', 'AXTab',
+      'AXComboBox', 'AXMenuItem', 'AXOutlineRow', 'AXRow', 'AXCell', 'AXStaticText',
+    ]);
+
+    const makeCfStr = (s: string) => CFStringCreateWithCString(null, s, kCFStringEncodingUTF8);
+    const readCfStr = (ref: unknown): string => {
+      if (!ref || CFGetTypeID(ref) !== cfStringTypeId) return '';
+      const buf = Buffer.alloc(1024);
+      if (!CFStringGetCString(ref, buf, 1024, kCFStringEncodingUTF8)) return '';
+      const end = buf.indexOf(0);
+      return buf.subarray(0, end >= 0 ? end : buf.length).toString('utf8');
+    };
+    const copyAxAttr = (el: unknown, name: string): unknown | null => {
+      const key = makeCfStr(name);
+      if (!key) return null;
+      const out = [null as unknown];
+      const err = AXUIElementCopyAttributeValue(el, key, out);
+      CFRelease(key);
+      return err === 0 ? out[0] : null;
+    };
+    const readAxString = (el: unknown, name: string): string => {
+      const ref = copyAxAttr(el, name);
+      if (!ref) return '';
+      try {
+        return readCfStr(ref);
+      } finally {
+        CFRelease(ref);
+      }
+    };
+    const readAxBounds = (el: unknown): WindowBounds | null => {
+      const posRef = copyAxAttr(el, 'AXPosition');
+      const szRef = copyAxAttr(el, 'AXSize');
+      if (!posRef || !szRef) {
+        if (posRef) CFRelease(posRef);
+        if (szRef) CFRelease(szRef);
+        return null;
+      }
+      const pt = { x: 0, y: 0 };
+      const sz = { width: 0, height: 0 };
+      let ok = false;
+      try {
+        ok = Boolean(AXValueGetPoint(posRef, 1, pt)) && Boolean(AXValueGetSize(szRef, 2, sz));
+      } finally {
+        CFRelease(posRef);
+        CFRelease(szRef);
+      }
+      if (!ok || sz.width <= 4 || sz.height <= 4) return null;
+      return {
+        x: Math.round(pt.x),
+        y: Math.round(pt.y),
+        width: Math.round(sz.width),
+        height: Math.round(sz.height),
+      };
+    };
+
+    const inspectAxWindow = (pid: number): { windowBounds?: WindowBounds; elements: ObservedUiElement[] } => {
+      if (!pid || pid <= 0) return { elements: [] };
+      const appEl = AXUIElementCreateApplication(pid);
+      if (!appEl) return { elements: [] };
+      try {
+        let winRef = copyAxAttr(appEl, 'AXFocusedWindow');
+        if (!winRef) {
+          const winsRef = copyAxAttr(appEl, 'AXWindows');
+          if (winsRef) {
+            try {
+              if (CFGetTypeID(winsRef) === cfArrayTypeId && CFArrayGetCount(winsRef) > 0) {
+                const first = CFArrayGetValueAtIndex(winsRef, 0);
+                if (first) winRef = CFRetain(first);
+              }
+            } finally {
+              CFRelease(winsRef);
+            }
+          }
+        }
+        if (!winRef) return { elements: [] };
+
+        const windowBounds = readAxBounds(winRef) ?? undefined;
+        const elements: ObservedUiElement[] = [];
+        const queue: Array<{ el: unknown; depth: number }> = [{ el: winRef, depth: 0 }];
+        let visited = 0;
+
+        while (queue.length > 0 && visited < 450 && elements.length < 70) {
+          const item = queue.shift()!;
+          visited += 1;
+          try {
+            const role = readAxString(item.el, 'AXRole');
+            if (wantedRoles.has(role)) {
+              const bounds = readAxBounds(item.el);
+              if (bounds) {
+                const isSecRole = role === 'AXSecureTextField';
+                let title = '';
+                if (!isSecRole) {
+                  title = readAxString(item.el, 'AXTitle')
+                    || readAxString(item.el, 'AXDescription')
+                    || readAxString(item.el, 'AXHelp')
+                    || (role === 'AXStaticText' || role === 'AXTextField' || role === 'AXTextArea' ? readAxString(item.el, 'AXValue') : '');
+                }
+                const cleanTitle = title.replace(/\s+/g, ' ').trim().slice(0, 80);
+                const secure = isSecureElement({ role, title: cleanTitle, secure: isSecRole });
+                // Skip unlabeled static text or layout cells to keep prompt signal crisp
+                const useful = secure || role !== 'AXStaticText' || cleanTitle.length > 0;
+                if (useful) {
+                  elements.push({
+                    id: elements.length + 1,
+                    role,
+                    title: secure ? '' : cleanTitle,
+                    x: bounds.x,
+                    y: bounds.y,
+                    w: bounds.width,
+                    h: bounds.height,
+                    cx: Math.round(bounds.x + bounds.width / 2),
+                    cy: Math.round(bounds.y + bounds.height / 2),
+                    secure,
+                  });
+                }
+              }
+            }
+            if (item.depth < 10) {
+              const chRef = copyAxAttr(item.el, 'AXChildren');
+              if (chRef) {
+                try {
+                  if (CFGetTypeID(chRef) === cfArrayTypeId) {
+                    const count = Math.min(Number(CFArrayGetCount(chRef)), 45);
+                    for (let i = 0; i < count; i++) {
+                      const child = CFArrayGetValueAtIndex(chRef, i);
+                      if (child) queue.push({ el: CFRetain(child), depth: item.depth + 1 });
+                    }
+                  }
+                } finally {
+                  CFRelease(chRef);
+                }
+              }
+            }
+          } finally {
+            CFRelease(item.el);
+          }
+        }
+        // Release any unvisited retained queue entries
+        while (queue.length > 0) {
+          const leftover = queue.shift()!;
+          CFRelease(leftover.el);
+        }
+        return { windowBounds, elements };
+      } catch {
+        return { elements: [] };
+      } finally {
+        CFRelease(appEl);
+      }
+    };
 
     const postEvent = (ev: unknown) => {
       if (!ev) return;
@@ -355,6 +553,7 @@ function loadNativeMacBridge(): NativeMacBridge | null {
           return null;
         }
       },
+      inspectAxWindow,
       moveMouse: (x, y) => {
         const ev = CGEventCreateMouseEvent(null, K_CG_EVENT_MOUSE_MOVED, { x, y }, 0);
         postEvent(ev);
@@ -422,17 +621,21 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function queryFrontAppName(): Promise<string> {
-  if (process.platform !== 'darwin') return '';
+async function queryFrontAppInfo(): Promise<{ name: string; pid: number }> {
+  if (process.platform !== 'darwin') return { name: '', pid: 0 };
   try {
     const { stdout: asnRaw } = await execFileAsync('/usr/bin/lsappinfo', ['front'], { timeout: 1500 });
     const asn = asnRaw.trim();
-    if (!asn) return '';
-    const { stdout: infoRaw } = await execFileAsync('/usr/bin/lsappinfo', ['info', '-only', 'name', asn], { timeout: 1500 });
-    const m = /"LSDisplayName"="([^"]+)"/.exec(infoRaw) || /"CFBundleName"="([^"]+)"/.exec(infoRaw);
-    return m?.[1]?.trim() ?? '';
+    if (!asn) return { name: '', pid: 0 };
+    const { stdout: infoRaw } = await execFileAsync('/usr/bin/lsappinfo', ['info', '-only', 'name,pid', asn], { timeout: 1500 });
+    const mName = /"LSDisplayName"="([^"]+)"/.exec(infoRaw) || /"CFBundleName"="([^"]+)"/.exec(infoRaw);
+    const mPid = /"pid"=(\d+)/.exec(infoRaw);
+    return {
+      name: mName?.[1]?.trim() ?? '',
+      pid: mPid ? Number(mPid[1]) : 0,
+    };
   } catch {
-    return '';
+    return { name: '', pid: 0 };
   }
 }
 
@@ -448,102 +651,71 @@ async function queryBrowserUrl(appName: string): Promise<string | undefined> {
   }
 }
 
-const AX_TREE_JXA = `
-const se = Application('System Events');
-const procs = se.applicationProcesses.whose({ frontmost: true })();
-const out = [];
-if (procs.length > 0) {
-  const proc = procs[0];
-  let wins = [];
-  try { wins = proc.windows(); } catch (e) {}
-  if (wins.length > 0) {
-    const wanted = new Set(['AXButton','AXTextField','AXTextArea','AXSecureTextField','AXLink','AXCheckBox','AXRadioButton','AXPopUpButton','AXMenuButton','AXTab','AXComboBox','AXMenuItem']);
-    const queue = [{ el: wins[0], depth: 0 }];
-    while (queue.length > 0 && out.length < 60) {
-      const item = queue.shift();
-      let role = '';
-      try { role = String(item.el.role() || ''); } catch (e) {}
-      if (wanted.has(role)) {
-        try {
-          const pos = item.el.position();
-          const sz = item.el.size();
-          if (pos && sz && sz[0] > 4 && sz[1] > 4) {
-            const isSecure = role === 'AXSecureTextField';
-            let title = '';
-            if (!isSecure) {
-              try { title = String(item.el.title() || ''); } catch (e) {}
-              if (!title) { try { title = String(item.el.description() || ''); } catch (e) {} }
-              if (!title) { try { title = String(item.el.name() || ''); } catch (e) {} }
-              if (!title) {
-                try {
-                  const v = item.el.value();
-                  if (typeof v === 'string') title = v;
-                } catch (e) {}
-              }
-            }
-            out.push({
-              role,
-              title: title.replace(/\\s+/g, ' ').trim().slice(0, 60),
-              x: Math.round(pos[0]),
-              y: Math.round(pos[1]),
-              w: Math.round(sz[0]),
-              h: Math.round(sz[1]),
-              secure: isSecure
-            });
-          }
-        } catch (e) {}
-      }
-      if (item.depth < 6) {
-        let children = [];
-        try { children = item.el.uiElements(); } catch (e) {}
-        for (let i = 0; i < Math.min(children.length, 40); i++) {
-          queue.push({ el: children[i], depth: item.depth + 1 });
-        }
+const VISION_OCR_JXA = `
+function run(argv) {
+  ObjC.import('Vision');
+  ObjC.import('Foundation');
+  const filePath = argv[0];
+  const screenW = Number(argv[1] || 1440);
+  const screenH = Number(argv[2] || 900);
+  const url = $.NSURL.fileURLWithPath(filePath);
+  const handler = $.VNImageRequestHandler.alloc.initWithURLOptions(url, $({}));
+  const req = $.VNRecognizeTextRequest.alloc.init;
+  req.recognitionLevel = 0;
+  req.recognitionLanguages = $(['zh-Hans', 'en-US']);
+  req.usesLanguageCorrection = true;
+  const err = Ref();
+  const ok = handler.performRequestsError($([req]), err);
+  const obs = req.results;
+  const out = [];
+  if (ok && obs) {
+    const n = Math.min(Number(obs.count), 55);
+    for (let i = 0; i < n; i++) {
+      const item = obs.objectAtIndex(i);
+      const cands = item.topCandidates(1);
+      if (cands && Number(cands.count) > 0) {
+        const txt = String(ObjC.unwrap(cands.objectAtIndex(0).string) || '').replace(/\\s+/g, ' ').trim();
+        if (!txt) continue;
+        const box = item.boundingBox;
+        const cx = Math.round((box.origin.x + box.size.width / 2) * screenW);
+        const cy = Math.round((1 - (box.origin.y + box.size.height / 2)) * screenH);
+        out.push({ text: txt.slice(0, 80), cx, cy });
       }
     }
   }
+  return JSON.stringify(out);
 }
-JSON.stringify(out);
 `;
 
-async function queryAxElements(): Promise<ObservedUiElement[]> {
+async function recognizeScreenText(filePath: string, screenWidth: number, screenHeight: number): Promise<ObservedOcrLine[]> {
   if (process.platform !== 'darwin') return [];
   try {
-    const { stdout } = await execFileAsync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', AX_TREE_JXA], {
-      timeout: 3000,
-      maxBuffer: 512 * 1024,
-    });
-    const parsed = JSON.parse(stdout.trim() || '[]') as Array<{
-      role: string; title: string; x: number; y: number; w: number; h: number; secure: boolean;
-    }>;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.slice(0, 60).map((item, index) => {
-      const secure = isSecureElement(item);
-      return {
-        id: index + 1,
-        role: String(item.role || 'AXElement'),
-        title: secure ? '' : String(item.title || '').slice(0, 60),
-        x: Math.round(item.x || 0),
-        y: Math.round(item.y || 0),
-        w: Math.round(item.w || 0),
-        h: Math.round(item.h || 0),
-        cx: Math.round((item.x || 0) + (item.w || 0) / 2),
-        cy: Math.round((item.y || 0) + (item.h || 0) / 2),
-        secure,
-      };
-    });
+    const { stdout } = await execFileAsync(
+      '/usr/bin/osascript',
+      ['-l', 'JavaScript', '-e', VISION_OCR_JXA, filePath, String(screenWidth), String(screenHeight)],
+      { timeout: 4500, maxBuffer: 512 * 1024 },
+    );
+    const parsed = JSON.parse(stdout.trim() || '[]') as ObservedOcrLine[];
+    return Array.isArray(parsed) ? parsed.filter(item => item && typeof item.text === 'string' && item.text.trim()) : [];
   } catch {
     return [];
   }
 }
 
-async function captureScreenJpeg(maxWidth = 1280): Promise<{ dataBase64: string; mediaType: 'image/jpeg'; width: number; height: number } | null> {
+async function captureScreenJpeg(
+  screenWidth: number,
+  screenHeight: number,
+  maxWidth = 1280,
+): Promise<{ dataBase64: string; mediaType: 'image/jpeg'; width: number; height: number; ocrLines: ObservedOcrLine[] } | null> {
   if (process.platform !== 'darwin') return null;
   const tempPath = join(tmpdir(), `lobuddy-cu-${randomUUID()}.jpg`);
   try {
     await execFileAsync('/usr/sbin/screencapture', ['-x', '-t', 'jpg', tempPath], { timeout: 5000 });
     await execFileAsync('/usr/bin/sips', ['-Z', String(maxWidth), '-s', 'formatOptions', '72', tempPath], { timeout: 5000 }).catch(() => undefined);
-    const { stdout: dims } = await execFileAsync('/usr/bin/sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', tempPath], { timeout: 3000 }).catch(() => ({ stdout: '' }));
+    const [{ stdout: dims }, ocrLines] = await Promise.all([
+      execFileAsync('/usr/bin/sips', ['-g', 'pixelWidth', '-g', 'pixelHeight', tempPath], { timeout: 3000 }).catch(() => ({ stdout: '' })),
+      recognizeScreenText(tempPath, screenWidth, screenHeight),
+    ]);
     const wMatch = /pixelWidth:\s*(\d+)/.exec(dims);
     const hMatch = /pixelHeight:\s*(\d+)/.exec(dims);
     const buf = readFileSync(tempPath);
@@ -553,6 +725,7 @@ async function captureScreenJpeg(maxWidth = 1280): Promise<{ dataBase64: string;
       mediaType: 'image/jpeg',
       width: Number(wMatch?.[1] || maxWidth),
       height: Number(hMatch?.[1] || Math.round((maxWidth * 9) / 16)),
+      ocrLines,
     };
   } catch {
     return null;
@@ -564,18 +737,30 @@ async function captureScreenJpeg(maxWidth = 1280): Promise<{ dataBase64: string;
 export interface ComputerUseControllerOptions {
   dataDir: string;
   getCompanionName?: () => string;
+  getPetIconDataUrl?: () => Promise<string | null>;
   getScreenSize?: () => { width: number; height: number };
   onStateChange?: (state: ComputerUseLiveState) => void;
-  showOverlay?: (params: { companionName?: string; appName?: string; reason?: string }) => void;
+  showOverlay?: (params: { companionName?: string; appName?: string; reason?: string; petIconDataUrl?: string | null }) => void;
   hideOverlay?: () => void;
+  showTargetBadge?: (params: { appName: string; bounds: WindowBounds; petIconDataUrl?: string | null }) => void;
+  hideTargetBadge?: () => void;
+  showClickEffect?: (params: {
+    x: number;
+    y: number;
+    kind: 'click' | 'double_click' | 'right_click' | 'drag' | 'type';
+    label?: string;
+    petIconDataUrl?: string | null;
+  }) => void;
   clipboardRead?: () => string | Promise<string>;
   clipboardWrite?: (text: string) => void | Promise<void>;
   openExternalUrl?: (url: string) => Promise<void>;
   native?: NativeMacBridge | null;
   probeFrontApp?: () => Promise<string>;
+  probeFrontAppInfo?: () => Promise<{ name: string; pid: number }>;
   probeBrowserUrl?: (appName: string) => Promise<string | undefined>;
   probeAxElements?: () => Promise<ObservedUiElement[]>;
-  captureScreen?: () => Promise<{ dataBase64: string; mediaType: 'image/jpeg'; width: number; height: number } | null>;
+  probeWindowBounds?: () => Promise<WindowBounds | undefined>;
+  captureScreen?: () => Promise<{ dataBase64: string; mediaType: 'image/jpeg'; width: number; height: number; ocrLines?: ObservedOcrLine[] } | null>;
   activateApp?: (appName: string) => Promise<boolean>;
 }
 
@@ -588,6 +773,7 @@ export class ComputerUseController {
     updatedAt: new Date().toISOString(),
   };
   private lastElements: ObservedUiElement[] = [];
+  private cachedPetIcon: { url: string | null; at: number } | null = null;
   private killSwitchTimer: ReturnType<typeof setInterval> | null = null;
   private expectedMousePos: { x: number; y: number } | null = null;
   private takeoverReason: string | null = null;
@@ -702,6 +888,7 @@ export class ComputerUseController {
     this.takeoverReason = reason;
     this.stopKillSwitch();
     this.options.hideOverlay?.();
+    this.options.hideTargetBadge?.();
     this.emitLive({
       active: false,
       status: 'stopped_by_user',
@@ -712,6 +899,7 @@ export class ComputerUseController {
   endSession(): void {
     this.stopKillSwitch();
     this.options.hideOverlay?.();
+    this.options.hideTargetBadge?.();
     this.takeoverReason = null;
     this.lastElements = [];
     if (this.live.active || this.live.status !== 'idle') {
@@ -719,8 +907,23 @@ export class ComputerUseController {
     }
   }
 
-  private beginActiveSession(appName: string, action: string, reason: string): void {
+  private async resolvePetIcon(): Promise<string | null> {
+    if (!this.options.getPetIconDataUrl) return null;
+    if (this.cachedPetIcon && Date.now() - this.cachedPetIcon.at < 30_000) {
+      return this.cachedPetIcon.url;
+    }
+    try {
+      const url = await this.options.getPetIconDataUrl();
+      this.cachedPetIcon = { url, at: Date.now() };
+      return url;
+    } catch {
+      return this.cachedPetIcon?.url ?? null;
+    }
+  }
+
+  private async beginActiveSession(appName: string, action: string, reason: string): Promise<void> {
     this.takeoverReason = null;
+    const petIconDataUrl = await this.resolvePetIcon();
     this.emitLive({
       active: true,
       status: action === 'observe' ? 'observing' : 'acting',
@@ -732,13 +935,22 @@ export class ComputerUseController {
       companionName: this.options.getCompanionName?.() || 'Lobuddy',
       appName,
       reason: reason || action,
+      petIconDataUrl,
     });
     this.startKillSwitch();
   }
 
+  private async readFrontAppWithPid(): Promise<{ name: string; pid: number }> {
+    if (this.options.probeFrontAppInfo) return this.options.probeFrontAppInfo();
+    if (this.options.probeFrontApp) return { name: await this.options.probeFrontApp(), pid: 0 };
+    return queryFrontAppInfo();
+  }
+
   private async observeCurrent(includeImage: boolean): Promise<{ ok: true; obs: ComputerObservation } | { ok: false; blocked: boolean; text: string; frontApp: string }> {
-    const frontApp = await (this.options.probeFrontApp ?? queryFrontAppName)();
+    const front = await this.readFrontAppWithPid();
+    const frontApp = front.name;
     if (isAppBlocked(frontApp, this.config.blockedApps)) {
+      this.options.hideTargetBadge?.();
       return {
         ok: false,
         blocked: true,
@@ -749,6 +961,7 @@ export class ComputerUseController {
 
     const browserUrl = await (this.options.probeBrowserUrl ?? queryBrowserUrl)(frontApp);
     if (browserUrl && isSensitiveWebsiteUrl(browserUrl)) {
+      this.options.hideTargetBadge?.();
       return {
         ok: false,
         blocked: true,
@@ -758,26 +971,55 @@ export class ComputerUseController {
     }
 
     const screenSize = this.options.getScreenSize?.() ?? { width: 1440, height: 900 };
-    const elements = await (this.options.probeAxElements ?? queryAxElements)();
+
+    // Extract AXUIElement tree + active window bounds directly in-process via koffi (no System Events Automation needed!)
+    let elements: ObservedUiElement[] = [];
+    let windowBounds: WindowBounds | undefined;
+    if (this.options.probeAxElements) {
+      elements = await this.options.probeAxElements();
+      windowBounds = await this.options.probeWindowBounds?.();
+    } else if (this.native?.inspectAxWindow && front.pid > 0) {
+      const inspected = this.native.inspectAxWindow(front.pid);
+      elements = inspected.elements;
+      windowBounds = inspected.windowBounds;
+    }
     this.lastElements = elements;
 
-    let image: { dataBase64: string; mediaType: 'image/jpeg'; width: number; height: number } | null = null;
+    // Pin mini-pet badge onto the controlled app's top-left corner whenever we know its window bounds
+    if (windowBounds && frontApp && this.live.active) {
+      const petIconDataUrl = await this.resolvePetIcon();
+      this.options.showTargetBadge?.({ appName: frontApp, bounds: windowBounds, petIconDataUrl });
+    }
+
+    let image: { dataBase64: string; mediaType: 'image/jpeg'; width: number; height: number; ocrLines?: ObservedOcrLine[] } | null = null;
     let note: string | undefined;
     if (includeImage && this.config.visionMode !== 'ax_only') {
-      image = await (this.options.captureScreen ?? (() => captureScreenJpeg(1280)))();
+      image = await (this.options.captureScreen ?? (() => captureScreenJpeg(screenSize.width, screenSize.height, 1280)))();
       if (!image) {
         note = '当前未能获取屏幕截图（可能尚未授予「屏幕录制」权限），已退化为无障碍元素树结构模式。';
       }
     }
 
+    // Filter out any OCR text overlapping redacted secure password fields
+    const secureBoxes = elements.filter(el => el.secure);
+    const ocrLines = (image?.ocrLines ?? []).filter(line => {
+      if (SECURE_TEXT_PATTERN.test(line.text)) return false;
+      return !secureBoxes.some(box => (
+        line.cx >= box.x - 8 && line.cx <= box.x + box.w + 8
+        && line.cy >= box.y - 8 && line.cy <= box.y + box.h + 8
+      ));
+    });
+
     const obs: ComputerObservation = {
       frontApp,
       ...(browserUrl ? { browserUrl } : {}),
+      ...(windowBounds ? { windowBounds } : {}),
       screenWidth: screenSize.width,
       screenHeight: screenSize.height,
       imageWidth: image?.width ?? screenSize.width,
       imageHeight: image?.height ?? screenSize.height,
       elements,
+      ...(ocrLines.length > 0 ? { ocrLines } : {}),
       ...(image ? { image: { dataBase64: image.dataBase64, mediaType: image.mediaType } } : {}),
       ...(note ? { note } : {}),
     };
@@ -801,8 +1043,8 @@ export class ComputerUseController {
     }
 
     const reason = input.reason?.trim() || input.action;
-    const preApp = await (this.options.probeFrontApp ?? queryFrontAppName)();
-    this.beginActiveSession(input.app_name || preApp, input.action, reason);
+    const preApp = (await this.readFrontAppWithPid()).name;
+    await this.beginActiveSession(input.app_name || preApp, input.action, reason);
 
     const checkTakeover = (): ComputerUseExecuteResponse | null => {
       if (!this.takeoverReason) return null;
@@ -938,6 +1180,14 @@ export class ComputerUseController {
           const pt = resolvePoint();
           if ('error' in pt) return { ok: false, text: pt.error };
           if (!await smoothMove(pt.x, pt.y)) return checkTakeover()!;
+          const petIconDataUrl = await this.resolvePetIcon();
+          this.options.showClickEffect?.({
+            x: pt.x,
+            y: pt.y,
+            kind: input.action,
+            label: targetElementTitle ? targetElementTitle.slice(0, 10) : undefined,
+            petIconDataUrl,
+          });
           native!.clickMouse(
             pt.x,
             pt.y,
@@ -954,8 +1204,11 @@ export class ComputerUseController {
             return { ok: false, text: 'drag 需要提供终点坐标 to_x 和 to_y。' };
           }
           if (!await smoothMove(pt.x, pt.y)) return checkTakeover()!;
+          const petIconDataUrl = await this.resolvePetIcon();
+          this.options.showClickEffect?.({ x: pt.x, y: pt.y, kind: 'drag', petIconDataUrl });
           this.expectedMousePos = { x: Math.round(input.to_x), y: Math.round(input.to_y) };
           await native!.dragMouse(pt.x, pt.y, Math.round(input.to_x), Math.round(input.to_y));
+          this.options.showClickEffect?.({ x: Math.round(input.to_x), y: Math.round(input.to_y), kind: 'drag', label: '松开', petIconDataUrl });
           actionSummary = `已从 (${pt.x}, ${pt.y}) 拖拽至 (${Math.round(input.to_x)}, ${Math.round(input.to_y)})`;
           break;
         }
@@ -972,16 +1225,24 @@ export class ComputerUseController {
         case 'type': {
           const text = input.text ?? '';
           if (!text) return { ok: false, text: 'type 需要提供非空文本 text。' };
+          let effectPoint: { x: number; y: number } | null = null;
           // If coordinates or element_id were supplied, focus that field first
           if (input.element_id !== undefined || (input.x !== undefined && input.y !== undefined)) {
             const pt = resolvePoint();
             if ('error' in pt) return { ok: false, text: pt.error };
             if (!await smoothMove(pt.x, pt.y)) return checkTakeover()!;
+            effectPoint = pt;
             native!.clickMouse(pt.x, pt.y, 'left', 1);
             await sleep(90);
+          } else {
+            effectPoint = native!.getMouseLocation();
           }
           const tookOver = checkTakeover();
           if (tookOver) return tookOver;
+          if (effectPoint) {
+            const petIconDataUrl = await this.resolvePetIcon();
+            this.options.showClickEffect?.({ x: effectPoint.x, y: effectPoint.y, kind: 'type', label: '输入', petIconDataUrl });
+          }
           // Clipboard-backed paste avoids Chinese IME composition conflicts, then restores user clipboard.
           const prevClip = this.options.clipboardRead ? await this.options.clipboardRead() : null;
           if (this.options.clipboardWrite) {
