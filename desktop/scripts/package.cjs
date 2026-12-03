@@ -19,7 +19,7 @@ cpSync(join(dirname(require.resolve('electron/package.json')),'dist/Electron.app
 const app=join(staging,'Contents/Resources/app');mkdirSync(app);
 for(const folder of ['dist','dist-electron'])cpSync(join(desktop,folder),join(app,folder),{recursive:true});
 writeFileSync(join(app,'package.json'),JSON.stringify({name:'lobuddy-desktop',version,main:'dist-electron/desktop/electron/main.js'},null,2));
-execFileSync(process.execPath,[join(root,'scripts/ts/copy-runtime-dependencies.mjs'),join(root,'package.json'),'@lobuddy/service,@lobuddy/speech,@lobuddy/contracts,@lobuddy/domain,@deepseek-ai/dsh-llm,zod,sharp,koffi',join(app,'node_modules')],{stdio:'inherit',cwd:root});
+execFileSync(process.execPath,[join(root,'scripts/ts/copy-runtime-dependencies.mjs'),join(root,'package.json'),'@lobuddy/service,@lobuddy/speech,@lobuddy/contracts,@lobuddy/domain,@deepseek-ai/dsh-llm,zod,sharp,koffi',join(app,'node_modules'),'--exclude=@deepseek-ai/dsh,onnxruntime-web','--prune-darwin-arm64'],{stdio:'inherit',cwd:root});
 mkdirSync(join(app,'packages'));
 // Keep each entry alongside its resolved dependencies, including nested peer versions.
 for(const name of ['contracts','domain','service','speech'])symlinkSync(`../node_modules/@lobuddy/${name}`,join(app,'packages',name),'dir');
@@ -48,6 +48,7 @@ let iconFile='electron.icns';
     const header=Buffer.alloc(8);header.write('icns',0,4,'ascii');header.writeUInt32BE(body.length+8,4);
     writeFileSync(join(staging,'Contents/Resources/Lobuddy.icns'),Buffer.concat([header,body]));
     iconFile='Lobuddy.icns';
+    for(const unused of ['default_app.asar','electron.icns'])rmSync(join(staging,'Contents/Resources',unused),{force:true});
   }catch(error){console.warn('Skipping default .icns generation:',error instanceof Error?error.message:error);}
   for(const [key,value] of Object.entries({NSMicrophoneUsageDescription:'开启语音陪伴时在本机识别你的声音，结束后释放麦克风。',CFBundleName:'Lobuddy',CFBundleDisplayName:'Lobuddy',CFBundleIdentifier:'app.lobuddy.desktop',CFBundleExecutable:'Lobuddy',CFBundleIconFile:iconFile,CFBundleShortVersionString:version,CFBundleVersion:version,LSMinimumSystemVersion:'14.0'}))execFileSync('/usr/bin/plutil',['-replace',key,'-string',value,plist]);
   renameSync(join(staging,'Contents/MacOS/Electron'),join(staging,'Contents/MacOS/Lobuddy'));
