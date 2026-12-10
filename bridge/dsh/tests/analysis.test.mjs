@@ -87,3 +87,29 @@ test('application instructions are separate from untrusted data and share the or
   await analysis.run({ id: 'legacy',prompt: 'old auxiliary task' });
   assert.equal(seen[1].system,undefined); assert.equal(seen.length,2);
 });
+
+test('auxiliary analysis reports token usage on completion and via onUsage even when truncated', async () => {
+  const observed = [];
+  const analysis = new AnalysisCalls({ llm: { async *stream() {
+    yield { type: 'text-delta', text: 'daily summary' };
+    yield { type: 'usage', usage: { inputTokens: 400, outputTokens: 120, cacheReadTokens: 600, cacheWriteTokens: 0 } };
+    yield { type: 'finish', reason: { kind: 'stop' } };
+  } } }, (id, usage) => observed.push({ id, usage }));
+  const res = await analysis.run({ id: 'daily-1', prompt: 'daily report' });
+  assert.deepEqual(res, {
+    text: 'daily summary',
+    usage: { inputTokens: 400, outputTokens: 120, cacheReadTokens: 600, cacheWriteTokens: 0 },
+  });
+  assert.equal(observed.length, 1);
+  assert.equal(observed[0].id, 'daily-1');
+
+  const truncated = new AnalysisCalls({ llm: { async *stream() {
+    yield { type: 'text-delta', text: 'partial' };
+    yield { type: 'usage', usage: { inputTokens: 200, outputTokens: 1024, cacheReadTokens: 0, cacheWriteTokens: 0 } };
+    yield { type: 'finish', reason: { kind: 'max-tokens' } };
+  } } }, (id, usage) => observed.push({ id, usage }));
+  await assert.rejects(truncated.run({ id: 'daily-trunc', prompt: 'daily report' }), /truncated/);
+  assert.equal(observed.length, 2);
+  assert.equal(observed[1].id, 'daily-trunc');
+  assert.equal(observed[1].usage.outputTokens, 1024);
+});

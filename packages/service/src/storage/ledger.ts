@@ -21,6 +21,22 @@ export class RuntimeLedger {
     this.store.run('INSERT OR IGNORE INTO model_usage VALUES(?,?,?,?,?,?,?)', state.turn_id, sequence, state.session_id,
       value.inputTokens + cached, value.outputTokens, cached, localTimestamp());
   }
+  auxiliaryUsage(analysisId: string, source: string, input: unknown): boolean {
+    const value = ObservedUsageSchema.parse(input), cached = value.cacheReadTokens + value.cacheWriteTokens;
+    if (!Number.isSafeInteger(cached) || !Number.isSafeInteger(value.inputTokens + cached)) throw Error('用量溢出');
+    const cleanSource = source.trim().slice(0, 48) || 'analysis';
+    const res = this.store.run(
+      'INSERT OR IGNORE INTO model_usage VALUES(?,?,?,?,?,?,?)',
+      `aux:${analysisId}`,
+      1,
+      `aux:${cleanSource}`,
+      value.inputTokens + cached,
+      value.outputTokens,
+      cached,
+      localTimestamp(),
+    );
+    return Number(res.changes ?? 0) > 0;
+  }
   recordSkillUse(state: TurnState, skillId: string): void { this.store.run('INSERT OR IGNORE INTO skill_use VALUES(?,?)', state.task_id, skillId); }
   finish(state: TurnState, fault?: () => void): { progress: PetProgressEvent; events: ServiceEvent[] } {
     if (['queued', 'running'].includes(state.status)) throw Error('任务尚未结束');

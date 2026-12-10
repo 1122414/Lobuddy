@@ -42,14 +42,14 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     for (const source of sources) store.run('DELETE FROM app_settings WHERE key=?',`care_clock:${source}`);
   };
   let analysisSignal: AbortSignal | undefined;
-  const analyze = (prompt: string, signal: AbortSignal) => learning.analyze(prompt,signal,(p,s,max) => tasks.analyze(p,s,max));
+  const analyze = (prompt: string, signal: AbortSignal) => learning.analyze(prompt,signal,(p,s,max) => tasks.analyze(p,s,max,undefined,false,'relationship'));
   const dialogue = new CompanionDialogue(store,companionship,knowledge.relationship,projects,{
     enabled: () => learning.policy.enabled, quiet: () => tasks.busy || voiceActive() || focus.active,
     canReserve: (input,output,calls = 1) => learning.repo.canReserve(learning.clock(),learning.policy,{ calls,input_tokens: input,output_tokens: output }),
     enqueue: (kind,source) => learning.enqueue(kind,source),
     analyze: prompt => {
       if (!analysisSignal) throw Error('话题调用未取得后台执行权');
-      return learning.analyze(prompt,analysisSignal,(p,s,max) => tasks.analyze(p,s,max,'off',true));
+      return learning.analyze(prompt,analysisSignal,(p,s,max) => tasks.analyze(p,s,max,'off',true,'companion_topic'));
     },
   });
   const handoffs = new CompanionHandoffs(dialogue, session => tasks.activeStates().some(state => state.session_id === session), turns => {
@@ -85,7 +85,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
   learning.handlers.set('workflow_proposal',{ calls: 1,input_tokens: 8192,output_tokens: 2048,run: async (source,signal) => {
     const epoch = knowledge.relationship.epoch();
     const current = () => !signal.aborted && learning.policy.enabled && epoch === knowledge.relationship.epoch() && knowledge.relationship.sources([source]).length > 0;
-    const result = await evolution.generate(source,(prompt,max) => learning.analyze(prompt,signal,(p,s,n) => tasks.analyze(p,s,n),max),signal,current);
+    const result = await evolution.generate(source,(prompt,max) => learning.analyze(prompt,signal,(p,s,n) => tasks.analyze(p,s,n,undefined,false,'workflow_proposal'),max),signal,current);
     return result ? { version_id: result.version_id,status: result.status } : { skipped: 'no_verified_improvement_source' };
   } });
   learning.handlers.set('maintenance',{ calls: 0,input_tokens: 0,output_tokens: 0,run: async (_source,signal) => {
@@ -112,7 +112,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
   const appearance = new CompanionAppearance(store,settings().data_dir); await appearance.initialize();
   const chatter = new CompanionChatter({
     store,
-    analyze: (prompt, signal) => tasks.analyze(prompt, signal, 1024, 'off', true),
+    analyze: (prompt, signal) => tasks.analyze(prompt, signal, 1024, 'off', true, 'chatter'),
     canRunAi: () => (modelConfigured ? modelConfigured() : tasks.connected) && !tasks.busy && !voiceActive() && !focus.active && !companionship.policy.do_not_disturb,
   });
   const themes = new ThemeService(store,appearance,images,join(settings().data_dir,'images'));

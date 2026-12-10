@@ -27,6 +27,7 @@ export type CoordinatorOptions = {
   searchCredentials?: () => SearchCredentials;
   computerUse?: ComputerUseDriver;
   beforeStart?: (state: TurnState) => void; settled?: (state: TurnState) => void;
+  onAuxiliaryUsage?: (source: string) => void;
 };
 export class TaskCoordinator {
   readonly turns: TurnRepository;
@@ -36,6 +37,7 @@ export class TaskCoordinator {
   readonly delegations: DelegationRepository;
   readonly workflowExecution: WorkflowExecution;
   private readonly jobs = new Map<string, Job>();
+  private readonly auxiliarySources = new Map<string, string>();
   private readonly lanes: Record<TurnState['lane'], string[]> = { foreground: [], background: [] };
   private readonly processors = new Map<string, Promise<void>>();
   private engine?: Engine;
@@ -58,7 +60,7 @@ export class TaskCoordinator {
   async prepare(): Promise<void> { await this.ensureEngine(); }
   get busy(): boolean { return this.jobs.size > 0; }
   activeStates(): TurnState[] { return [...this.jobs.values()].map(job => TurnStateSchema.parse(job.state)); }
-  async analyze(prompt: string, signal: AbortSignal, maxTokens: 1024 | 2048 = 1024, reasoningEffort?: 'off', separateInstructions = false): Promise<string> {
+  async analyze(prompt: string, signal: AbortSignal, maxTokens: 1024 | 2048 = 1024, reasoningEffort?: 'off', separateInstructions = false, source = 'analysis'): Promise<string> {
     let instructions: string | undefined;
     if (separateInstructions) {
       const boundary = prompt.lastIndexOf('\n');
@@ -69,13 +71,29 @@ export class TaskCoordinator {
     }
     signal.throwIfAborted(); await this.ensureEngine(); signal.throwIfAborted();
     const id = randomUUID();
+    this.auxiliarySources.set(id, source);
     try {
       const result = await this.engine!.call('analysis.run', { id, prompt, maxTokens,...(reasoningEffort ? { reasoningEffort } : {}),
         ...(instructions === undefined ? {} : { instructions }) }, signal);
+      if (result && typeof result === 'object' && 'usage' in result && result.usage && typeof result.usage === 'object') {
+        this.recordAuxiliaryUsage(id, source, result.usage);
+      }
       signal.throwIfAborted();
       if (!result || typeof result !== 'object' || !('text' in result) || typeof result.text !== 'string') throw Error('知识整理结果无效');
       return result.text;
-    } finally { await this.engine!.call('analysis.cancel', { id }).catch(() => {}); }
+    } finally {
+      this.auxiliarySources.delete(id);
+      await this.engine!.call('analysis.cancel', { id }).catch(() => {});
+    }
+  }
+  private recordAuxiliaryUsage(analysisId: string, source: string, usage: unknown): void {
+    try {
+      if (this.ledger.auxiliaryUsage(analysisId, source, usage)) {
+        this.options.onAuxiliaryUsage?.(source);
+      }
+    } catch {
+      /* Ignore malformed auxiliary usage payloads so background work is not disrupted. */
+    }
   }
   private emit(state: TurnState, kind: string, data: ServiceEvent['data']): void {
     const event = this.options.store.transaction(() => this.turns.event(state, kind, data)); this.options.publish(event);
@@ -182,6 +200,12 @@ export class TaskCoordinator {
     }
   }
   private consumeEvent(event: BridgeEvent): void {
+    if (event.kind === 'usage' && event.sessionId === 'auxiliary' && event.turnId.startsWith('aux:') && event.data.usage && typeof event.data.usage === 'object') {
+      const analysisId = event.turnId.slice(4);
+      const source = this.auxiliarySources.get(analysisId) ?? 'analysis';
+      this.recordAuxiliaryUsage(analysisId, source, event.data.usage);
+      return;
+    }
     const job = this.jobs.get(event.turnId), state = job?.state;
     if (!job || !state || state.task_id !== event.taskId || state.engine_id !== event.sessionId) return;
     if (event.kind === 'usage' && event.data.usage && typeof event.data.usage === 'object') this.ledger.usage(state, event.sequence, event.data.usage);
@@ -246,7 +270,7 @@ export class TaskCoordinator {
         const seconds = this.workflowExecution.startBudget(state.run_id,Math.min(settings.task_timeout,
           state.run_id ? this.delegations.get(state.delegation_id).spec.timeout_seconds : Infinity));
         timer = setTimeout(() => { state.error = '工作流超过设定时限'; job.abort.abort(new RpcFault('timeout')); this.approvals.deny(state.turn_id); },seconds * 1000);
-        state.output_text = await this.workflowExecution.execute(state,job.tools,settings,job.abort.signal,active,prompt => this.analyze(prompt,job.abort.signal));
+        state.output_text = await this.workflowExecution.execute(state,job.tools,settings,job.abort.signal,active,prompt => this.analyze(prompt,job.abort.signal,1024,undefined,false,'workflow'));
         job.abort.signal.throwIfAborted(); if (!active()) throw Error('执行权已失效');
         state.status = 'completed'; this.emit(state,'text.final',{ text: state.output_text }); return;
       }

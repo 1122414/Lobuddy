@@ -19,7 +19,6 @@ type Turn = { sessionId: string; taskId: string; turnId: string; lane: string; c
 type Pending = { turn: Turn; toolName: string; resolve: (value: unknown) => void; reject: (error: Error) => void };
 
 export async function apply(ctx: Context): Promise<void> {
-  const analysis = new AnalysisCalls(ctx);
   const handles = new Map<string, AgentHandle>();
   const active = new Map<string, Turn>();
   const contexts = new Map<string, string>();
@@ -28,6 +27,18 @@ export async function apply(ctx: Context): Promise<void> {
   const seenTurns = new Set<string>();
   const opening = new Set<string>();
   let sequence = 0;
+  let bridge!: BridgeTransport;
+  const analysis = new AnalysisCalls(ctx, (id, usage) => {
+    if (!bridge?.connected) return;
+    bridge.emit({
+      sessionId: 'auxiliary',
+      taskId: 'auxiliary',
+      turnId: `aux:${id}`,
+      sequence: ++sequence,
+      kind: 'usage',
+      data: { usage },
+    });
+  });
   const emit = (turn: Turn, kind: string, data: ObjectValue): void => {
     bridge.emit({ sessionId: turn.sessionId, taskId: turn.taskId, turnId: turn.turnId,
       sequence: ++sequence, kind, data });
@@ -39,7 +50,7 @@ export async function apply(ctx: Context): Promise<void> {
     }
     handles.get(turn.sessionId)?.agent.cancel({ kind: 'user' });
   };
-  const bridge = new BridgeTransport(
+  bridge = new BridgeTransport(
     text(process.env.LOBUDDY_BRIDGE_TOKEN), text(process.env.LOBUDDY_BRIDGE_READY, 4096),
     async (method, params) => {
       if (method === 'analysis.run') { if (!bridge.connected || active.size) throw Error('Busy'); return analysis.run(params); }

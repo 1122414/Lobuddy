@@ -61,7 +61,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
     const activityReview = new ActivityReviewService(storage.store);
     const dailyNarrative = new DailyNarrativeService({
       store: storage.store,
-      analyze: (prompt, signal) => coordinator.analyze(prompt, signal, 1024, 'off', true),
+      analyze: (prompt, signal) => coordinator.analyze(prompt, signal, 1024, 'off', true, 'daily_report'),
       canRunAi: () => configured && !coordinator.busy && !Boolean(voice?.active),
     });
     const searchCredentials = () => ({
@@ -127,6 +127,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
         }));
       },
       beforeStart: state => companion?.beforeStart(state), settled: state => companion?.settled(state),
+      onAuxiliaryUsage: source => configTool?.emitChanged('usage', { source }),
       engine: engineFactory ?? (() => {
         if (!engine) throw new RpcFault('unavailable');
         return new DshRuntime({ ...engine, home: join(options.storage!.data, 'dsh'), workspace: options.storage!.workspace });

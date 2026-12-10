@@ -5,7 +5,7 @@ import { text, type ObjectValue } from './transport.js';
 /** One auxiliary call, no tools, history or agent retry loop. The service owns its budget. */
 export class AnalysisCalls {
   private active = new Map<string, AbortController>();
-  constructor(private ctx: Context) {}
+  constructor(private ctx: Context, private onUsage?: (id: string, usage: ObjectValue) => void) {}
   cancel(id?: string): void {
     for (const [key, controller] of this.active) if (!id || id === key) controller.abort();
   }
@@ -22,6 +22,7 @@ export class AnalysisCalls {
     const timer = setTimeout(() => controller.abort(), 45000);
     try {
       let output = ''; let complete = false;
+      let observedUsage: ObjectValue | undefined;
       for await (const chunk of this.ctx.llm.stream({
         provider: text(process.env.LOBUDDY_DSH_PROVIDER), model: text(process.env.LOBUDDY_DSH_MODEL),
         ...(params.reasoningEffort === 'off' ? { reasoningEffort: ReasoningEffortId('off') } : {}),
@@ -30,6 +31,10 @@ export class AnalysisCalls {
         maxTokens, tools: [], signal: controller.signal,
       })) {
         if (chunk.type === 'text-delta') output += chunk.text;
+        if (chunk.type === 'usage') {
+          observedUsage = chunk.usage as unknown as ObjectValue;
+          this.onUsage?.(id, observedUsage);
+        }
         if (output.length > 16000) throw Error('Analysis output exceeded');
         if (chunk.type === 'finish') {
           if (chunk.reason.kind === 'max-tokens') throw Error('Analysis truncated');
@@ -38,7 +43,7 @@ export class AnalysisCalls {
         }
       }
       if (!complete || controller.signal.aborted) throw Error('Analysis incomplete');
-      return { text: output };
+      return observedUsage ? { text: output, usage: observedUsage } : { text: output };
     } finally { clearTimeout(timer); this.active.delete(id); }
   }
 }

@@ -143,3 +143,34 @@ test('earned abilities survive a database reopen and repeated settlement never d
     } finally { reopened.close(); }
   } finally { await f.clean(); }
 });
+
+test('auxiliary model usage (daily reports, chatter, learning) is deduplicated and included in todayUsage and overview', async () => {
+  const f = await fixture();
+  try {
+    const state = f.send('chat-1').state;
+    f.ledger.usage(state, 1, { inputTokens: 300, outputTokens: 100, cacheReadTokens: 700, cacheWriteTokens: 0 });
+    assert.equal(
+      f.ledger.auxiliaryUsage('rep-1', 'daily_report', { inputTokens: 500, outputTokens: 250, cacheReadTokens: 1500, cacheWriteTokens: 0 }),
+      true,
+    );
+    // Duplicate delivery (both SSE event and RPC return) must be ignored
+    assert.equal(
+      f.ledger.auxiliaryUsage('rep-1', 'daily_report', { inputTokens: 500, outputTokens: 250, cacheReadTokens: 1500, cacheWriteTokens: 0 }),
+      false,
+    );
+    assert.equal(
+      f.ledger.auxiliaryUsage('chat-aux-1', 'chatter', { inputTokens: 100, outputTokens: 40, cacheReadTokens: 0, cacheWriteTokens: 0 }),
+      true,
+    );
+
+    const today = f.ledger.todayUsage();
+    assert.equal(today.calls, 3);
+    assert.equal(today.input_tokens, 3100);
+    assert.equal(today.cached_tokens, 2200);
+    assert.equal(today.uncached_input_tokens, 900);
+    assert.equal(today.output_tokens, 390);
+    assert.equal(today.total_tokens, 3490);
+    assert.equal(f.ledger.todayUsageEntries().length, 3);
+    assert.equal(f.ledger.summary().usage.calls, 3);
+  } finally { await f.clean(); }
+});
