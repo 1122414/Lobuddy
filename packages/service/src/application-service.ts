@@ -18,7 +18,8 @@ import type { SpeechDriver } from '@lobuddy/speech';
 import { TurnSendSchema } from '@lobuddy/contracts';
 import { ChatRepository } from './storage/chat.js';
 import { ConfigToolService } from './tools/configure.js';
-import { calculateCostCny, PricingService } from './config/pricing.js';
+import { calculateTodayUsageCost, PricingService } from './config/pricing.js';
+import { SelfEvolutionService } from './evolve/service.js';
 import { AgentMediaLensService } from './butler/media-lens.js';
 import { ExternalMcpService } from './butler/mcp-plugins.js';
 import { WatchlistService } from './butler/watchlist.js';
@@ -50,6 +51,13 @@ export async function createApplicationService(input: unknown, publish: (event: 
     const mediaLens = new AgentMediaLensService(storage.store);
     const mcpPlugins = new ExternalMcpService(storage.store);
     const pricing = new PricingService(storage.store);
+    const evolution = new SelfEvolutionService({
+      store: storage.store,
+      dataDir: options.storage.data,
+      defaultRepoPath: engine?.applicationRoot ?? process.cwd(),
+      isLocked: () => Boolean(configTool?.isGroupLocked('self_evolution')),
+      onChanged: scope => configTool?.emitChanged(scope),
+    });
     const activityReview = new ActivityReviewService(storage.store);
     const dailyNarrative = new DailyNarrativeService({
       store: storage.store,
@@ -92,6 +100,9 @@ export async function createApplicationService(input: unknown, publish: (event: 
         }
         if (request.name === 'lobuddy_mcp_call') {
           return mcpPlugins.handleTool(request.arguments, approve, signal, active);
+        }
+        if (request.name === 'lobuddy_self_evolve') {
+          return evolution.handleTool(request.arguments, signal);
         }
         const args = request.arguments;
         if (args.action === 'list') return JSON.stringify({ items: watchlist.list(), cards: watchlist.listCards('', 'unread', 12), daily_limit: watchlist.preferences().daily_limit });
@@ -240,11 +251,16 @@ export async function createApplicationService(input: unknown, publish: (event: 
       'usage.today': () => {
         const model = storage.settings.effective().llm_model;
         const today = coordinator.ledger.todayUsage();
+        const entries = coordinator.ledger.todayUsageEntries();
         const activePricing = pricing.resolve(model);
+        const calc = calculateTodayUsageCost(entries, activePricing);
         return {
           ...today,
           model,
-          cost_cny: calculateCostCny(today, activePricing),
+          cost_cny: calc.cost_cny,
+          offpeak_savings_cny: calc.offpeak_savings_cny,
+          active_rule_label: calc.active_rule_label,
+          active_multiplier: calc.active_multiplier,
           pricing: activePricing,
         };
       },
@@ -256,6 +272,11 @@ export async function createApplicationService(input: unknown, publish: (event: 
       },
       'config.locks.get': () => configService.locks(),
       'config.locks.set': p => configService.setLocks(p),
+      'evolve.get': () => evolution.view(),
+      'evolve.configure': p => evolution.configure(p),
+      'evolve.apply': p => evolution.applyProposal(p.proposal_id),
+      'evolve.rollback': p => evolution.rollbackProposal(p.proposal_id),
+      'evolve.discard': p => evolution.discardProposal(p.proposal_id),
       'activity.review': p => activityReview.review(p),
       'butler.daily_narrative': p => dailyNarrative.generate(p),
       'plugin.media_lens.get': () => mediaLens.view(),

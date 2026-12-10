@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { unicodeString } from './values.js';
 import { ConfigureArgumentsSchema, SettingsReadArgumentsSchema } from './configure.js';
 import { ActivityReviewRequestSchema, DelegationManageToolArgumentsSchema, KnowledgeArchiveRequestSchema, McpCallToolArgumentsSchema, MediaInspectArgumentsSchema, WatchlistToolArgumentsSchema } from './butler.js';
+import { SelfEvolveToolArgumentsSchema } from './evolve.js';
 const text = (max: number, min = 1) => unicodeString({ min, max });
 export const FileArgumentsSchema = z.strictObject({ path: text(4096), content: text(100000, 0).nullable().default(null) });
 export const SearchArgumentsSchema = z.strictObject({ query: text(200), scope: z.enum(['current_session','all_sessions']).default('current_session') });
@@ -40,6 +41,7 @@ export const ToolRequestSchema = z.discriminatedUnion('name', [
   request('lobuddy_media_inspect', MediaInspectArgumentsSchema), request('lobuddy_delegation_manage', DelegationManageToolArgumentsSchema),
   request('lobuddy_mcp_call', McpCallToolArgumentsSchema),
   request('lobuddy_computer_use', ComputerUseArgumentsSchema),
+  request('lobuddy_self_evolve', SelfEvolveToolArgumentsSchema),
 ]);
 export type ToolRequest = z.infer<typeof ToolRequestSchema>;
 export type OrganizeArguments = z.infer<typeof OrganizeArgumentsSchema>;

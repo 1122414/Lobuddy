@@ -2,14 +2,42 @@ import {
   ModelPricingEntrySchema,
   ModelPricingPatchSchema,
   ModelPricingViewSchema,
+  PricingTimeRuleSchema,
   type ModelPricingEntry,
   type ModelPricingPatch,
   type ModelPricingView,
+  type PricingTimeRule,
 } from '@lobuddy/contracts';
 import type { Store } from '../storage/database.js';
 import { Preferences } from '../storage/preferences.js';
 
 const PRICING_OVERRIDES_KEY = 'model_pricing_overrides';
+
+/** Statutory Chinese public holidays (2025-2026) for holiday/off-peak pricing rules. */
+const CN_STATUTORY_HOLIDAYS = new Set<string>([
+  // 2025
+  '2025-01-01',
+  '2025-01-28', '2025-01-29', '2025-01-30', '2025-01-31', '2025-02-01', '2025-02-02', '2025-02-03', '2025-02-04',
+  '2025-04-04', '2025-04-05', '2025-04-06',
+  '2025-05-01', '2025-05-02', '2025-05-03', '2025-05-04', '2025-05-05',
+  '2025-05-31', '2025-06-01', '2025-06-02',
+  '2025-10-01', '2025-10-02', '2025-10-03', '2025-10-04', '2025-10-05', '2025-10-06', '2025-10-07', '2025-10-08',
+  // 2026
+  '2026-01-01', '2026-01-02', '2026-01-03',
+  '2026-02-15', '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-21', '2026-02-22', '2026-02-23',
+  '2026-04-04', '2026-04-05', '2026-04-06',
+  '2026-05-01', '2026-05-02', '2026-05-03', '2026-05-04', '2026-05-05',
+  '2026-06-19', '2026-06-20', '2026-06-21',
+  '2026-09-25', '2026-09-26', '2026-09-27',
+  '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07',
+]);
+
+export const DEEPSEEK_OFFPEAK_HALF_PRICE_RULES: readonly PricingTimeRule[] = [
+  PricingTimeRuleSchema.parse({ label: '周末与节假日半价', days: 'weekend_or_holiday', start_time: '00:00', end_time: '24:00', multiplier: 0.5 }),
+  PricingTimeRuleSchema.parse({ label: '工作日早间闲时半价', days: 'workday', start_time: '00:00', end_time: '09:00', multiplier: 0.5 }),
+  PricingTimeRuleSchema.parse({ label: '工作日午休闲时半价', days: 'workday', start_time: '12:00', end_time: '14:00', multiplier: 0.5 }),
+  PricingTimeRuleSchema.parse({ label: '工作日晚间闲时半价', days: 'workday', start_time: '18:00', end_time: '24:00', multiplier: 0.5 }),
+];
 
 export interface BuiltinModelPreset {
   pattern: string;
@@ -17,13 +45,23 @@ export interface BuiltinModelPreset {
   input_per_million_cny: number;
   cache_read_per_million_cny: number;
   output_per_million_cny: number;
+  time_rules?: readonly PricingTimeRule[];
+}
+
+export interface UsageCallEntry {
+  input_tokens: number;
+  uncached_input_tokens: number;
+  cached_tokens: number;
+  output_tokens: number;
+  created_at: string;
 }
 
 /**
  * Built-in CNY per 1M tokens reference pricing (approximate public API list prices).
- * Users or Lobuddy can override any model's pricing at any time.
+ * Users or Lobuddy can override any model's base rates and time-of-use rules at any time.
  */
 export const BUILTIN_MODEL_PRICING: readonly BuiltinModelPreset[] = [
+  { pattern: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash（含闲时半价）', input_per_million_cny: 2.0, cache_read_per_million_cny: 0.04, output_per_million_cny: 8.0, time_rules: DEEPSEEK_OFFPEAK_HALF_PRICE_RULES },
   { pattern: 'deepseek-chat', label: 'DeepSeek Chat (V3)', input_per_million_cny: 2.0, cache_read_per_million_cny: 0.2, output_per_million_cny: 3.0 },
   { pattern: 'deepseek-reasoner', label: 'DeepSeek Reasoner (R1/V3.2)', input_per_million_cny: 2.0, cache_read_per_million_cny: 0.2, output_per_million_cny: 3.0 },
   { pattern: 'deepseek-v3', label: 'DeepSeek V3', input_per_million_cny: 2.0, cache_read_per_million_cny: 0.2, output_per_million_cny: 3.0 },
@@ -58,6 +96,100 @@ export function normalizeModelKey(model: string): string {
   return model.trim().toLowerCase();
 }
 
+function parseMinutes(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  return (h ?? 0) * 60 + (m ?? 0);
+}
+
+/** Extract local YYYY-MM-DD, day-of-week (0=Sun..6=Sat), and minute-of-day from localTimestamp or Date. */
+function parseLocalMoment(value: string | Date): { dayStr: string; dow: number; minuteOfDay: number } {
+  if (value instanceof Date) {
+    const dayStr = `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+    return { dayStr, dow: value.getDay(), minuteOfDay: value.getHours() * 60 + value.getMinutes() };
+  }
+  const trimmed = value.trim();
+  // UTC ISO timestamps (ending in Z) must convert to local wall-clock time via Date.
+  if (trimmed.endsWith('Z') || trimmed.endsWith('z')) {
+    const parsed = new Date(trimmed);
+    if (!Number.isNaN(parsed.getTime())) return parseLocalMoment(parsed);
+  }
+  // Format from localTimestamp(): YYYY-MM-DDTHH:mm:ss+08:00
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(trimmed);
+  if (m) {
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    const hour = Number(m[4]);
+    const minute = Number(m[5]);
+    const dow = new Date(year, month - 1, day).getDay();
+    return { dayStr: `${m[1]}-${m[2]}-${m[3]}`, dow, minuteOfDay: hour * 60 + minute };
+  }
+  const fallback = new Date(value);
+  if (!Number.isNaN(fallback.getTime())) return parseLocalMoment(fallback);
+  return parseLocalMoment(new Date());
+}
+
+export function isTimeRuleMatched(rule: PricingTimeRule, moment: string | Date): boolean {
+  const { dayStr, dow, minuteOfDay } = parseLocalMoment(moment);
+  const isWeekend = dow === 0 || dow === 6;
+  const isHoliday = CN_STATUTORY_HOLIDAYS.has(dayStr);
+
+  if (rule.days === 'weekend' && !isWeekend) return false;
+  if (rule.days === 'holiday' && !isHoliday) return false;
+  if (rule.days === 'weekend_or_holiday' && !(isWeekend || isHoliday)) return false;
+  if (rule.days === 'workday' && (isWeekend || isHoliday)) return false;
+
+  const start = parseMinutes(rule.start_time);
+  const end = parseMinutes(rule.end_time);
+  if (start === 0 && end >= 1440) return true;
+  if (start < end) {
+    return minuteOfDay >= start && minuteOfDay < end;
+  }
+  // Overnight wrap (e.g. 18:00 -> 09:00)
+  return minuteOfDay >= start || minuteOfDay < end;
+}
+
+export interface EffectiveRates {
+  input_per_million_cny: number;
+  cache_read_per_million_cny: number;
+  output_per_million_cny: number;
+  matchedRule: PricingTimeRule | null;
+  multiplier: number | null;
+}
+
+export function resolveEffectiveRates(pricing: ModelPricingEntry, moment: string | Date): EffectiveRates {
+  for (const rule of pricing.time_rules ?? []) {
+    if (!isTimeRuleMatched(rule, moment)) continue;
+    const mult = rule.multiplier ?? 1;
+    const input = rule.input_per_million_cny !== undefined
+      ? rule.input_per_million_cny
+      : pricing.input_per_million_cny * mult;
+    const cacheRead = rule.cache_read_per_million_cny !== undefined
+      ? rule.cache_read_per_million_cny
+      : pricing.cache_read_per_million_cny * mult;
+    const output = rule.output_per_million_cny !== undefined
+      ? rule.output_per_million_cny
+      : pricing.output_per_million_cny * mult;
+    const effectiveMult = rule.multiplier !== undefined
+      ? rule.multiplier
+      : (pricing.input_per_million_cny > 0 ? Number((input / pricing.input_per_million_cny).toFixed(3)) : null);
+    return {
+      input_per_million_cny: input,
+      cache_read_per_million_cny: cacheRead,
+      output_per_million_cny: output,
+      matchedRule: rule,
+      multiplier: effectiveMult,
+    };
+  }
+  return {
+    input_per_million_cny: pricing.input_per_million_cny,
+    cache_read_per_million_cny: pricing.cache_read_per_million_cny,
+    output_per_million_cny: pricing.output_per_million_cny,
+    matchedRule: null,
+    multiplier: null,
+  };
+}
+
 export function matchBuiltinPricing(model: string): ModelPricingEntry | null {
   const key = normalizeModelKey(model);
   if (!key) return null;
@@ -70,6 +202,7 @@ export function matchBuiltinPricing(model: string): ModelPricingEntry | null {
         output_per_million_cny: preset.output_per_million_cny,
         source: 'builtin',
         note: preset.label,
+        time_rules: preset.time_rules ? [...preset.time_rules] : [],
       });
     }
   }
@@ -79,13 +212,56 @@ export function matchBuiltinPricing(model: string): ModelPricingEntry | null {
 export function calculateCostCny(
   usage: { uncached_input_tokens: number; cached_tokens: number; output_tokens: number },
   pricing: ModelPricingEntry | null,
+  moment?: string | Date,
 ): number | null {
   if (!pricing) return null;
+  const rates = moment ? resolveEffectiveRates(pricing, moment) : {
+    input_per_million_cny: pricing.input_per_million_cny,
+    cache_read_per_million_cny: pricing.cache_read_per_million_cny,
+    output_per_million_cny: pricing.output_per_million_cny,
+  };
   const raw =
-    (usage.uncached_input_tokens * pricing.input_per_million_cny
-      + usage.cached_tokens * pricing.cache_read_per_million_cny
-      + usage.output_tokens * pricing.output_per_million_cny) / 1_000_000;
+    (usage.uncached_input_tokens * rates.input_per_million_cny
+      + usage.cached_tokens * rates.cache_read_per_million_cny
+      + usage.output_tokens * rates.output_per_million_cny) / 1_000_000;
   return Number(Math.max(0, raw).toFixed(6));
+}
+
+export function calculateTodayUsageCost(
+  entries: readonly UsageCallEntry[],
+  pricing: ModelPricingEntry | null,
+  nowDate = new Date(),
+): {
+  cost_cny: number | null;
+  offpeak_savings_cny: number;
+  active_rule_label: string;
+  active_multiplier: number | null;
+} {
+  if (!pricing) {
+    return { cost_cny: null, offpeak_savings_cny: 0, active_rule_label: '', active_multiplier: null };
+  }
+  const active = resolveEffectiveRates(pricing, nowDate);
+  let totalActual = 0;
+  let totalBase = 0;
+  for (const entry of entries) {
+    const base =
+      (entry.uncached_input_tokens * pricing.input_per_million_cny
+        + entry.cached_tokens * pricing.cache_read_per_million_cny
+        + entry.output_tokens * pricing.output_per_million_cny) / 1_000_000;
+    const rates = resolveEffectiveRates(pricing, entry.created_at);
+    const actual =
+      (entry.uncached_input_tokens * rates.input_per_million_cny
+        + entry.cached_tokens * rates.cache_read_per_million_cny
+        + entry.output_tokens * rates.output_per_million_cny) / 1_000_000;
+    totalBase += Math.max(0, base);
+    totalActual += Math.max(0, actual);
+  }
+  return {
+    cost_cny: Number(totalActual.toFixed(6)),
+    offpeak_savings_cny: Number(Math.max(0, totalBase - totalActual).toFixed(6)),
+    active_rule_label: active.matchedRule?.label ?? '',
+    active_multiplier: active.multiplier,
+  };
 }
 
 export class PricingService {
@@ -149,6 +325,7 @@ export class PricingService {
       output_per_million_cny: patch.output_per_million_cny,
       source,
       note: patch.note || (source === 'assistant' ? 'Lobuddy 填写' : '用户自定义'),
+      time_rules: patch.time_rules !== undefined ? patch.time_rules : (previous?.time_rules ?? []),
     });
     overrides[targetModel] = entry;
     this.saveOverrides(overrides);
@@ -169,7 +346,14 @@ export class PricingService {
       active_model: activeModel,
       active_pricing: this.resolve(activeModel),
       overrides: this.overrides(),
-      presets: BUILTIN_MODEL_PRICING.map(p => ({ ...p })),
+      presets: BUILTIN_MODEL_PRICING.map(p => ({
+        pattern: p.pattern,
+        label: p.label,
+        input_per_million_cny: p.input_per_million_cny,
+        cache_read_per_million_cny: p.cache_read_per_million_cny,
+        output_per_million_cny: p.output_per_million_cny,
+        time_rules: p.time_rules ? [...p.time_rules] : [],
+      })),
     });
   }
 }

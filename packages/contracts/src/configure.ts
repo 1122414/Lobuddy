@@ -50,12 +50,42 @@ export const ConfigRevertSchema = z.strictObject({
   change_id: text(128),
 });
 
+export const PricingTimeRuleDaysSchema = z.enum([
+  'all',
+  'workday',
+  'weekend',
+  'holiday',
+  'weekend_or_holiday',
+]);
+export type PricingTimeRuleDays = z.infer<typeof PricingTimeRuleDaysSchema>;
+
+const HHMM_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$|^24:00$/;
+
+export const PricingTimeRuleSchema = z.strictObject({
+  label: text(60, 0).default('分时优惠'),
+  days: PricingTimeRuleDaysSchema.default('all'),
+  start_time: z.string().regex(HHMM_RE, '开始时间格式须为 HH:MM（如 00:30 或 18:00）').default('00:00'),
+  end_time: z.string().regex(HHMM_RE, '结束时间格式须为 HH:MM（如 08:30 或 24:00）').default('24:00'),
+  multiplier: z.number().finite().min(0).max(10).optional(),
+  input_per_million_cny: z.number().finite().min(0).max(100_000).optional(),
+  cache_read_per_million_cny: z.number().finite().min(0).max(100_000).optional(),
+  output_per_million_cny: z.number().finite().min(0).max(100_000).optional(),
+}).refine(
+  rule => rule.multiplier !== undefined
+    || rule.input_per_million_cny !== undefined
+    || rule.cache_read_per_million_cny !== undefined
+    || rule.output_per_million_cny !== undefined,
+  '分时规则至少需要提供折扣倍率 multiplier 或自定义单价',
+);
+export type PricingTimeRule = z.infer<typeof PricingTimeRuleSchema>;
+
 export const ModelPricingEntrySchema = z.strictObject({
   input_per_million_cny: z.number().finite().min(0).max(100_000),
   cache_read_per_million_cny: z.number().finite().min(0).max(100_000),
   output_per_million_cny: z.number().finite().min(0).max(100_000),
   source: z.enum(['builtin', 'user', 'assistant']).default('user'),
   note: text(120, 0).default(''),
+  time_rules: z.array(PricingTimeRuleSchema).max(16).default([]),
 });
 export type ModelPricingEntry = z.infer<typeof ModelPricingEntrySchema>;
 
@@ -65,6 +95,7 @@ export const ModelPricingPatchSchema = z.strictObject({
   cache_read_per_million_cny: z.number().finite().min(0).max(100_000),
   output_per_million_cny: z.number().finite().min(0).max(100_000),
   note: text(120, 0).default(''),
+  time_rules: z.array(PricingTimeRuleSchema).max(16).optional(),
   reset: z.boolean().optional(),
 });
 export type ModelPricingPatch = z.infer<typeof ModelPricingPatchSchema>;
@@ -79,6 +110,7 @@ export const ModelPricingViewSchema = z.strictObject({
     input_per_million_cny: z.number().finite().min(0),
     cache_read_per_million_cny: z.number().finite().min(0),
     output_per_million_cny: z.number().finite().min(0),
+    time_rules: z.array(PricingTimeRuleSchema).max(16).default([]),
   })),
 });
 export type ModelPricingView = z.infer<typeof ModelPricingViewSchema>;
@@ -94,6 +126,9 @@ export const UsageTodaySchema = z.strictObject({
   cache_hit_rate: z.number().min(0).max(1),
   calls: z.number().int().nonnegative(),
   cost_cny: z.number().finite().nonnegative().nullable(),
+  offpeak_savings_cny: z.number().finite().nonnegative().default(0),
+  active_rule_label: text(80, 0).default(''),
+  active_multiplier: z.number().finite().min(0).max(10).nullable().default(null),
   pricing: ModelPricingEntrySchema.nullable(),
 });
 export type UsageToday = z.infer<typeof UsageTodaySchema>;
@@ -106,6 +141,7 @@ export const AiLockGroupSchema = z.enum([
   'companionship',
   'focus',
   'model_and_tools',
+  'self_evolution',
 ]);
 export type AiLockGroup = z.infer<typeof AiLockGroupSchema>;
 
@@ -165,6 +201,7 @@ export const ConfigureChangesSchema = z.strictObject({
     cache_read_per_million_cny: z.number().finite().min(0).max(100_000),
     output_per_million_cny: z.number().finite().min(0).max(100_000),
     note: text(120, 0).default(''),
+    time_rules: z.array(PricingTimeRuleSchema).max(16).optional(),
   }).optional(),
   task_timeout: z.number().int().min(15).max(600).optional(),
   execution_max_tool_calls_per_task: z.number().int().min(5).max(100).optional(),

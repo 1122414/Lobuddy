@@ -4,6 +4,7 @@ import { ButlerDailyNarrativeRequestSchema, CompanionAcceptSchema, CompanionChat
 import { DiscoveryPolicySchema } from './discovery.js';
 import { CareConfigureSchema, CareUpdateSchema, CarePresetSchema, CarePresentedSchema } from './care.js';
 import { AiConfigLocksSchema, ConfigChangesListSchema, ConfigRevertSchema, ModelPricingPatchSchema, UiThemePatchSchema } from './configure.js';
+import { SelfEvolutionConfigPatchSchema, SelfEvolutionProposalRefSchema } from './evolve.js';
 import { OnboardingSaveSchema } from './profile.js';
 import {
   ActivityReviewRequestSchema,
@@ -32,6 +33,11 @@ export const requestSchemas = {
   "config.pricing.set": ModelPricingPatchSchema,
   "config.locks.get": models.EmptySchema,
   "config.locks.set": AiConfigLocksSchema,
+  "evolve.get": models.EmptySchema,
+  "evolve.configure": SelfEvolutionConfigPatchSchema,
+  "evolve.apply": SelfEvolutionProposalRefSchema,
+  "evolve.rollback": SelfEvolutionProposalRefSchema,
+  "evolve.discard": SelfEvolutionProposalRefSchema,
   "watchlist.list": models.EmptySchema,
   "watchlist.save": WatchSaveSchema,
   "watchlist.delete": WatchReferenceSchema,

@@ -1,5 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { AiConfigLocks, AiLockGroup, ModelPricingView, UsageToday } from '../../../shared/desktop-protocol';
+import type {
+  AiConfigLocks,
+  AiLockGroup,
+  ModelPricingView,
+  PricingTimeRule,
+  PricingTimeRuleDays,
+  UsageToday,
+} from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
 import { Actions, Card, Chip, Row } from './ui';
 
@@ -7,10 +14,25 @@ const LOCK_GROUPS: Array<{ id: AiLockGroup; label: string; desc: string }> = [
   { id: 'identity', label: '称呼与伙伴名', desc: '禁止助手修改用户称呼和伙伴名字' },
   { id: 'appearance', label: '主题与桌宠外观', desc: '禁止助手修改光影主题、桌宠缩放/透明度/闲逛与聊天界面显示' },
   { id: 'briefing', label: '简报上限与关注列表', desc: '禁止助手修改每日简报上限、兴趣发现或增删关注项' },
-  { id: 'pricing', label: '模型人民币单价', desc: '禁止助手自动填写或改动模型价格表' },
+  { id: 'pricing', label: '模型人民币单价', desc: '禁止助手自动填写或改动模型价格表及分时规则' },
   { id: 'companionship', label: '主动陪伴与关心时段', desc: '禁止助手修改免打扰、主动频率与关心时段' },
   { id: 'focus', label: '专注计时设置', desc: '禁止助手启停专注或修改专注/休息时长' },
   { id: 'model_and_tools', label: '模型地址、工具与后台预算', desc: '禁止助手修改模型名称/地址、工具次数上限、记忆策略与后台学习额度' },
+  { id: 'self_evolution', label: 'L3 自演进源码修改', desc: '禁止助手在隔离分支发起任何自演进代码修改提案' },
+];
+
+const DAY_LABELS: Record<PricingTimeRuleDays, string> = {
+  all: '每天',
+  workday: '工作日',
+  weekend: '周末',
+  holiday: '法定节假日',
+  weekend_or_holiday: '周末/节假日',
+};
+
+const DEEPSEEK_OFFPEAK_PRESET: PricingTimeRule[] = [
+  { label: '工作日早晚闲时半价', days: 'workday', start_time: '18:00', end_time: '09:00', multiplier: 0.5 },
+  { label: '工作日午间闲时半价', days: 'workday', start_time: '12:00', end_time: '14:00', multiplier: 0.5 },
+  { label: '周末/节假日全天半价', days: 'weekend_or_holiday', start_time: '00:00', end_time: '24:00', multiplier: 0.5 },
 ];
 
 function formatTokens(n: number): string {
@@ -37,6 +59,7 @@ export function PricingAndLocksSettings() {
   const [cachePrice, setCachePrice] = useState('');
   const [outputPrice, setOutputPrice] = useState('');
   const [priceNote, setPriceNote] = useState('');
+  const [timeRules, setTimeRules] = useState<PricingTimeRule[]>([]);
 
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
@@ -58,6 +81,7 @@ export function PricingAndLocksSettings() {
     setCachePrice(active ? String(active.cache_read_per_million_cny) : '');
     setOutputPrice(active ? String(active.output_per_million_cny) : '');
     setPriceNote(active?.note ?? '');
+    setTimeRules(active?.time_rules ? active.time_rules.map(r => ({ ...r })) : []);
   };
 
   useEffect(() => {
@@ -82,21 +106,49 @@ export function PricingAndLocksSettings() {
       if (!reset && (!Number.isFinite(inp) || inp < 0 || !Number.isFinite(cache) || cache < 0 || !Number.isFinite(out) || out < 0)) {
         throw Error('请填写大于或等于 0 的人民币单价数字');
       }
+      const cleanedRules: PricingTimeRule[] = reset
+        ? []
+        : timeRules.map(rule => ({
+            label: rule.label.trim() || '分时折扣',
+            days: rule.days,
+            start_time: rule.start_time.trim() || '00:00',
+            end_time: rule.end_time.trim() || '24:00',
+            multiplier: Number.isFinite(Number(rule.multiplier)) && Number(rule.multiplier) > 0
+              ? Math.max(0.05, Math.min(10, Number(rule.multiplier)))
+              : 1,
+          }));
       await request('config.pricing.set', {
         model: pricing?.active_model || undefined,
         input_per_million_cny: inp,
         cache_read_per_million_cny: cache,
         output_per_million_cny: out,
         note: priceNote.trim(),
+        time_rules: cleanedRules,
         ...(reset ? { reset: true } : {}),
       });
       await loadAll();
-      setNotice(reset ? '已恢复该模型的内置参考价格。' : '模型价格已保存，今日人民币折算已实时更新。');
+      setNotice(reset ? '已恢复该模型的内置参考价格与分时规则。' : '模型单价与分时规则已保存，今日人民币折算已实时按每笔调用时间重算。');
     } catch (err) {
       setError(errorText(err));
     } finally {
       setBusy(false);
     }
+  };
+
+  const addTimeRule = () => {
+    if (timeRules.length >= 12) return;
+    setTimeRules(prev => [
+      ...prev,
+      { label: '夜间闲时折扣', days: 'all', start_time: '00:30', end_time: '08:30', multiplier: 0.5 },
+    ]);
+  };
+
+  const updateTimeRule = (index: number, patch: Partial<PricingTimeRule>) => {
+    setTimeRules(prev => prev.map((rule, idx) => (idx === index ? { ...rule, ...patch } : rule)));
+  };
+
+  const removeTimeRule = (index: number) => {
+    setTimeRules(prev => prev.filter((_, idx) => idx !== index));
   };
 
   const saveBriefingLimit = async (nextLimit: number) => {
@@ -147,15 +199,24 @@ export function PricingAndLocksSettings() {
       {notice && <p className="notice-banner" role="status">{notice}</p>}
 
       <Card
-        title="今日 Token 消耗与模型人民币定价"
-        description="按当前模型单价实时折算人民币，并展示 Prompt 缓存命中情况。你可以手动指定价格，也可以直接在对话中让 Lobuddy 帮你查价并自动填入。"
+        title="今日 Token 消耗与模型人民币定价（支持峰谷/分时折扣）"
+        description="按每笔调用发生时的本地时间匹配峰谷/周末/法定节假日折扣规则，精确折算人民币并展示 Prompt 缓存命中率。你也可以直接让 Lobuddy 帮你查价并自动配置分时折扣。"
       >
         {usage && (
           <div className="usage-summary-grid">
             <div className="usage-stat-box">
-              <span className="usage-stat-label">今日折合</span>
+              <span className="usage-stat-label">
+                今日折合
+                {usage.active_rule_label && (
+                  <span className="usage-rule-pill">{usage.active_rule_label}</span>
+                )}
+              </span>
               <strong className="usage-stat-value accent">{formatCny(usage.cost_cny)}</strong>
-              <small>{activeModel}</small>
+              <small>
+                {usage.offpeak_savings_cny && usage.offpeak_savings_cny > 0
+                  ? `闲时/折扣已省 ${formatCny(usage.offpeak_savings_cny)}`
+                  : activeModel}
+              </small>
             </div>
             <div className="usage-stat-box">
               <span className="usage-stat-label">今日总 Token</span>
@@ -176,7 +237,7 @@ export function PricingAndLocksSettings() {
         )}
 
         <div className="rows" style={{ marginTop: 12 }}>
-          <Row label="未命中输入单价（元 / 百万 Token）">
+          <Row label="未命中输入基准单价（元 / 百万 Token）">
             <input
               type="number"
               min={0}
@@ -187,25 +248,25 @@ export function PricingAndLocksSettings() {
               onChange={e => setInputPrice(e.target.value)}
             />
           </Row>
-          <Row label="缓存命中单价（元 / 百万 Token）">
+          <Row label="缓存命中基准单价（元 / 百万 Token）">
             <input
               type="number"
               min={0}
               step="0.01"
               aria-label="缓存命中单价"
               value={cachePrice}
-              placeholder="例如 0.2"
+              placeholder="例如 0.04"
               onChange={e => setCachePrice(e.target.value)}
             />
           </Row>
-          <Row label="输出单价（元 / 百万 Token）">
+          <Row label="输出基准单价（元 / 百万 Token）">
             <input
               type="number"
               min={0}
               step="0.01"
               aria-label="输出单价"
               value={outputPrice}
-              placeholder="例如 3.0"
+              placeholder="例如 8.0"
               onChange={e => setOutputPrice(e.target.value)}
             />
           </Row>
@@ -215,15 +276,108 @@ export function PricingAndLocksSettings() {
               maxLength={120}
               aria-label="价格备注"
               value={priceNote}
-              placeholder="例如：DeepSeek 官方价 / 中转站折扣价"
+              placeholder="例如：DeepSeek 4.1 Flash（含闲时半价）"
               onChange={e => setPriceNote(e.target.value)}
             />
           </Row>
         </div>
 
+        <div className="pricing-rules-section">
+          <div className="pricing-rules-head">
+            <div>
+              <strong>分时 / 峰谷计价规则（{timeRules.length} 条）</strong>
+              <p className="quiet" style={{ margin: '2px 0 0' }}>
+                支持跨午夜时段（如 18:00–09:00）以及工作日、周末与中国法定节假日；倍率 0.5 即 5 折半价。
+              </p>
+            </div>
+            <div className="pricing-rules-actions">
+              <button
+                type="button"
+                className="secondary-btn small"
+                disabled={busy}
+                onClick={() => setTimeRules(DEEPSEEK_OFFPEAK_PRESET.map(r => ({ ...r })))}
+              >
+                套用 DeepSeek 闲时半价
+              </button>
+              <button
+                type="button"
+                className="secondary-btn small"
+                disabled={busy || timeRules.length >= 12}
+                onClick={addTimeRule}
+              >
+                + 新增时段
+              </button>
+            </div>
+          </div>
+
+          {timeRules.length > 0 && (
+            <div className="pricing-rules-list">
+              {timeRules.map((rule, idx) => (
+                <div key={idx} className="pricing-rule-row">
+                  <input
+                    type="text"
+                    maxLength={40}
+                    aria-label={`规则 ${idx + 1} 名称`}
+                    placeholder="规则名称"
+                    value={rule.label}
+                    onChange={e => updateTimeRule(idx, { label: e.target.value })}
+                  />
+                  <select
+                    aria-label={`规则 ${idx + 1} 日期类型`}
+                    value={rule.days}
+                    onChange={e => updateTimeRule(idx, { days: e.target.value as PricingTimeRuleDays })}
+                  >
+                    {(Object.keys(DAY_LABELS) as PricingTimeRuleDays[]).map(day => (
+                      <option key={day} value={day}>{DAY_LABELS[day]}</option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    maxLength={5}
+                    aria-label={`规则 ${idx + 1} 开始时间`}
+                    placeholder="18:00"
+                    value={rule.start_time}
+                    onChange={e => updateTimeRule(idx, { start_time: e.target.value })}
+                    style={{ width: 68 }}
+                  />
+                  <span className="quiet">–</span>
+                  <input
+                    type="text"
+                    maxLength={5}
+                    aria-label={`规则 ${idx + 1} 结束时间`}
+                    placeholder="09:00"
+                    value={rule.end_time}
+                    onChange={e => updateTimeRule(idx, { end_time: e.target.value })}
+                    style={{ width: 68 }}
+                  />
+                  <input
+                    type="number"
+                    min={0.05}
+                    max={10}
+                    step="0.05"
+                    aria-label={`规则 ${idx + 1} 倍率`}
+                    value={rule.multiplier ?? 1}
+                    onChange={e => updateTimeRule(idx, { multiplier: Number(e.target.value) || 1 })}
+                    style={{ width: 64 }}
+                  />
+                  <span className="quiet">倍</span>
+                  <button
+                    type="button"
+                    className="secondary-btn small"
+                    aria-label={`删除规则 ${idx + 1}`}
+                    onClick={() => removeTimeRule(idx)}
+                  >
+                    删除
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
         <Actions>
           <button type="button" className="primary" disabled={busy || !activeModel} onClick={() => void savePricing(false)}>
-            保存模型单价
+            保存单价与分时规则
           </button>
           {hasCustomOverride && (
             <button type="button" className="secondary-btn" disabled={busy} onClick={() => void savePricing(true)}>

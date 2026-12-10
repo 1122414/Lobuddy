@@ -5,6 +5,7 @@ import { ButlerDailyNarrativeResponseSchema, CompanionChatterResponseSchema } fr
 import { DiscoveryViewSchema } from './discovery.js';
 import { CarePolicySchema, CareItemSchema, CareViewSchema } from './care.js';
 import { AiConfigLocksSchema, ConfigChangeRecordSchema, ModelPricingViewSchema, UiThemePreferencesSchema, UsageTodaySchema } from './configure.js';
+import { SelfEvolutionApplyResultSchema, SelfEvolutionRollbackResultSchema, SelfEvolutionViewSchema } from './evolve.js';
 import { OnboardingViewSchema } from './profile.js';
 import {
   ActivityReviewSchema,
@@ -34,6 +35,11 @@ export const responseSchemas = {
   "config.pricing.set": ModelPricingViewSchema,
   "config.locks.get": AiConfigLocksSchema,
   "config.locks.set": AiConfigLocksSchema,
+  "evolve.get": SelfEvolutionViewSchema,
+  "evolve.configure": SelfEvolutionViewSchema,
+  "evolve.apply": SelfEvolutionApplyResultSchema,
+  "evolve.rollback": SelfEvolutionRollbackResultSchema,
+  "evolve.discard": SelfEvolutionViewSchema,
   "watchlist.list": z.array(WatchItemSchema).max(50),
   "watchlist.save": WatchItemSchema,
   "watchlist.delete": z.strictObject({ deleted: z.boolean() }),

@@ -79,6 +79,26 @@ export class RuntimeLedger {
     return ProgressOverviewSchema.parse({ completed_tasks: completed, usage, pet: this.pet.getOrCreate(),
       abilities: ABILITIES.map(ability => ({ ...ability, unlocked_at: unlocked.get(ability.id) ?? null })) });
   }
+  todayUsageEntries(nowDate = new Date()) {
+    const day = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+    const rows = this.store.connection.prepare(
+      `SELECT input_tokens, output_tokens, cached_tokens, created_at
+       FROM model_usage
+       WHERE substr(created_at, 1, 10) = ?
+       ORDER BY created_at ASC`,
+    ).all(day) as Array<{ input_tokens: number; output_tokens: number; cached_tokens: number; created_at: string }>;
+    return rows.map(row => {
+      const input_tokens = Number(row.input_tokens ?? 0);
+      const cached_tokens = Math.min(input_tokens, Number(row.cached_tokens ?? 0));
+      return {
+        input_tokens,
+        uncached_input_tokens: Math.max(0, input_tokens - cached_tokens),
+        cached_tokens,
+        output_tokens: Number(row.output_tokens ?? 0),
+        created_at: String(row.created_at ?? ''),
+      };
+    });
+  }
   todayUsage(nowDate = new Date()) {
     const day = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
     const row = this.store.connection.prepare(

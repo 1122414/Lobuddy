@@ -8,6 +8,7 @@ import { JevSettings } from './JevSettings';
 import { LearningSettings } from './LearningSettings';
 import { MediaLensSettings } from './MediaLensSettings';
 import { PricingAndLocksSettings } from './PricingAndLocksSettings';
+import { SelfEvolutionSettings } from './SelfEvolutionSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { Actions, Card, Chip, Disclosure, PageShell, Row } from './ui';
 
@@ -217,6 +218,7 @@ export function SettingsPanel() {
           </Card>
 
           <PricingAndLocksSettings />
+          <SelfEvolutionSettings />
           <ComputerUseSettings />
           <VoiceSettings />
           <LearningSettings />

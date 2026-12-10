@@ -437,3 +437,94 @@ test('daily briefing limit, today token usage with cache hit CNY pricing, and us
     await f.close();
   }
 });
+
+test('time-of-use peak/off-peak/weekend/holiday pricing calculates per-call costs and savings accurately', async () => {
+  const { calculateTodayUsageCost, resolveEffectiveRates, DEEPSEEK_OFFPEAK_HALF_PRICE_RULES } = await import('./config/pricing.js');
+  const pricing = {
+    model: 'workbuddy/deepseek-v4.1-flash',
+    input_per_million_cny: 2.0,
+    cache_read_per_million_cny: 0.04,
+    output_per_million_cny: 8.0,
+    source: 'assistant' as const,
+    note: 'DeepSeek 4.1 Flash 分时测试',
+    updated_at: 0,
+    time_rules: [...DEEPSEEK_OFFPEAK_HALF_PRICE_RULES],
+  };
+
+  // Workday peak: Thursday 2026-12-10 10:30 local -> full base price (no discount rule active)
+  const workdayPeak = new Date(2026, 11, 10, 10, 30, 0);
+  assert.equal(resolveEffectiveRates(pricing, workdayPeak).multiplier, null);
+  assert.equal(resolveEffectiveRates(pricing, workdayPeak).input_per_million_cny, 2.0);
+
+  // Workday midday off-peak: Thursday 2026-12-10 13:00 local -> 0.5x
+  const workdayNoon = new Date(2026, 11, 10, 13, 0, 0);
+  assert.equal(resolveEffectiveRates(pricing, workdayNoon).multiplier, 0.5);
+
+  // Workday overnight off-peak: Thursday 2026-12-10 23:15 and 02:30 local -> 0.5x
+  const workdayLate = new Date(2026, 11, 10, 23, 15, 0);
+  const workdayEarly = new Date(2026, 11, 10, 2, 30, 0);
+  assert.equal(resolveEffectiveRates(pricing, workdayLate).multiplier, 0.5);
+  assert.equal(resolveEffectiveRates(pricing, workdayEarly).multiplier, 0.5);
+
+  // Weekend all day: Saturday 2026-12-12 10:30 local -> 0.5x
+  const weekendMorning = new Date(2026, 11, 12, 10, 30, 0);
+  assert.equal(resolveEffectiveRates(pricing, weekendMorning).multiplier, 0.5);
+
+  // CN statutory holiday (National Day 2026-10-01 Thursday 10:30) -> 0.5x
+  const nationalDay = new Date(2026, 9, 1, 10, 30, 0);
+  assert.equal(resolveEffectiveRates(pricing, nationalDay).multiplier, 0.5);
+
+  // Per-call aggregation: 1 peak call (1M uncached = ¥2) + 1 off-peak call (1M uncached = ¥1, saved ¥1)
+  const calc = calculateTodayUsageCost([
+    {
+      input_tokens: 1_000_000,
+      uncached_input_tokens: 1_000_000,
+      cached_tokens: 0,
+      output_tokens: 0,
+      created_at: workdayPeak.toISOString(),
+    },
+    {
+      input_tokens: 1_000_000,
+      uncached_input_tokens: 1_000_000,
+      cached_tokens: 0,
+      output_tokens: 0,
+      created_at: workdayNoon.toISOString(),
+    },
+  ], pricing, workdayNoon);
+
+  assert.equal(calc.cost_cny, 3);
+  assert.equal(calc.offpeak_savings_cny, 1);
+  assert.equal(calc.active_multiplier, 0.5);
+  assert.ok(calc.active_rule_label.includes('闲时'));
+
+  // Lobuddy can configure time_rules through lobuddy_configure
+  const f = await createFixture();
+  try {
+    const session = await f.call('session.create', { title: '分时定价' });
+    f.engine.nextTool = {
+      name: 'lobuddy_configure',
+      arguments: {
+        changes: {
+          model_pricing: {
+            input_per_million_cny: 2.0,
+            cache_read_per_million_cny: 0.04,
+            output_per_million_cny: 8.0,
+            note: '含闲时半价',
+            time_rules: [
+              { label: '全天特惠', days: 'all', start_time: '00:00', end_time: '24:00', multiplier: 0.5 },
+            ],
+          },
+        },
+        reason: '写入带分时半价的模型单价',
+      },
+    };
+    await f.call('turn.send', { session_id: session.id!, text: '帮我配置分时半价' });
+    await f.waitSettled();
+    assert.equal(f.engine.toolResults.at(-1)?.ok, true, String(f.engine.toolResults.at(-1)?.error));
+    const pricingView = await f.call('config.pricing.get', {});
+    assert.equal(pricingView.active_pricing?.time_rules?.length, 1);
+    assert.equal(pricingView.active_pricing?.time_rules?.[0]?.multiplier, 0.5);
+  } finally {
+    await f.close();
+  }
+});

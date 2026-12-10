@@ -15,6 +15,7 @@ import { configureCredential } from './credential-vault';
 import { AppUpdater } from './updater';
 import { ComputerUseController } from './computer-use';
 import { ComputerUseOverlay } from './computer-overlay';
+import { EvolveWatchdog } from './evolve-watchdog';
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'lobuddy', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
 app.enableSandbox();
@@ -33,6 +34,23 @@ app.whenReady().then(async () => {
   const bundle = join(app.getAppPath(), 'dist');
   const startup = await desktopStartup();
   const data = startup.data;
+  const watchdog = new EvolveWatchdog({ dataDir: data });
+  const priorRollback = await watchdog.beginBoot();
+  if (priorRollback) {
+    await dialog.showMessageBox({
+      type: priorRollback.rolledBack ? 'warning' : 'error',
+      title: 'Lobuddy 自演进看门狗自动回滚',
+      message: priorRollback.rolledBack ? '检测到自演进版本启动异常，已自动回滚至稳定版本' : '自演进自动回滚未能完成',
+      detail: priorRollback.error ? `${priorRollback.reason}\n${priorRollback.error}` : priorRollback.reason,
+      buttons: ['重新启动'],
+    });
+    if (priorRollback.rolledBack) {
+      restarting = true;
+      app.relaunch();
+      app.quit();
+      return;
+    }
+  }
   const workspace = startup.options.storage?.workspace ?? join(data, 'workspace');
   windows = new Windows(service, bundle, data, workspace);
   computerOverlay = new ComputerUseOverlay(() => { computerUse?.stopByUser('用户点击浮条停止接管'); });
@@ -285,7 +303,23 @@ app.whenReady().then(async () => {
   }
   powerMonitor.on('suspend', () => { void service.request('runtime.power', { suspended: true }, crypto.randomUUID()).catch(() => undefined); });
   powerMonitor.on('resume', () => { void service.request('runtime.power', { suspended: false }, crypto.randomUUID()).catch(() => undefined); });
-  try { await service.handshake(); } catch { /* Health requests display the disconnected state. */ }
+  const handshake = service.handshake();
+  void watchdog.monitorStartup(handshake, () => service.connected).then(async outcome => {
+    if (!outcome) return;
+    await dialog.showMessageBox({
+      type: outcome.rolledBack ? 'warning' : 'error',
+      title: 'Lobuddy 自演进看门狗自动回滚',
+      message: outcome.rolledBack ? '自演进版本启动健康检查未通过，已自动回滚' : '自演进自动回滚未能完成',
+      detail: outcome.error ? `${outcome.reason}\n${outcome.error}` : outcome.reason,
+      buttons: ['立即重启'],
+    });
+    if (outcome.rolledBack) {
+      restarting = true;
+      app.relaunch();
+      app.quit();
+    }
+  });
+  try { await handshake; } catch { /* Health requests display the disconnected state. */ }
 }).catch(() => {
   dialog.showErrorBox('Lobuddy 启动未完成','资料或系统凭据未能安全读取。原资料已保留，请确认旧版已经退出，并检查钥匙串授权后重试。');
   app.exit(1);

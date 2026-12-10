@@ -476,11 +476,18 @@ export function Sidebar({
           className="sidebar-usage-card"
           onClick={() => onPage('settings')}
           title={todayUsage
-            ? `今日模型：${todayUsage.model || '未配置'}\n总计：${todayUsage.total_tokens.toLocaleString()} tokens（${todayUsage.calls} 次）\n未命中输入：${todayUsage.uncached_input_tokens.toLocaleString()} | 缓存命中：${todayUsage.cached_tokens.toLocaleString()}（${Math.round(todayUsage.cache_hit_rate * 100)}%）| 输出：${todayUsage.output_tokens.toLocaleString()}\n点击前往设置自定义或让 Lobuddy 填写单价`
+            ? `今日模型：${todayUsage.model || '未配置'}\n总计：${todayUsage.total_tokens.toLocaleString()} tokens（${todayUsage.calls} 次）\n未命中输入：${todayUsage.uncached_input_tokens.toLocaleString()} | 缓存命中：${todayUsage.cached_tokens.toLocaleString()}（${Math.round(todayUsage.cache_hit_rate * 100)}%）| 输出：${todayUsage.output_tokens.toLocaleString()}${todayUsage.active_rule_label ? `\n当前时段：${todayUsage.active_rule_label}` : ''}${todayUsage.offpeak_savings_cny && todayUsage.offpeak_savings_cny > 0 ? `\n今日闲时/折扣已省：¥${todayUsage.offpeak_savings_cny.toFixed(4)}` : ''}\n点击前往设置自定义或让 Lobuddy 填写单价`
             : '点击查看今日 Token 消耗与模型人民币定价'}
         >
           <div className="sidebar-usage-top">
-            <span className="sidebar-usage-label">今日消耗</span>
+            <span className="sidebar-usage-label">
+              今日消耗
+              {todayUsage?.active_multiplier !== null && todayUsage?.active_multiplier !== undefined && todayUsage.active_multiplier < 1 && (
+                <span className="sidebar-usage-discount">
+                  {Number((todayUsage.active_multiplier * 10).toFixed(1))}折
+                </span>
+              )}
+            </span>
             <strong className="sidebar-usage-cost">
               {!todayUsage
                 ? '—'

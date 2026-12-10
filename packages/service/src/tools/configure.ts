@@ -26,7 +26,7 @@ import {
 } from '@lobuddy/contracts';
 import type { FocusTimer } from '@lobuddy/domain';
 import type { WatchlistService } from '../butler/watchlist.js';
-import { calculateCostCny, type PricingService } from '../config/pricing.js';
+import { calculateTodayUsageCost, type PricingService } from '../config/pricing.js';
 import type { SettingsRepository } from '../config/settings.js';
 import type { CompanionAppearance } from '../companion/appearance.js';
 import type { CareService } from '../companion/care.js';
@@ -355,12 +355,19 @@ export class ConfigToolService {
           }
         : null,
       usage: todayRaw
-        ? {
-            ...todayRaw,
-            model: effective.llm_model,
-            cost_cny: calculateCostCny(todayRaw, activePricing),
-            pricing: activePricing,
-          }
+        ? (() => {
+            const entries = this.deps.ledger?.todayUsageEntries() ?? [];
+            const calc = calculateTodayUsageCost(entries, activePricing);
+            return {
+              ...todayRaw,
+              model: effective.llm_model,
+              cost_cny: calc.cost_cny,
+              offpeak_savings_cny: calc.offpeak_savings_cny,
+              active_rule_label: calc.active_rule_label,
+              active_multiplier: calc.active_multiplier,
+              pricing: activePricing,
+            };
+          })()
         : null,
       locks,
       settings: {
@@ -679,15 +686,17 @@ export class ConfigToolService {
       const result = this.deps.pricing.set(activeModel, changes.model_pricing, 'assistant');
       before.pricing = { model: result.targetModel, override: prevOverride };
       after.pricing = { model: result.targetModel, override: result.next };
+      const formatRate = (entry: ModelPricingEntry | null) => {
+        if (!entry) return '未定价';
+        const base = `输入 ¥${entry.input_per_million_cny} / 缓存 ¥${entry.cache_read_per_million_cny} / 输出 ¥${entry.output_per_million_cny}`;
+        const rules = entry.time_rules?.length ? `（含 ${entry.time_rules.length} 条分时规则）` : '';
+        return base + rules;
+      };
       diffs.push({
         field: 'model_pricing',
         label: `${FIELD_LABELS.model_pricing}（${result.targetModel}）`,
-        before: result.previous
-          ? `输入 ¥${result.previous.input_per_million_cny} / 缓存 ¥${result.previous.cache_read_per_million_cny} / 输出 ¥${result.previous.output_per_million_cny}`
-          : '未定价',
-        after: result.next
-          ? `输入 ¥${result.next.input_per_million_cny} / 缓存 ¥${result.next.cache_read_per_million_cny} / 输出 ¥${result.next.output_per_million_cny}`
-          : '未定价',
+        before: formatRate(result.previous),
+        after: formatRate(result.next),
       });
     }
 
