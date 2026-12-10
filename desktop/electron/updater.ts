@@ -11,6 +11,7 @@ const execFileAsync = promisify(execFile);
 
 export const UPDATE_REPO = '1122414/Lobuddy';
 export const RELEASES_API_URL = `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`;
+export const RELEASES_LATEST_WEB_URL = `https://github.com/${UPDATE_REPO}/releases/latest`;
 export const RELEASES_PAGE_URL = `https://github.com/${UPDATE_REPO}/releases`;
 const EXPECTED_BUNDLE_ID = 'app.lobuddy.desktop';
 const MAX_DOWNLOAD_BYTES = 1200 * 1024 * 1024;
@@ -186,6 +187,70 @@ async function fetchTrusted(
   throw Error('更新下载重定向次数过多');
 }
 
+async function fetchLatestReleaseViaRedirect(
+  userAgent: string,
+  signal: AbortSignal,
+  fetchImpl: typeof fetch,
+): Promise<GitHubReleasePayload> {
+  const response = await fetchImpl(RELEASES_LATEST_WEB_URL, {
+    headers: { 'User-Agent': userAgent },
+    redirect: 'manual',
+    signal,
+  });
+  let targetUrl = response.headers.get('location') || '';
+  if (!targetUrl && response.ok && response.url) {
+    targetUrl = response.url;
+  }
+  if (!targetUrl) {
+    throw Error(`更新页面返回状态 ${response.status}，未解析到最新版本标签`);
+  }
+  const resolved = new URL(targetUrl, RELEASES_LATEST_WEB_URL).href;
+  if (!isTrustedReleaseDownloadUrl(resolved)) {
+    throw Error('更新发布页地址不在受信任的 GitHub 域名范围内');
+  }
+  const tagMatch = /\/releases\/tag\/([^/?#]+)/i.exec(resolved);
+  const tag = tagMatch ? decodeURIComponent(tagMatch[1]!) : '';
+  if (!tag) throw Error('未能从 GitHub 发布页解析最新版本号');
+
+  const checksumsUrl = `https://github.com/${UPDATE_REPO}/releases/download/${encodeURIComponent(tag)}/SHA256SUMS.txt`;
+  let assetName = `Lobuddy-${tag}-darwin-arm64.zip`;
+  let sha256: string | undefined;
+  try {
+    const sumsResp = await fetchTrusted(checksumsUrl, { 'User-Agent': userAgent }, signal, fetchImpl);
+    const sumsText = await sumsResp.text();
+    for (const line of sumsText.split(/\r?\n/)) {
+      const m = /^([a-f0-9]{64})\s+\*?(.+\.zip)$/i.exec(line.trim());
+      if (m && m[2]!.toLowerCase().includes('arm64')) {
+        sha256 = m[1]!.toLowerCase();
+        assetName = m[2]!.trim();
+        break;
+      }
+    }
+  } catch {
+    /* Optional checksum fetch fallback; default asset name still applies. */
+  }
+
+  return {
+    tag_name: tag,
+    name: `Lobuddy ${tag}`,
+    body: '',
+    html_url: resolved,
+    assets: [
+      {
+        name: assetName,
+        browser_download_url: `https://github.com/${UPDATE_REPO}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(assetName)}`,
+        size: 0,
+        digest: sha256 ? `sha256:${sha256}` : null,
+      },
+      {
+        name: 'SHA256SUMS.txt',
+        browser_download_url: checksumsUrl,
+        size: 0,
+      },
+    ],
+  };
+}
+
 export interface AppUpdaterOptions {
   currentVersion: string;
   isPackaged: boolean;
@@ -245,16 +310,27 @@ export class AppUpdater {
       const controller = new AbortController();
       const timeout = setTimeout(() => controller.abort(), 15_000);
       try {
-        const response = await fetchTrusted(
-          this.apiUrl,
-          {
-            Accept: 'application/vnd.github+json',
-            'User-Agent': `Lobuddy-Updater/${this.state.currentVersion}`,
-          },
-          controller.signal,
-          this.fetchImpl,
-        );
-        const release = (await response.json()) as GitHubReleasePayload;
+        const userAgent = `Lobuddy-Updater/${this.state.currentVersion}`;
+        let release: GitHubReleasePayload;
+        try {
+          const response = await fetchTrusted(
+            this.apiUrl,
+            {
+              Accept: 'application/vnd.github+json',
+              'User-Agent': userAgent,
+            },
+            controller.signal,
+            this.fetchImpl,
+          );
+          release = (await response.json()) as GitHubReleasePayload;
+        } catch (apiError) {
+          const msg = apiError instanceof Error ? apiError.message : '';
+          if (msg.includes('403') || msg.includes('429')) {
+            release = await fetchLatestReleaseViaRedirect(userAgent, controller.signal, this.fetchImpl);
+          } else {
+            throw apiError;
+          }
+        }
         const latestVersion = normalizeVersion(release.tag_name || '');
         if (!latestVersion) throw Error('未获取到有效的发布版本号');
         const asset = pickMacArm64Asset(release);

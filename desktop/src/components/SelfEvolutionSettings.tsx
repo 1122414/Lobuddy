@@ -58,11 +58,15 @@ export function SelfEvolutionSettings() {
   }, []);
 
   const saveConfig = async (enabledOverride?: boolean) => {
-    setBusy(true);
     setError('');
     setNotice('');
+    const nextEnabled = enabledOverride !== undefined ? enabledOverride : Boolean(view?.config.enabled);
+    if (nextEnabled && !repoPath.trim()) {
+      setError('请先在下方填写本地 Lobuddy 源码仓库路径（例如 /Users/.../Lobuddy），再开启 L3 受治理自演进模式。');
+      return;
+    }
+    setBusy(true);
     try {
-      const nextEnabled = enabledOverride !== undefined ? enabledOverride : Boolean(view?.config.enabled);
       const updated = await request('evolve.configure', {
         enabled: nextEnabled,
         repo_path: repoPath.trim(),
@@ -70,9 +74,13 @@ export function SelfEvolutionSettings() {
         max_diff_lines: Math.max(50, Math.min(3000, Math.round(maxDiffLines || 500))),
       });
       setView(updated);
-      setNotice(nextEnabled
-        ? 'L3 受治理自演进已开启。Lobuddy 只能在隔离 git worktree 修改非内核代码，并通过全量测试后等待你手动批准。'
-        : 'L3 自演进设置已保存（当前为关闭状态）。');
+      if (nextEnabled && !updated.config.enabled) {
+        setError(`无法启用自演进模式：${updated.repo_reason || '本地源码仓库路径无效'}`);
+      } else {
+        setNotice(updated.config.enabled
+          ? 'L3 受治理自演进已开启。Lobuddy 只能在隔离 git worktree 修改非内核代码，并通过全量测试后等待你手动批准。'
+          : 'L3 自演进设置已保存（当前为关闭状态）。');
+      }
     } catch (err) {
       setError(errorText(err));
     } finally {

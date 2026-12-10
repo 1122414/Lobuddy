@@ -102,3 +102,36 @@ test('AppUpdater detects newer release, rejects untrusted redirects and rejects 
   const latest = await upToDateUpdater.checkForUpdates();
   assert.equal(latest.status, 'up-to-date');
 });
+
+test('AppUpdater falls back to GitHub releases/latest redirect when REST API returns 403 rate limit', async () => {
+  const sha = 'c'.repeat(64);
+  const fakeFetch = async url => {
+    const u = String(url);
+    if (u.includes('api.github.com')) {
+      return new Response(JSON.stringify({ message: 'API rate limit exceeded' }), { status: 403 });
+    }
+    if (u === 'https://github.com/1122414/Lobuddy/releases/latest') {
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'https://github.com/1122414/Lobuddy/releases/tag/v0.6.1' },
+      });
+    }
+    if (u.endsWith('/SHA256SUMS.txt')) {
+      return new Response(`${sha}  Lobuddy-v0.6.1-darwin-arm64.zip\n`, { status: 200 });
+    }
+    return new Response('Not found', { status: 404 });
+  };
+
+  const updater = new AppUpdater({
+    currentVersion: '0.6.0',
+    isPackaged: true,
+    execPath: process.execPath,
+    fetchImpl: fakeFetch,
+    onState: () => undefined,
+  });
+  const checked = await updater.checkForUpdates();
+  assert.equal(checked.status, 'available');
+  assert.equal(checked.latestVersion, '0.6.1');
+  assert.equal(checked.assetName, 'Lobuddy-v0.6.1-darwin-arm64.zip');
+  assert.equal(checked.releaseUrl, 'https://github.com/1122414/Lobuddy/releases/tag/v0.6.1');
+});

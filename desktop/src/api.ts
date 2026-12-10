@@ -7,5 +7,5 @@ export function request<M extends keyof ParametersByMethod>(method: M, params: P
   return window.lobuddy.request(method, params, id);
 }
 export function errorText(error: unknown): string {
-  return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : '操作未完成，请稍后重试。';
+  return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (?:RpcFault|Error): /, '') : '操作未完成，请稍后重试。';
 }

@@ -141,11 +141,11 @@ export class SelfEvolutionService {
       ...parsed,
       repo_path: parsed.repo_path !== undefined ? parsed.repo_path.trim() : current.repo_path,
     });
-    if (next.enabled) {
-      const check = isValidLobuddyRepo(next.repo_path);
-      if (!check.valid) throw Error(`无法启用自演进模式：${check.reason}`);
-    }
-    this.prefs.set(CONFIG_KEY, JSON.stringify(next));
+    const check = isValidLobuddyRepo(next.repo_path);
+    const effectiveNext: SelfEvolutionConfig = next.enabled && !check.valid
+      ? { ...next, enabled: false }
+      : next;
+    this.prefs.set(CONFIG_KEY, JSON.stringify(effectiveNext));
     this.deps.onChanged?.('evolve.configure');
     return this.viewSync();
   }

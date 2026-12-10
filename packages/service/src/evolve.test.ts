@@ -88,6 +88,12 @@ test('SelfEvolutionService runs full isolated git worktree, test gate, human app
       /尚未开启/,
     );
 
+    // 1.5 Attempting to enable with an empty/invalid repo_path returns repo_valid=false cleanly without throwing
+    const invalidView = svc.configure({ enabled: true, repo_path: '/nonexistent/lobuddy-repo' });
+    assert.equal(invalidView.config.enabled, false);
+    assert.equal(invalidView.repo_valid, false);
+    assert.ok(invalidView.repo_reason.length > 0);
+
     // 2. Enable opt-in mode, then test user lock
     const enabledView = svc.configure({ enabled: true, repo_path: repoDir });
     assert.equal(enabledView.config.enabled, true);
