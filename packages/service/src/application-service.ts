@@ -52,7 +52,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
     const dailyNarrative = new DailyNarrativeService({
       store: storage.store,
       analyze: (prompt, signal) => coordinator.analyze(prompt, signal, 1024, 'off', true),
-      canRunAi: () => coordinator.connected && !coordinator.busy && !Boolean(voice?.active),
+      canRunAi: () => configured && !coordinator.busy && !Boolean(voice?.active),
     });
     const searchCredentials = () => ({
       bocha_api_key: options.credentials?.bocha_api_key,
@@ -116,7 +116,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
         return new DshRuntime({ ...engine, home: join(options.storage!.data, 'dsh'), workspace: options.storage!.workspace });
       }) });
     companion = await createCompanionServices(storage.store, () => storage.settings.effective(), images, knowledge, coordinator,
-      id => scheduler?.repo.event('focus-' + id,'focus_finished'),() => Boolean(voice?.active));
+      id => scheduler?.repo.event('focus-' + id,'focus_finished'), () => Boolean(voice?.active), () => configured);
     const companionship = companion;
     const schedule = scheduler = new LocalScheduler(coordinator,companionship,() => storage.settings.effective(),() => ({
       key: options.credentials?.typesafe_api_key ?? '',secrets: [engine?.apiKey ?? '',...Object.values(options.credentials ?? {})],

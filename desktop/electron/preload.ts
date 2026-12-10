@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetDockState, PetRoamState, PetTypingState } from '../../shared/desktop-api';
+import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetDockState, PetRoamState, PetTypingState, RestReminderEvent } from '../../shared/desktop-api';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
 const api: DesktopAPI = {
@@ -28,6 +28,11 @@ const api: DesktopAPI = {
     const handler = (_event: Electron.IpcRendererEvent, entry: DailyReportEntry) => listener(entry);
     ipcRenderer.on('butler:dailyReport', handler);
     return () => { ipcRenderer.removeListener('butler:dailyReport', handler); };
+  },
+  onRestReminder: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, event: RestReminderEvent) => listener(event);
+    ipcRenderer.on('butler:restReminder', handler);
+    return () => { ipcRenderer.removeListener('butler:restReminder', handler); };
   },
   onComputerUseState: listener => {
     const handler = (_event: Electron.IpcRendererEvent, state: ComputerUseLiveState) => listener(state);

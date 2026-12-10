@@ -64,11 +64,16 @@ test('CompanionChatter uses lightweight governed AI with cooldown, secret filter
     assert.equal(milestone.source, 'local');
     assert.match(milestone.text, /3,?000/);
 
+    // 7. rest_reminder includes continuous minutes in local fallback
+    const rest = await chatter.generate({ kind: 'rest_reminder', continuous_minutes: 52, app_name: 'Cursor', typing_count: 2400, recent_lines: [] });
+    assert.equal(rest.source, 'local');
+    assert.match(rest.text, /52/);
+
     assert.equal(parseChatterModelOutput('```json\n{"text":"「今天风挺轻的呢」"}\n```'), '今天风挺轻的呢');
     assert.equal(parseChatterModelOutput('{"text":"ok"}'), null);
     for (const persona of ['banter', 'buddy', 'calm'] as const) {
-      for (const kind of ['app_peek', 'stroll', 'idle_musing', 'typing_milestone'] as const) {
-        const line = pickLocalChatter({ kind, persona, hour: 15, appName: '微信', typingCount: 5000, recentLines: [] });
+      for (const kind of ['app_peek', 'stroll', 'idle_musing', 'typing_milestone', 'rest_reminder'] as const) {
+        const line = pickLocalChatter({ kind, persona, hour: 15, appName: '微信', typingCount: 5000, continuousMinutes: 55, recentLines: [] });
         assert.ok(line.length >= 4);
       }
     }

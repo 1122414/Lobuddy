@@ -24,9 +24,10 @@ export const InvitationBodySchema = InvitationDraftSchema.omit({ source_id: true
   start: z.number().int().safe().min(0), length: z.number().int().safe().min(1).max(60),
 });
 export const CompanionChatterRequestSchema = z.strictObject({
-  kind: z.enum(['app_peek', 'stroll', 'idle_musing', 'typing_milestone']),
+  kind: z.enum(['app_peek', 'stroll', 'idle_musing', 'typing_milestone', 'rest_reminder']),
   app_name: unicodeString({ max: 60, min: 0 }).optional(),
   typing_count: z.number().int().nonnegative().max(1_000_000).optional(),
+  continuous_minutes: z.number().int().nonnegative().max(1440).optional(),
   recent_lines: z.array(unicodeString({ max: 120 })).max(5).default([]),
 });
 export type CompanionChatterRequest = z.infer<typeof CompanionChatterRequestSchema>;

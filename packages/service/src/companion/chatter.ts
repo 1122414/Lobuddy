@@ -59,6 +59,7 @@ export function pickLocalChatter(options: {
   hour: number;
   appName?: string;
   typingCount?: number;
+  continuousMinutes?: number;
   recentLines?: readonly string[];
   random?: () => number;
 }): string {
@@ -142,6 +143,30 @@ export function pickLocalChatter(options: {
             `今天已经敲了 ${countLabel} 键，我拿出小键盘安静陪你一起。`,
             `今日 ${countLabel} 键，继续按你的节奏来就好。`,
           ],
+    };
+    return pickFrom(byPersona[options.persona]);
+  }
+
+  if (options.kind === 'rest_reminder') {
+    const mins = Math.max(1, options.continuousMinutes ?? 50);
+    const appPart = app ? `在 ${app} 里` : '在电脑前';
+    const keys = options.typingCount && options.typingCount >= 500 ? `、敲了 ${options.typingCount.toLocaleString('zh-CN')} 键` : '';
+    const byPersona: Record<PersonaPreset, readonly string[]> = {
+      banter: [
+        `${appPart}连轴转了 ${mins} 分钟${keys}，眼睛和手腕都在举白旗啦，歇 5 分钟？`,
+        `连续肝了 ${mins} 分钟啦！再不起来喝口水活动下脖子，我要替你按暂停键咯。`,
+        `已经连着专注 ${mins} 分钟了${keys}，起身伸个懒腰，回来效率更高！`,
+      ],
+      buddy: [
+        `${appPart}连续忙了 ${mins} 分钟啦${keys}，要不要歇 5 分钟、喝口水放松下眼睛？`,
+        `不知不觉已经连着工作 ${mins} 分钟了，辛苦啦～站起来活动下肩膀吧。`,
+        `陪你连轴转了 ${mins} 分钟，眨眨眼看看远处，歇一小会儿再继续呀～`,
+      ],
+      calm: [
+        `${appPart}已连续专注 ${mins} 分钟${keys}。建议休息 5 分钟，放松眼部与肩颈。`,
+        `连续工作满 ${mins} 分钟，停下来喝口水、远眺一会儿会更稳。`,
+        `专注节奏很好，已经 ${mins} 分钟了，先小休片刻再继续。`,
+      ],
     };
     return pickFrom(byPersona[options.persona]);
   }
@@ -287,17 +312,19 @@ export class CompanionChatter {
               ? '冷静老友（克制简短、沉稳舒缓、不吵闹）'
               : '日常搭子（亲切自然、轻松陪伴、像好朋友）';
         const sceneDesc =
-          params.kind === 'typing_milestone'
-            ? `用户今天已经累计敲击键盘 ${params.typing_count ?? 0} 次，你刚原地掏出小键盘陪用户一起打字并庆祝这个小里程碑`
-            : params.kind === 'app_peek' && appName
-              ? `刚溜达到 macOS 桌面上的「${appName}」图标旁边好奇看了一眼`
-              : params.kind === 'stroll'
-                ? '刚在桌面上悠闲地散了几步换了个舒服位置'
-                : '正安静待在桌角发呆、突然冒出一个生活小念头或随口关心';
+          params.kind === 'rest_reminder'
+            ? `用户已经在电脑前${appName ? `（当前主要在用「${appName}」）` : ''}连续工作了 ${params.continuous_minutes ?? 50} 分钟${params.typing_count ? `，今日累计敲击 ${params.typing_count} 键` : ''}，你想温和自然地提醒对方歇 5 分钟、喝口水或放松下眼睛和肩颈`
+            : params.kind === 'typing_milestone'
+              ? `用户今天已经累计敲击键盘 ${params.typing_count ?? 0} 次，你刚原地掏出小键盘陪用户一起打字并庆祝这个小里程碑`
+              : params.kind === 'app_peek' && appName
+                ? `刚溜达到 macOS 桌面上的「${appName}」图标旁边好奇看了一眼`
+                : params.kind === 'stroll'
+                  ? '刚在桌面上悠闲地散了几步换了个舒服位置'
+                  : '正安静待在桌角发呆、突然冒出一个生活小念头或随口关心';
 
         const instructions =
           '你是桌面虚拟宠物伙伴，需要生成一句极短的自然中文随口自言自语或搭话。' +
-          '规则：1）只输出严格 JSON：{"text":"你的短句"}；2）长度控制在 10 到 34 个汉字，自然口语，像真实小伙伴随口说的话，不要书面腔、不要加引号或表情包堆砌；' +
+          '规则：1）只输出严格 JSON：{"text":"你的短句"}；2）长度控制在 10 到 38 个汉字，自然口语，像真实小伙伴随口说的话，不要书面腔、不要加引号或表情包堆砌；' +
           '3）不要编造未发生的事实、不要假装看到屏幕私密内容、不要连续追问、不要包含任何敏感信息；4）不要与 recent_lines 雷同。';
         const payload = JSON.stringify({
           pet_name: petName,
@@ -306,6 +333,7 @@ export class CompanionChatter {
           scene: sceneDesc,
           ...(appName ? { app_name: appName } : {}),
           ...(params.typing_count !== undefined ? { today_keystrokes: params.typing_count } : {}),
+          ...(params.continuous_minutes !== undefined ? { continuous_work_minutes: params.continuous_minutes } : {}),
           recent_lines: params.recent_lines.slice(-3),
         });
 
@@ -331,6 +359,7 @@ export class CompanionChatter {
       hour,
       appName: appName || undefined,
       typingCount: params.typing_count,
+      continuousMinutes: params.continuous_minutes,
       recentLines: params.recent_lines,
     });
     return CompanionChatterResponseSchema.parse({ text: fallback, source: 'local' });

@@ -78,7 +78,11 @@ test('DailyNarrativeService uses governed AI output when available and falls bac
       store,
       canRunAi: () => true,
       analyze: async prompt => {
-        assert.match(prompt, /2026-12-03/);
+        const boundary = prompt.lastIndexOf('\n');
+        assert.ok(boundary > 0, 'separateInstructions requires newline boundary');
+        const payload = JSON.parse(prompt.slice(boundary + 1)) as Record<string, unknown>;
+        assert.equal(payload.date, '2026-12-03');
+        assert.equal(payload.active_minutes, 275);
         assert.match(prompt, /Cursor/);
         return JSON.stringify({
           headline: '今天效率全开，代码与文档齐头并进。',

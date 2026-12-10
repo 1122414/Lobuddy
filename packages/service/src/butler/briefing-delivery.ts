@@ -16,6 +16,7 @@ const BRIEFING_BUBBLE_STATE_KEY = 'briefing_bubble_state';
 const MAX_DAILY_BRIEFING_BUBBLES = 2;
 const MAX_CARD_AGE_SECONDS = 72 * 3600;
 const DEFER_SECONDS = 4 * 3600;
+const BRIEFING_NOTICE_TTL_SECONDS = 180;
 
 const BriefingBubbleStateSchema = z.strictObject({
   day: z.string().default(''),
@@ -146,7 +147,7 @@ export class BriefingDelivery {
       kind: 'briefing',
       text,
       source: 'briefing_due',
-      expires_at: now + 45,
+      expires_at: now + BRIEFING_NOTICE_TTL_SECONDS,
       topic_id: '',
       memory_id: '',
       briefing_card_id: card.id,
@@ -186,7 +187,7 @@ export class BriefingDelivery {
     const now = this.clock();
     const state = this.readState();
 
-    if (action === 'later') {
+    if (action === 'later' || action === 'ignored') {
       delete state.pushed_cards[cardId];
       state.deferred_until[cardId] = now + DEFER_SECONDS;
       this.writeState(state);

@@ -64,7 +64,12 @@ export class Companionship {
     if (notice.kind === 'briefing') this.onBriefingFeedback?.(notice, value.action);
     if (notice.topic_id) this.topics.feedback(notice.topic_id, value.action);
     this.state.notice = null; this.state.pending = '';
-    if (['ignored','later','never'].includes(value.action)) this.state.cooldown_until = this.clock() + this.policy.ignore_minutes * 60;
+    if (['ignored','later','never'].includes(value.action)) {
+      const pauseSeconds = notice.kind === 'briefing' && value.action === 'ignored'
+        ? Math.min(this.policy.ignore_minutes * 60, 20 * 60)
+        : this.policy.ignore_minutes * 60;
+      this.state.cooldown_until = this.clock() + pauseSeconds;
+    }
     this.save();
   }
   respond(text: string): void {

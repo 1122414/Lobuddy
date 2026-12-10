@@ -134,6 +134,12 @@ export interface DailyReportDocument {
   chatSessions: number;
   completedDelegations: number;
 }
+export interface RestReminderEvent {
+  continuousMinutes: number;
+  appName?: string;
+  todayKeystrokes: number;
+  triggeredAt: string;
+}
 export type ComputerUseApprovalMode = 'task' | 'step';
 export type ComputerUseVisionMode = 'auto' | 'vision' | 'ax_only';
 export interface ComputerUseConfig {
@@ -169,6 +175,7 @@ export interface DesktopAPI {
   onPetTyping(listener: (state: PetTypingState) => void): () => void;
   onAppUpdate(listener: (state: AppUpdateState) => void): () => void;
   onDailyReportReady(listener: (entry: DailyReportEntry) => void): () => void;
+  onRestReminder(listener: (event: RestReminderEvent) => void): () => void;
   onComputerUseState(listener: (state: ComputerUseLiveState) => void): () => void;
   typingStatus(): Promise<PetTypingState>;
   petDockStatus(): Promise<PetDockState>;

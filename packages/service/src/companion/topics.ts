@@ -34,7 +34,7 @@ export class TopicService {
     return items.filter(item => {
       if (item.scope !== 'global' || memoryExpired(item, this.clock()) || [...item.content].length > 2000 ||
         SENSITIVE.test(item.content) || SECRETS.test(item.content) || sanitizeMemory(item.content) !== item.content) return false;
-      if (item.memory_type === 'user_profile' && (REJECT_CONTEXT.test(item.content) || !['喜欢', '爱好', '偏好'].some(word => item.content.includes(word)))) return false;
+      if (item.memory_type === 'user_profile' && (REJECT_CONTEXT.test(item.content) || !['喜欢', '爱好', '偏好', '关注', '兴趣', '想看', '正在', '习惯'].some(word => item.content.includes(word)))) return false;
       if (item.memory_type === 'episodic_memory' && !['app_event', 'relationship', 'manual'].includes(item.source)) return false;
       return this.allowed(this.identity(item),this.revision(item));
     });

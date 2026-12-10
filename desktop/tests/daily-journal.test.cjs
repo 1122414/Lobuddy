@@ -181,3 +181,67 @@ test('DailyJournalService records foreground apps, typing keystrokes, websites, 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('DailyJournalService tracks continuous active work, emits rest reminders with cooldown, and resets after 5m idle', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'lobuddy-rest-reminder-'));
+  let nowMs = new Date(2026, 11, 10, 10, 0, 0).getTime();
+  let idleSeconds = 5;
+  const reminders = [];
+
+  const journal = new DailyJournalService({
+    dataDir: join(dir, 'data'),
+    workspaceDir: join(dir, 'workspace'),
+    now: () => nowMs,
+    getIdleSeconds: () => idleSeconds,
+    frontAppProbe: async () => 'Cursor',
+    browserTabProbe: async () => null,
+    restThresholdSeconds: 60, // 6 samples (1 min) for fast deterministic test
+    restCooldownMs: 120_000,  // 2 min cooldown
+    onRestReminder: event => reminders.push(event),
+  });
+
+  try {
+    journal.recordKeystrokes(420, 140);
+    for (let i = 0; i < 5; i++) {
+      nowMs += 10_000;
+      await journal.sampleOnce();
+    }
+    assert.equal(reminders.length, 0);
+
+    // 6th active sample hits threshold -> emits reminder
+    nowMs += 10_000;
+    await journal.sampleOnce();
+    assert.equal(reminders.length, 1);
+    assert.equal(reminders[0].appName, 'Cursor');
+    assert.equal(reminders[0].continuousMinutes, 1);
+    assert.equal(reminders[0].todayKeystrokes, 420);
+
+    // Within cooldown -> suppressed
+    nowMs += 30_000;
+    await journal.sampleOnce();
+    assert.equal(reminders.length, 1);
+
+    // Idle >= 5 minutes resets continuous active counter
+    idleSeconds = 310;
+    nowMs += 150_000;
+    await journal.sampleOnce();
+    idleSeconds = 2;
+
+    // 3 active samples after reset should NOT trigger yet
+    for (let i = 0; i < 3; i++) {
+      nowMs += 10_000;
+      await journal.sampleOnce();
+    }
+    assert.equal(reminders.length, 1);
+
+    // 3 more samples reach threshold again after cooldown -> emits second reminder
+    for (let i = 0; i < 3; i++) {
+      nowMs += 10_000;
+      await journal.sampleOnce();
+    }
+    assert.equal(reminders.length, 2);
+  } finally {
+    journal.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -26,7 +26,7 @@ import { WorkflowEvolution } from './knowledge/evolution.js';
 import { learnSkill } from './knowledge/skill-learning.js';
 
 export async function createCompanionServices(store: Store, settings: () => RuntimeSettings, images: ImageStore,
-  knowledge: KnowledgeService, tasks: TaskCoordinator, focusFinished: (id: string) => void = () => {},voiceActive: () => boolean = () => false) {
+  knowledge: KnowledgeService, tasks: TaskCoordinator, focusFinished: (id: string) => void = () => {}, voiceActive: () => boolean = () => false, modelConfigured?: () => boolean) {
   const lifetime = new AbortController(), companionship = new Companionship(store);
   const projects = new ProjectService(store,knowledge.relationship,lifetime.signal);
   const learning = new LearningService(store,() => tasks.busy || voiceActive());
@@ -113,7 +113,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
   const chatter = new CompanionChatter({
     store,
     analyze: (prompt, signal) => tasks.analyze(prompt, signal, 1024, 'off', true),
-    canRunAi: () => tasks.connected && !tasks.busy && !voiceActive() && !focus.active && !companionship.policy.do_not_disturb,
+    canRunAi: () => (modelConfigured ? modelConfigured() : tasks.connected) && !tasks.busy && !voiceActive() && !focus.active && !companionship.policy.do_not_disturb,
   });
   const themes = new ThemeService(store,appearance,images,join(settings().data_dir,'images'));
   const focus = new FocusTimer(settings,session => {

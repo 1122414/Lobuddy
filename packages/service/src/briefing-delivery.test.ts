@@ -96,10 +96,11 @@ test('BriefingDelivery gates Watchlist bubbles by persona, focus/DND, daily cap,
     assert.equal(briefingDelivery.poll(companionship, false, false), null);
     companionship.configure({ ...companionship.policy, do_not_disturb: false });
 
-    // Eligible poll emits a banter-voiced briefing micro-card.
+    // Eligible poll emits a banter-voiced briefing micro-card with 180s dwell time.
     const first = briefingDelivery.poll(companionship, false, false);
     assert.ok(first);
     assert.equal(first.kind, 'briefing');
+    assert.equal(first.expires_at, now + 180);
     assert.equal(first.source_label, '前端与工具动态');
     assert.match(first.text, /刷到一条/);
     assert.match(first.text, /来源：科技日报/);
