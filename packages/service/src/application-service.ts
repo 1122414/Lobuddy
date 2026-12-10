@@ -18,6 +18,7 @@ import type { SpeechDriver } from '@lobuddy/speech';
 import { TurnSendSchema } from '@lobuddy/contracts';
 import { ChatRepository } from './storage/chat.js';
 import { ConfigToolService } from './tools/configure.js';
+import { calculateCostCny, PricingService } from './config/pricing.js';
 import { AgentMediaLensService } from './butler/media-lens.js';
 import { ExternalMcpService } from './butler/mcp-plugins.js';
 import { WatchlistService } from './butler/watchlist.js';
@@ -48,6 +49,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
     let delegationTool: DelegationToolService | undefined;
     const mediaLens = new AgentMediaLensService(storage.store);
     const mcpPlugins = new ExternalMcpService(storage.store);
+    const pricing = new PricingService(storage.store);
     const activityReview = new ActivityReviewService(storage.store);
     const dailyNarrative = new DailyNarrativeService({
       store: storage.store,
@@ -92,7 +94,10 @@ export async function createApplicationService(input: unknown, publish: (event: 
           return mcpPlugins.handleTool(request.arguments, approve, signal, active);
         }
         const args = request.arguments;
-        if (args.action === 'list') return JSON.stringify({ items: watchlist.list(), cards: watchlist.listCards('', 'unread', 12) });
+        if (args.action === 'list') return JSON.stringify({ items: watchlist.list(), cards: watchlist.listCards('', 'unread', 12), daily_limit: watchlist.preferences().daily_limit });
+        if ((args.action === 'delete' || args.action === 'save') && configTool?.isGroupLocked('briefing')) {
+          throw Error('「简报与关注列表」已被用户锁定，禁止助手增删或修改关注项');
+        }
         if (args.action === 'delete') {
           if (!args.watch_id) throw Error('缺少要删除的 watch_id');
           return JSON.stringify({ deleted: watchlist.remove(args.watch_id) });
@@ -132,6 +137,9 @@ export async function createApplicationService(input: unknown, publish: (event: 
       focus: companionship.focus,
       discovery: companionship.discovery,
       learning: companionship.learning,
+      watchlist,
+      pricing,
+      ledger: coordinator.ledger,
       stopJev: () => schedule.decisions.stop(),
       publish,
     });
@@ -227,7 +235,27 @@ export async function createApplicationService(input: unknown, publish: (event: 
         return archived;
       },
       'briefing.preferences.get': () => watchlist.preferences(),
+      'briefing.preferences.configure': p => watchlist.configurePreferences(p),
       'briefing.preferences.reset': p => watchlist.resetPreferences(p.key),
+      'usage.today': () => {
+        const model = storage.settings.effective().llm_model;
+        const today = coordinator.ledger.todayUsage();
+        const activePricing = pricing.resolve(model);
+        return {
+          ...today,
+          model,
+          cost_cny: calculateCostCny(today, activePricing),
+          pricing: activePricing,
+        };
+      },
+      'config.pricing.get': () => pricing.view(storage.settings.effective().llm_model),
+      'config.pricing.set': p => {
+        const result = pricing.set(storage.settings.effective().llm_model, p, 'user');
+        configService.emitChanged('config.pricing', { model: result.targetModel });
+        return result.view;
+      },
+      'config.locks.get': () => configService.locks(),
+      'config.locks.set': p => configService.setLocks(p),
       'activity.review': p => activityReview.review(p),
       'butler.daily_narrative': p => dailyNarrative.generate(p),
       'plugin.media_lens.get': () => mediaLens.view(),

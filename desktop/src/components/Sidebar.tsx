@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ChatSession, CompanionPreferences } from '../../../shared/desktop-protocol';
+import type { ChatSession, CompanionPreferences, UsageToday } from '../../../shared/desktop-protocol';
 import { request } from '../api';
 import { activeAtmosphere, ATMOSPHERE_THEMES, readUiThemePrefs, subscribeUiPrefs, writeUiThemePrefs } from '../theme';
 import { CompanionAvatar } from './CompanionAvatar';
@@ -64,6 +64,7 @@ export function Sidebar({
   const [renameDraft, setRenameDraft] = useState('');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [showArchived, setShowArchived] = useState(false);
+  const [todayUsage, setTodayUsage] = useState<UsageToday | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const theme = activeAtmosphere(uiPrefs);
@@ -74,6 +75,28 @@ export function Sidebar({
     const sync = () => setUiPrefs(readUiThemePrefs());
     return subscribeUiPrefs(sync);
   }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const loadUsage = () => {
+      if (!connected) return;
+      void request('usage.today', {})
+        .then(value => { if (alive) setTodayUsage(value); })
+        .catch(() => undefined);
+    };
+    loadUsage();
+    const stop = window.lobuddy?.subscribe(event => {
+      if (event.kind === 'turn.completed' || event.kind === 'progress.changed' || event.kind === 'config.changed') {
+        loadUsage();
+      }
+    });
+    const timer = setInterval(loadUsage, 60_000);
+    return () => {
+      alive = false;
+      stop?.();
+      clearInterval(timer);
+    };
+  }, [connected]);
 
   useEffect(() => {
     if (!menu) return;
@@ -446,6 +469,53 @@ export function Sidebar({
           </button>
         </div>
       )}
+
+      <div className="sidebar-usage-slot">
+        <button
+          type="button"
+          className="sidebar-usage-card"
+          onClick={() => onPage('settings')}
+          title={todayUsage
+            ? `今日模型：${todayUsage.model || '未配置'}\n总计：${todayUsage.total_tokens.toLocaleString()} tokens（${todayUsage.calls} 次）\n未命中输入：${todayUsage.uncached_input_tokens.toLocaleString()} | 缓存命中：${todayUsage.cached_tokens.toLocaleString()}（${Math.round(todayUsage.cache_hit_rate * 100)}%）| 输出：${todayUsage.output_tokens.toLocaleString()}\n点击前往设置自定义或让 Lobuddy 填写单价`
+            : '点击查看今日 Token 消耗与模型人民币定价'}
+        >
+          <div className="sidebar-usage-top">
+            <span className="sidebar-usage-label">今日消耗</span>
+            <strong className="sidebar-usage-cost">
+              {!todayUsage
+                ? '—'
+                : todayUsage.cost_cny === null
+                  ? '未定价'
+                  : todayUsage.cost_cny === 0
+                    ? '¥0.00'
+                    : todayUsage.cost_cny < 0.01
+                      ? `¥${todayUsage.cost_cny.toFixed(4)}`
+                      : todayUsage.cost_cny < 10
+                        ? `¥${todayUsage.cost_cny.toFixed(2)}`
+                        : `¥${todayUsage.cost_cny.toFixed(1)}`}
+            </strong>
+          </div>
+          <div className="sidebar-usage-meta">
+            <span>
+              {!todayUsage
+                ? '0 tok'
+                : todayUsage.total_tokens >= 1_000_000
+                  ? `${(todayUsage.total_tokens / 1_000_000).toFixed(2)}M tok`
+                  : todayUsage.total_tokens >= 1_000
+                    ? `${(todayUsage.total_tokens / 1_000).toFixed(1)}k tok`
+                    : `${todayUsage.total_tokens} tok`}
+            </span>
+            <span className="sidebar-usage-cache">
+              {todayUsage && todayUsage.input_tokens > 0
+                ? `缓存 ${Math.round(todayUsage.cache_hit_rate * 100)}%`
+                : '缓存 0%'}
+            </span>
+          </div>
+          <div className="sidebar-usage-bar" aria-hidden="true">
+            <span style={{ width: `${todayUsage && todayUsage.input_tokens > 0 ? Math.min(100, Math.round(todayUsage.cache_hit_rate * 100)) : 0}%` }} />
+          </div>
+        </button>
+      </div>
 
       <div className="sidebar-footer">
         <button

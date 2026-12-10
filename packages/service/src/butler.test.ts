@@ -746,3 +746,57 @@ test('WatchlistService maybeAutoRefresh schedules 4h intervals, respects quiet/s
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('WatchlistService enforces daily briefing quota fairly across watches and caps listCards', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'lobuddy-watch-quota-'));
+  const store = new Store(join(root, 'lobuddy.db'), { create: true });
+  try {
+    const now = 1764200000;
+    const service = new WatchlistService(store, {
+      clock: () => now,
+      fetcher: async url => {
+        const tag = url.includes('feed-a') ? 'A' : 'B';
+        const items = Array.from({ length: 6 }, (_, i) =>
+          `<item><title>${tag} 主题更新第 ${i + 1} 条</title><link>https://example.com/${tag.toLowerCase()}/${i + 1}</link><description>详情 ${i + 1}</description></item>`,
+        ).join('');
+        return {
+          url,
+          contentType: 'application/rss+xml',
+          text: `<rss version="2.0"><channel><title>频道 ${tag}</title>${items}</channel></rss>`,
+        };
+      },
+    });
+    const wA = service.save({
+      id: '',
+      title: '关注 A',
+      domain: '科技',
+      keywords: [],
+      sources: [{ kind: 'rss_atom', target: 'https://example.com/feed-a.xml', label: '频道 A' }],
+      enabled: true,
+    });
+    const wB = service.save({
+      id: '',
+      title: '关注 B',
+      domain: '游戏',
+      keywords: [],
+      sources: [{ kind: 'rss_atom', target: 'https://example.com/feed-b.xml', label: '频道 B' }],
+      enabled: true,
+    });
+
+    service.configurePreferences({ daily_limit: 4 });
+    const first = await service.refresh();
+    assert.equal(first.added, 4);
+    const cards = service.listCards('', 'all', 30);
+    assert.equal(cards.length, 4);
+    // Round-robin fairness: both watches get 2 cards each
+    assert.equal(cards.filter(c => c.watch_id === wA.id).length, 2);
+    assert.equal(cards.filter(c => c.watch_id === wB.id).length, 2);
+
+    // Lowering daily_limit immediately caps displayed non-saved feed cards
+    service.configurePreferences({ daily_limit: 2 });
+    assert.equal(service.listCards('', 'all', 30).length, 2);
+  } finally {
+    store.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});

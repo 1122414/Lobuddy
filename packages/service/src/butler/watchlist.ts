@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   BriefingCardSchema,
+  BriefingPreferencesConfigureSchema,
   BriefingPreferencesSchema,
   FeedSourcePreferenceSchema,
   WatchItemSchema,
@@ -8,6 +9,7 @@ import {
   WatchSaveSchema,
   type BriefingCard,
   type BriefingPreferences,
+  type BriefingPreferencesConfigure,
   type FeedSourcePreference,
   type WatchItem,
   type WatchRefreshResult,
@@ -179,16 +181,29 @@ export class WatchlistService {
 
   private savePreferences(next: BriefingPreferences): void {
     const validated = BriefingPreferencesSchema.parse({
+      daily_limit: next.daily_limit,
       sources: next.sources.slice(0, 100),
     });
     this.prefs.set('butler_feed_prefs', JSON.stringify(validated));
   }
 
+  configurePreferences(input: BriefingPreferencesConfigure): BriefingPreferences {
+    const parsed = BriefingPreferencesConfigureSchema.parse(input);
+    const current = this.preferences();
+    const next: BriefingPreferences = {
+      ...current,
+      daily_limit: parsed.daily_limit,
+    };
+    this.savePreferences(next);
+    this.options.onChanged?.('briefing.preferences.configure');
+    return this.preferences();
+  }
+
   resetPreferences(key = ''): BriefingPreferences {
     const current = this.preferences();
     const next: BriefingPreferences = key
-      ? { sources: current.sources.filter(item => item.key !== key) }
-      : { sources: [] };
+      ? { ...current, sources: current.sources.filter(item => item.key !== key) }
+      : { ...current, sources: [] };
     this.savePreferences(next);
     this.options.onChanged?.('briefing.preferences.reset');
     return next;
@@ -243,7 +258,7 @@ export class WatchlistService {
     }
 
     const others = prefs.sources.filter(item => item.key !== key);
-    this.savePreferences({ sources: [updated, ...others].slice(0, 100) });
+    this.savePreferences({ ...prefs, sources: [updated, ...others].slice(0, 100) });
   }
 
   list(): WatchItem[] {
@@ -313,6 +328,8 @@ export class WatchlistService {
   }
 
   listCards(watchId = '', status: 'all' | 'unread' | 'saved' = 'all', limit = 30): BriefingCard[] {
+    const prefs = this.preferences();
+    const effectiveLimit = status === 'saved' ? limit : Math.min(limit, prefs.daily_limit);
     const clauses: string[] = [];
     const params: Array<string | number> = [];
     if (watchId) {
@@ -333,10 +350,10 @@ export class WatchlistService {
          ORDER BY c.published_at DESC, c.fetched_at DESC
          LIMIT ?`,
       )
-      .all(...params, Math.min(limit * 3, 200));
+      .all(...params, Math.min(effectiveLimit * 3, 200));
 
     const now = this.now();
-    const prefMap = new Map(this.preferences().sources.map(item => [item.key, item]));
+    const prefMap = new Map(prefs.sources.map(item => [item.key, item]));
 
     const scored = rows.map(row => {
       const base = this.parseCard(row);
@@ -366,7 +383,7 @@ export class WatchlistService {
       if (normUrl) seenUrls.add(normUrl);
       if (normTitle) seenTitles.add(normTitle);
       deduped.push(card);
-      if (deduped.length >= limit) break;
+      if (deduped.length >= effectiveLimit) break;
     }
     return deduped;
   }
@@ -430,10 +447,21 @@ export class WatchlistService {
       if (t) seenTitles.add(t);
     }
 
+    const nowDate = new Date(now * 1000);
+    const localMidnight = Math.floor(new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime() / 1000);
+    const todayFetched = Number(
+      this.store.connection.prepare('SELECT count(*) AS count FROM briefing_card WHERE fetched_at >= ?').get(localMidnight)?.count ?? 0,
+    );
+    const dailyLimit = this.preferences().daily_limit;
+    let remainingQuota = Math.max(0, dailyLimit - todayFetched);
+
+    type FetchedEntry = Awaited<ReturnType<typeof fetchSourceEntries>>[number];
+    const perWatchCandidates: Array<{ watch: WatchItem; entries: FetchedEntry[] }> = [];
+
     const fetchWatch = async (watch: WatchItem) => {
       if (signal.aborted) return;
       refreshed++;
-      const fetchedEntries: Array<Awaited<ReturnType<typeof fetchSourceEntries>>[number]> = [];
+      const fetchedEntries: FetchedEntry[] = [];
       for (const source of watch.sources) {
         if (signal.aborted) break;
         const effectiveLabel = source.label || (source.kind === 'github_releases' ? `GitHub · ${source.target.toLowerCase()}` : watch.title);
@@ -460,61 +488,8 @@ export class WatchlistService {
           });
         }
       }
-
-      for (const entry of fetchedEntries) {
-        if (this.isSourceMuted(entry.source_kind, entry.source_label, now)) {
-          mutedSkipped++;
-          continue;
-        }
-        const normUrl = normalizeUrlForDedup(entry.url);
-        const normTitle = normalizeTitleForDedup(entry.title);
-        const cardId = sha256(`${watch.id}:${entry.source_kind}:${normUrl || normTitle || entry.title}`);
-
-        // Check if exact card already exists in this watch
-        const existsHere = this.store.connection.prepare('SELECT 1 FROM briefing_card WHERE id=?').get(cardId);
-        if (existsHere) {
-          skipped++;
-          continue;
-        }
-
-        // Cross-watchlist / cross-source deduplication
-        if ((normUrl && seenUrls.has(normUrl)) || (normTitle && normTitle.length >= 6 && seenTitles.has(normTitle))) {
-          deduplicated++;
-          continue;
-        }
-
-        const insertion = this.store.run(
-          `INSERT OR IGNORE INTO briefing_card(id,watch_id,source_kind,source_label,title,summary,url,published_at,fetched_at,status)
-           VALUES(?,?,?,?,?,?,?,?,?,'unread')`,
-          cardId,
-          watch.id,
-          entry.source_kind,
-          entry.source_label,
-          entry.title,
-          entry.summary,
-          entry.url,
-          entry.published_at,
-          now,
-        );
-        if (Number(insertion.changes) > 0) {
-          added++;
-          if (normUrl) seenUrls.add(normUrl);
-          if (normTitle) seenTitles.add(normTitle);
-        } else {
-          skipped++;
-        }
-      }
-
-      // Trim older unread/dismissed cards beyond cap per watch item while preserving saved cards
-      this.store.run(
-        `DELETE FROM briefing_card
-         WHERE watch_id=? AND status!='saved' AND id NOT IN (
-           SELECT id FROM briefing_card WHERE watch_id=? ORDER BY published_at DESC, fetched_at DESC LIMIT ?
-         )`,
-        watch.id,
-        watch.id,
-        MAX_CARDS_PER_WATCH,
-      );
+      fetchedEntries.sort((a, b) => b.published_at - a.published_at);
+      perWatchCandidates.push({ watch, entries: fetchedEntries });
     };
 
     // Bounded parallel multi-interest refresh (2 concurrent workers)
@@ -526,6 +501,81 @@ export class WatchlistService {
       }
     });
     await Promise.all(workers);
+
+    // Fair round-robin insertion across watches up to the user's daily briefing quota
+    const cursors = perWatchCandidates.map(() => 0);
+    let progressed = true;
+    while (progressed && !signal.aborted) {
+      progressed = false;
+      for (let i = 0; i < perWatchCandidates.length; i++) {
+        const bucket = perWatchCandidates[i]!;
+        while (cursors[i]! < bucket.entries.length) {
+          const entry = bucket.entries[cursors[i]!]!;
+          cursors[i] = cursors[i]! + 1;
+          progressed = true;
+
+          if (this.isSourceMuted(entry.source_kind, entry.source_label, now)) {
+            mutedSkipped++;
+            continue;
+          }
+          const normUrl = normalizeUrlForDedup(entry.url);
+          const normTitle = normalizeTitleForDedup(entry.title);
+          const cardId = sha256(`${bucket.watch.id}:${entry.source_kind}:${normUrl || normTitle || entry.title}`);
+
+          const existsHere = this.store.connection.prepare('SELECT 1 FROM briefing_card WHERE id=?').get(cardId);
+          if (existsHere) {
+            skipped++;
+            continue;
+          }
+
+          if ((normUrl && seenUrls.has(normUrl)) || (normTitle && normTitle.length >= 6 && seenTitles.has(normTitle))) {
+            deduplicated++;
+            continue;
+          }
+
+          if (remainingQuota <= 0) {
+            skipped++;
+            continue;
+          }
+
+          const insertion = this.store.run(
+            `INSERT OR IGNORE INTO briefing_card(id,watch_id,source_kind,source_label,title,summary,url,published_at,fetched_at,status)
+             VALUES(?,?,?,?,?,?,?,?,?,'unread')`,
+            cardId,
+            bucket.watch.id,
+            entry.source_kind,
+            entry.source_label,
+            entry.title,
+            entry.summary,
+            entry.url,
+            entry.published_at,
+            now,
+          );
+          if (Number(insertion.changes) > 0) {
+            added++;
+            remainingQuota--;
+            if (normUrl) seenUrls.add(normUrl);
+            if (normTitle) seenTitles.add(normTitle);
+            break; // Round-robin to next watch after inserting 1 card
+          } else {
+            skipped++;
+          }
+        }
+      }
+    }
+
+    // Trim older unread/dismissed cards beyond cap per watch item while preserving saved cards
+    for (const { watch } of perWatchCandidates) {
+      this.store.run(
+        `DELETE FROM briefing_card
+         WHERE watch_id=? AND status!='saved' AND id NOT IN (
+           SELECT id FROM briefing_card WHERE watch_id=? ORDER BY published_at DESC, fetched_at DESC LIMIT ?
+         )`,
+        watch.id,
+        watch.id,
+        MAX_CARDS_PER_WATCH,
+      );
+    }
 
     if (added > 0) this.options.onChanged?.('watchlist.refresh');
     return WatchRefreshResultSchema.parse({

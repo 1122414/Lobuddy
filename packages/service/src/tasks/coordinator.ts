@@ -222,7 +222,8 @@ export class TaskCoordinator {
       result = { ok: true, value: outcome.text, ...(outcome.image ? { image: outcome.image } : {}) };
     } catch (error) {
       const isComputerUse = event.data.name === 'lobuddy_computer_use';
-      const msg = isComputerUse && error instanceof Error && error.message.length <= 240
+      const isUserLockError = error instanceof Error && error.message.includes('已被用户锁定') && error.message.length <= 240;
+      const msg = (isComputerUse || isUserLockError) && error instanceof Error && error.message.length <= 240
         ? error.message
         : '操作被拒绝、已取消或超出预算';
       result = { ok: false, error: msg };

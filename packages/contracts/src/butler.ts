@@ -92,9 +92,15 @@ export const FeedSourcePreferenceSchema = z.strictObject({
 export type FeedSourcePreference = z.infer<typeof FeedSourcePreferenceSchema>;
 
 export const BriefingPreferencesSchema = z.strictObject({
+  daily_limit: z.number().int().min(1).max(100).default(15),
   sources: z.array(FeedSourcePreferenceSchema).max(100).default([]),
 });
 export type BriefingPreferences = z.infer<typeof BriefingPreferencesSchema>;
+
+export const BriefingPreferencesConfigureSchema = z.strictObject({
+  daily_limit: z.number().int().min(1).max(100),
+});
+export type BriefingPreferencesConfigure = z.infer<typeof BriefingPreferencesConfigureSchema>;
 
 export const BriefingPreferencesResetSchema = z.strictObject({
   key: text(160, 0).default(''),

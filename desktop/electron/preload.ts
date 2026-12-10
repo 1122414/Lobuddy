@@ -61,6 +61,7 @@ const api: DesktopAPI = {
   windowAction: action => ipcRenderer.invoke('window:action', action),
   windowStatus: () => ipcRenderer.invoke('window:status'),
   petHitTest: interactive => ipcRenderer.invoke('pet:hit', interactive),
+  petContextMenu: () => ipcRenderer.invoke('pet:contextMenu'),
   setPetAtlasHint: hint => ipcRenderer.invoke('pet:atlasHint', hint),
   petAppIconPreview: () => ipcRenderer.invoke('pet:appIconPreview'),
   pickPet: () => ipcRenderer.invoke('pet:pick'),

@@ -318,3 +318,122 @@ test('Tier 3 forbidden fields and invalid bounds are blocked without mutation', 
     await f.close();
   }
 });
+
+test('daily briefing limit, today token usage with cache hit CNY pricing, and user AI locks work end-to-end', async () => {
+  const f = await createFixture();
+  try {
+    const session = await f.call('session.create', { title: '系统掌控与定价测试' });
+
+    // 1. Default briefing preferences & direct configure
+    const prefsBefore = await f.call('briefing.preferences.get', {});
+    assert.equal(prefsBefore.daily_limit, 15);
+    const prefsUpdated = await f.call('briefing.preferences.configure', { daily_limit: 8 });
+    assert.equal(prefsUpdated.daily_limit, 8);
+
+    // 2. Seed today's token usage directly into ledger and verify CNY calculation + cache hit rate
+    const todayPrefix = new Date();
+    const tzOffset = -todayPrefix.getTimezoneOffset();
+    const sign = tzOffset >= 0 ? '+' : '-';
+    const hh = String(Math.floor(Math.abs(tzOffset) / 60)).padStart(2, '0');
+    const mm = String(Math.abs(tzOffset) % 60).padStart(2, '0');
+    const dayStr = `${todayPrefix.getFullYear()}-${String(todayPrefix.getMonth() + 1).padStart(2, '0')}-${String(todayPrefix.getDate()).padStart(2, '0')}`;
+    const ts = `${dayStr}T10:00:00${sign}${hh}:${mm}`;
+    // 1,000,000 total input (600,000 cached, 400,000 uncached) + 500,000 output
+    f.service.store.run(
+      'INSERT INTO model_usage(turn_id,sequence,session_id,input_tokens,output_tokens,cached_tokens,created_at) VALUES(?,?,?,?,?,?,?)',
+      'turn-pricing-1', 1, session.id!, 1_000_000, 500_000, 600_000, ts,
+    );
+
+    // User sets custom pricing: input 2.0, cache 0.2, output 3.0 CNY/1M -> 0.4*2 + 0.6*0.2 + 0.5*3 = 0.8 + 0.12 + 1.5 = 2.42 CNY
+    await f.call('config.pricing.set', {
+      input_per_million_cny: 2.0,
+      cache_read_per_million_cny: 0.2,
+      output_per_million_cny: 3.0,
+      note: '测试自定义价',
+    });
+    const usage = await f.call('usage.today', {});
+    assert.equal(usage.input_tokens, 1_000_000);
+    assert.equal(usage.cached_tokens, 600_000);
+    assert.equal(usage.uncached_input_tokens, 400_000);
+    assert.equal(usage.output_tokens, 500_000);
+    assert.equal(usage.total_tokens, 1_500_000);
+    assert.equal(usage.cache_hit_rate, 0.6);
+    assert.equal(usage.cost_cny, 2.42);
+    assert.equal(usage.pricing?.source, 'user');
+
+    // 3. Lobuddy can autonomously update briefing_daily_limit, model_pricing, and task_timeout (Tier 1) + revert cleanly
+    f.engine.nextTool = {
+      name: 'lobuddy_configure',
+      arguments: {
+        changes: {
+          briefing_daily_limit: 12,
+          task_timeout: 180,
+          model_pricing: {
+            input_per_million_cny: 1.0,
+            cache_read_per_million_cny: 0.1,
+            output_per_million_cny: 2.0,
+            note: '助手代填官价',
+          },
+        },
+        reason: '用户让助手统一调优简报上限并填写新单价',
+      },
+    };
+    await f.call('turn.send', { session_id: session.id!, text: '帮我把每日简报改 12 条并填下价格' });
+    await f.waitSettled();
+    const res = f.engine.toolResults.at(-1)!;
+    assert.equal(res.ok, true, String(res.error));
+    const parsed = JSON.parse(String(res.value)) as { change_id: string; tier: number };
+    assert.equal(parsed.tier, 1);
+    assert.equal((await f.call('briefing.preferences.get', {})).daily_limit, 12);
+    assert.equal((await f.call('settings.get', {})).values.task_timeout, 180);
+    const usageAfterAssistant = await f.call('usage.today', {});
+    // 0.4*1.0 + 0.6*0.1 + 0.5*2.0 = 0.4 + 0.06 + 1.0 = 1.46
+    assert.equal(usageAfterAssistant.cost_cny, 1.46);
+    assert.equal(usageAfterAssistant.pricing?.source, 'assistant');
+
+    // Revert restores previous daily_limit and pricing
+    await f.call('config.revert', { change_id: parsed.change_id });
+    assert.equal((await f.call('briefing.preferences.get', {})).daily_limit, 8);
+    assert.equal((await f.call('usage.today', {})).cost_cny, 2.42);
+
+    // 4. User locks pricing & briefing -> Lobuddy is strictly blocked from mutating them
+    const locks = await f.call('config.locks.set', {
+      locked_groups: ['pricing', 'briefing'],
+      locked_fields: ['pet_name'],
+    });
+    assert.deepEqual(locks.locked_groups.sort(), ['briefing', 'pricing']);
+
+    const blockedCases: Array<Record<string, JsonValue>> = [
+      { changes: { briefing_daily_limit: 50 } },
+      { changes: { model_pricing: { input_per_million_cny: 99, cache_read_per_million_cny: 9, output_per_million_cny: 99 } } },
+      { changes: { pet_name: '篡改名' } },
+    ];
+    for (const blocked of blockedCases) {
+      f.engine.nextTool = { name: 'lobuddy_configure', arguments: blocked };
+      await f.call('turn.send', { session_id: session.id!, text: '尝试改被锁定的项' });
+      await f.waitSettled();
+      assert.equal(f.engine.toolResults.at(-1)?.ok, false, JSON.stringify(blocked));
+      assert.match(String(f.engine.toolResults.at(-1)?.error ?? ''), /锁定/);
+    }
+    // Watchlist writes also respect briefing lock
+    f.engine.nextTool = {
+      name: 'lobuddy_watchlist_manage',
+      arguments: {
+        action: 'save',
+        title: '被锁定的关注',
+        sources: [{ kind: 'web_search', target: 'AI' }],
+      },
+    };
+    await f.call('turn.send', { session_id: session.id!, text: '尝试写被锁定的关注卡' });
+    await f.waitSettled();
+    assert.equal(f.engine.toolResults.at(-1)?.ok, false);
+    assert.match(String(f.engine.toolResults.at(-1)?.error ?? ''), /锁定/);
+    // Verify none of the locked values mutated
+    assert.equal((await f.call('briefing.preferences.get', {})).daily_limit, 8);
+    assert.equal((await f.call('usage.today', {})).cost_cny, 2.42);
+    assert.notEqual((await f.call('settings.get', {})).values.pet_name, '篡改名');
+    assert.equal((await f.call('watchlist.list', {})).length, 0);
+  } finally {
+    await f.close();
+  }
+});

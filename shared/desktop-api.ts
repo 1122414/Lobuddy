@@ -199,6 +199,7 @@ export interface DesktopAPI {
   windowAction(action: WindowAction): Promise<void>;
   windowStatus(): Promise<WindowStatus>;
   petHitTest(interactive: boolean): Promise<void>;
+  petContextMenu(): Promise<void>;
   setPetAtlasHint(hint: PetAtlasHint): Promise<void>;
   petAppIconPreview(): Promise<string | null>;
   pickPet(): Promise<CompanionPreferences | null>;

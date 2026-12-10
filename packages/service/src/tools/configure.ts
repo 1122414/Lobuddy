@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  AiConfigLocksSchema,
   CarePolicySchema,
   CompanionPolicySchema,
   CompanionPreferencesSchema,
@@ -10,10 +11,13 @@ import {
   SettingsReadArgumentsSchema,
   UiThemePatchSchema,
   UiThemePreferencesSchema,
+  type AiConfigLocks,
+  type AiLockGroup,
   type ConfigChangeDiff,
   type ConfigChangeRecord,
   type ConfigureChanges,
   type JsonValue,
+  type ModelPricingEntry,
   type RuntimeSettings,
   type ServiceEvent,
   type TurnState,
@@ -21,6 +25,8 @@ import {
   type UiThemePreferences,
 } from '@lobuddy/contracts';
 import type { FocusTimer } from '@lobuddy/domain';
+import type { WatchlistService } from '../butler/watchlist.js';
+import { calculateCostCny, type PricingService } from '../config/pricing.js';
 import type { SettingsRepository } from '../config/settings.js';
 import type { CompanionAppearance } from '../companion/appearance.js';
 import type { CareService } from '../companion/care.js';
@@ -31,7 +37,10 @@ import type { LearningService } from '../knowledge/learning.js';
 import type { KnowledgeService } from '../knowledge/service.js';
 import type { Store } from '../storage/database.js';
 import { parseStoredJson } from '../storage/json.js';
+import type { RuntimeLedger } from '../storage/ledger.js';
 import { Preferences } from '../storage/preferences.js';
+
+const AI_LOCKS_KEY = 'ai_config_locks';
 
 export const ATMOSPHERE_THEMES_META: Record<string, { name: string; scheme: 'dark' | 'light'; accent: string; side: string }> = {
   golden: { name: '金羽 · 安生', scheme: 'dark', accent: '#f0c340', side: '#1a140c' },
@@ -62,6 +71,17 @@ const FIELD_LABELS: Record<keyof ConfigureChanges, string> = {
   pet_always_on_top: '桌宠置顶',
   pet_roam_enabled: '桌宠桌面闲逛与好奇探索',
   pet_typing_companion_enabled: '打字陪伴与今日按键统计',
+  pet_click_feedback_enabled: '桌宠点击互动反馈',
+  pet_clock_enabled: '桌宠时钟显示',
+  pet_clock_show_seconds: '桌宠时钟显示秒数',
+  pet_exp_bar_enabled: '桌宠经验条显示',
+  pet_idle_after_minutes: '桌宠进入待机时长（分钟）',
+  pet_sleepy_start_hour: '桌宠困倦开始时间',
+  pet_sleepy_end_hour: '桌宠困倦结束时间',
+  daily_greeting_enabled: '启动每日问候',
+  chat_message_time_enabled: '聊天消息显示时间',
+  chat_time_divider_enabled: '聊天时间分隔线',
+  conversation_timeline_enabled: '右侧对话时间轴',
   user_name: '用户称呼',
   pet_name: '伙伴名字',
   companionship_enabled: '主动陪伴',
@@ -79,6 +99,14 @@ const FIELD_LABELS: Record<keyof ConfigureChanges, string> = {
   discovery_enabled: '兴趣发现',
   discovery_interests: '关注兴趣',
   discovery_repositories: '关注公开项目',
+  briefing_daily_limit: '每日简报数量上限',
+  model_pricing: '模型价格（人民币/百万 Token）',
+  task_timeout: '任务超时（秒）',
+  execution_max_tool_calls_per_task: '每轮最多工具调用次数',
+  execution_max_tool_result_chars: '单次工具结果字数上限',
+  skill_auto_candidate_enabled: '从已完成任务自动提议技能',
+  memory_profile_inject_enabled: '自动注入画像记忆上下文',
+  memory_gateway_min_confidence: '记忆写入最低可信度',
   llm_model: '对话模型',
   llm_base_url: '模型服务地址',
   execution_local_tools_enabled: '本地应用查找与打开',
@@ -90,6 +118,62 @@ const FIELD_LABELS: Record<keyof ConfigureChanges, string> = {
   learning_daily_output_tokens: '后台学习输出 Token 上限',
 };
 
+const FIELD_LOCK_GROUPS: Record<keyof ConfigureChanges, AiLockGroup> = {
+  user_name: 'identity',
+  pet_name: 'identity',
+  atmosphere_id: 'appearance',
+  theme_intensity: 'appearance',
+  pet_sprite: 'appearance',
+  pet_scale: 'appearance',
+  pet_opacity: 'appearance',
+  pet_always_on_top: 'appearance',
+  pet_roam_enabled: 'appearance',
+  pet_typing_companion_enabled: 'appearance',
+  pet_click_feedback_enabled: 'appearance',
+  pet_clock_enabled: 'appearance',
+  pet_clock_show_seconds: 'appearance',
+  pet_exp_bar_enabled: 'appearance',
+  pet_idle_after_minutes: 'appearance',
+  pet_sleepy_start_hour: 'appearance',
+  pet_sleepy_end_hour: 'appearance',
+  daily_greeting_enabled: 'companionship',
+  chat_message_time_enabled: 'appearance',
+  chat_time_divider_enabled: 'appearance',
+  conversation_timeline_enabled: 'appearance',
+  companionship_enabled: 'companionship',
+  do_not_disturb: 'companionship',
+  daily_limit: 'companionship',
+  interval_minutes: 'companionship',
+  ignore_minutes: 'companionship',
+  care_enabled: 'companionship',
+  care_start_hour: 'companionship',
+  care_end_hour: 'companionship',
+  focus_action: 'focus',
+  focus_minutes: 'focus',
+  focus_default_minutes: 'focus',
+  focus_break_minutes: 'focus',
+  discovery_enabled: 'briefing',
+  discovery_interests: 'briefing',
+  discovery_repositories: 'briefing',
+  briefing_daily_limit: 'briefing',
+  model_pricing: 'pricing',
+  task_timeout: 'model_and_tools',
+  execution_max_tool_calls_per_task: 'model_and_tools',
+  execution_max_tool_result_chars: 'model_and_tools',
+  skill_auto_candidate_enabled: 'model_and_tools',
+  memory_profile_inject_enabled: 'model_and_tools',
+  memory_gateway_min_confidence: 'model_and_tools',
+  llm_model: 'model_and_tools',
+  llm_base_url: 'model_and_tools',
+  execution_local_tools_enabled: 'model_and_tools',
+  memory_session_search_enabled: 'model_and_tools',
+  memory_session_search_default_scope: 'model_and_tools',
+  jev_mode: 'model_and_tools',
+  learning_daily_calls: 'model_and_tools',
+  learning_daily_input_tokens: 'model_and_tools',
+  learning_daily_output_tokens: 'model_and_tools',
+};
+
 type Snapshot = {
   ui?: UiThemePreferences;
   appearance?: Record<string, JsonValue>;
@@ -97,6 +181,8 @@ type Snapshot = {
   care?: { enabled: boolean; start_hour: number; end_hour: number; timezone: string };
   discovery?: { enabled: boolean; interests: string[]; repositories: string[] };
   learning?: { daily_calls: number; daily_input_tokens: number; daily_output_tokens: number };
+  briefing?: { daily_limit: number };
+  pricing?: { model: string; override: ModelPricingEntry | null };
   settings?: Record<string, JsonValue>;
   focus?: { state: string; minutes?: number };
 };
@@ -114,6 +200,9 @@ export interface ConfigureDeps {
   focus: FocusTimer;
   discovery: PublicDiscovery;
   learning: LearningService;
+  watchlist?: WatchlistService;
+  pricing?: PricingService;
+  ledger?: RuntimeLedger;
   stopJev: () => Promise<void>;
   publish: (event: ServiceEvent) => void;
 }
@@ -158,6 +247,33 @@ export class ConfigToolService {
     return next;
   }
 
+  locks(): AiConfigLocks {
+    const raw = this.prefs.json(AI_LOCKS_KEY);
+    const parsed = AiConfigLocksSchema.safeParse(raw);
+    return parsed.success ? parsed.data : AiConfigLocksSchema.parse({});
+  }
+
+  setLocks(input: AiConfigLocks): AiConfigLocks {
+    const parsed = AiConfigLocksSchema.parse({
+      locked_groups: [...new Set(input.locked_groups)],
+      locked_fields: [...new Set(input.locked_fields.map(item => item.trim()).filter(Boolean))],
+    });
+    this.prefs.set(AI_LOCKS_KEY, JSON.stringify(parsed));
+    this.emitChanged('config.locks');
+    return parsed;
+  }
+
+  isGroupLocked(group: AiLockGroup): boolean {
+    return this.locks().locked_groups.includes(group);
+  }
+
+  isFieldLocked(field: keyof ConfigureChanges): boolean {
+    const current = this.locks();
+    if (current.locked_fields.includes(field)) return true;
+    const group = FIELD_LOCK_GROUPS[field];
+    return Boolean(group && current.locked_groups.includes(group));
+  }
+
   readSettings(rawInput: unknown): string {
     const { scope } = SettingsReadArgumentsSchema.parse(rawInput ?? {});
     const effective: RuntimeSettings = this.deps.settings.effective();
@@ -168,6 +284,11 @@ export class ConfigToolService {
     const focus = this.deps.focus.view();
     const discovery = this.deps.discovery.view();
     const learning = this.deps.learning.policy;
+    const briefingPrefs = this.deps.watchlist?.preferences();
+    const pricingView = this.deps.pricing?.view(effective.llm_model);
+    const todayRaw = this.deps.ledger?.todayUsage();
+    const activePricing = pricingView?.active_pricing ?? null;
+    const locks = this.locks();
 
     const full: Record<string, unknown> = {
       appearance: {
@@ -185,6 +306,16 @@ export class ConfigToolService {
         roam_enabled: appearance.roam_enabled ?? true,
         typing_companion_enabled: appearance.typing_companion_enabled ?? true,
         has_custom_image: Boolean(appearance.image_id),
+        pet_click_feedback_enabled: effective.pet_click_feedback_enabled,
+        pet_clock_enabled: effective.pet_clock_enabled,
+        pet_clock_show_seconds: effective.pet_clock_show_seconds,
+        pet_exp_bar_enabled: effective.pet_exp_bar_enabled,
+        pet_idle_after_minutes: effective.pet_idle_after_minutes,
+        pet_sleepy_start_hour: effective.pet_sleepy_start_hour,
+        pet_sleepy_end_hour: effective.pet_sleepy_end_hour,
+        chat_message_time_enabled: effective.chat_message_time_enabled,
+        chat_time_divider_enabled: effective.chat_time_divider_enabled,
+        conversation_timeline_enabled: effective.conversation_timeline_enabled,
       },
       companionship: {
         enabled: companionship.enabled,
@@ -192,6 +323,7 @@ export class ConfigToolService {
         daily_limit: companionship.daily_limit,
         interval_minutes: companionship.interval_minutes,
         ignore_minutes: companionship.ignore_minutes,
+        daily_greeting_enabled: effective.daily_greeting_enabled,
       },
       care: {
         enabled: care.policy.enabled,
@@ -211,12 +343,38 @@ export class ConfigToolService {
         interests: discovery.policy.interests,
         repositories: discovery.policy.repositories,
       },
+      briefing: {
+        daily_limit: briefingPrefs?.daily_limit ?? 15,
+        watch_count: this.deps.watchlist?.list().length ?? 0,
+      },
+      pricing: pricingView
+        ? {
+            active_model: pricingView.active_model,
+            active_pricing: pricingView.active_pricing,
+            custom_overrides: pricingView.overrides,
+          }
+        : null,
+      usage: todayRaw
+        ? {
+            ...todayRaw,
+            model: effective.llm_model,
+            cost_cny: calculateCostCny(todayRaw, activePricing),
+            pricing: activePricing,
+          }
+        : null,
+      locks,
       settings: {
         user_name: effective.user_name,
         pet_name: effective.pet_name,
         llm_model: effective.llm_model,
         llm_base_url: effective.llm_base_url,
+        task_timeout: effective.task_timeout,
         execution_local_tools_enabled: effective.execution_local_tools_enabled,
+        execution_max_tool_calls_per_task: effective.execution_max_tool_calls_per_task,
+        execution_max_tool_result_chars: effective.execution_max_tool_result_chars,
+        skill_auto_candidate_enabled: effective.skill_auto_candidate_enabled,
+        memory_profile_inject_enabled: effective.memory_profile_inject_enabled,
+        memory_gateway_min_confidence: effective.memory_gateway_min_confidence,
         memory_session_search_enabled: effective.memory_session_search_enabled,
         memory_session_search_default_scope: effective.memory_session_search_default_scope,
         jev_mode: effective.jev_mode,
@@ -242,6 +400,11 @@ export class ConfigToolService {
     const changes = parsed.changes;
     const keys = (Object.keys(changes) as (keyof ConfigureChanges)[]).filter(key => changes[key] !== undefined);
     if (!keys.length) throw Error('未提供需要修改的配置项');
+
+    const lockedRequested = keys.filter(key => this.isFieldLocked(key));
+    if (lockedRequested.length > 0) {
+      throw Error(`以下配置已被用户锁定，禁止助手修改：${lockedRequested.map(k => FIELD_LABELS[k]).join('、')}`);
+    }
 
     const carePolicy = this.deps.care.policy;
     const nextStartHour = changes.care_start_hour ?? carePolicy.start_hour;
@@ -492,12 +655,65 @@ export class ConfigToolService {
       }
     }
 
+    // 7.5 Daily briefing limit
+    if (changes.briefing_daily_limit !== undefined && this.deps.watchlist) {
+      const beforeBriefing = this.deps.watchlist.preferences();
+      before.briefing = { daily_limit: beforeBriefing.daily_limit };
+      const nextBriefing = this.deps.watchlist.configurePreferences({ daily_limit: changes.briefing_daily_limit });
+      after.briefing = { daily_limit: nextBriefing.daily_limit };
+      if (beforeBriefing.daily_limit !== nextBriefing.daily_limit) {
+        diffs.push({
+          field: 'briefing_daily_limit',
+          label: FIELD_LABELS.briefing_daily_limit,
+          before: beforeBriefing.daily_limit,
+          after: nextBriefing.daily_limit,
+        });
+      }
+    }
+
+    // 7.6 Model pricing (CNY per 1M tokens)
+    if (changes.model_pricing !== undefined && this.deps.pricing) {
+      const activeModel = changes.llm_model ?? effectiveBefore.llm_model;
+      const targetKey = (changes.model_pricing.model || activeModel).trim().toLowerCase();
+      const prevOverride = this.deps.pricing.overrides()[targetKey] ?? null;
+      const result = this.deps.pricing.set(activeModel, changes.model_pricing, 'assistant');
+      before.pricing = { model: result.targetModel, override: prevOverride };
+      after.pricing = { model: result.targetModel, override: result.next };
+      diffs.push({
+        field: 'model_pricing',
+        label: `${FIELD_LABELS.model_pricing}（${result.targetModel}）`,
+        before: result.previous
+          ? `输入 ¥${result.previous.input_per_million_cny} / 缓存 ¥${result.previous.cache_read_per_million_cny} / 输出 ¥${result.previous.output_per_million_cny}`
+          : '未定价',
+        after: result.next
+          ? `输入 ¥${result.next.input_per_million_cny} / 缓存 ¥${result.next.cache_read_per_million_cny} / 输出 ¥${result.next.output_per_million_cny}`
+          : '未定价',
+      });
+    }
+
     // 8. App settings (Tier 1 & Tier 2)
     const settingMap: Array<[keyof ConfigureChanges, keyof RuntimeSettings]> = [
       ['user_name', 'user_name'],
       ['pet_name', 'pet_name'],
+      ['pet_click_feedback_enabled', 'pet_click_feedback_enabled'],
+      ['pet_clock_enabled', 'pet_clock_enabled'],
+      ['pet_clock_show_seconds', 'pet_clock_show_seconds'],
+      ['pet_exp_bar_enabled', 'pet_exp_bar_enabled'],
+      ['pet_idle_after_minutes', 'pet_idle_after_minutes'],
+      ['pet_sleepy_start_hour', 'pet_sleepy_start_hour'],
+      ['pet_sleepy_end_hour', 'pet_sleepy_end_hour'],
+      ['daily_greeting_enabled', 'daily_greeting_enabled'],
+      ['chat_message_time_enabled', 'chat_message_time_enabled'],
+      ['chat_time_divider_enabled', 'chat_time_divider_enabled'],
+      ['conversation_timeline_enabled', 'conversation_timeline_enabled'],
       ['focus_default_minutes', 'focus_default_minutes'],
       ['focus_break_minutes', 'focus_break_minutes'],
+      ['task_timeout', 'task_timeout'],
+      ['execution_max_tool_calls_per_task', 'execution_max_tool_calls_per_task'],
+      ['execution_max_tool_result_chars', 'execution_max_tool_result_chars'],
+      ['skill_auto_candidate_enabled', 'skill_auto_candidate_enabled'],
+      ['memory_profile_inject_enabled', 'memory_profile_inject_enabled'],
+      ['memory_gateway_min_confidence', 'memory_gateway_min_confidence'],
       ['llm_model', 'llm_model'],
       ['llm_base_url', 'llm_base_url'],
       ['execution_local_tools_enabled', 'execution_local_tools_enabled'],
@@ -619,6 +835,12 @@ export class ConfigToolService {
         ...this.deps.learning.policy,
         ...before.learning,
       }));
+    }
+    if (before.briefing && this.deps.watchlist) {
+      this.deps.watchlist.configurePreferences({ daily_limit: before.briefing.daily_limit });
+    }
+    if (before.pricing && this.deps.pricing) {
+      this.deps.pricing.restoreOverride(before.pricing.model, before.pricing.override);
     }
     if (before.settings && Object.keys(before.settings).length > 0) {
       if ('jev_mode' in before.settings) await this.deps.stopJev();

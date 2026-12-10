@@ -258,6 +258,7 @@ export function DailyReportPanel({
   const [notifications, setNotifications] = useState<NotificationView[]>([]);
   const [watchItems, setWatchItems] = useState<WatchItem[]>([]);
   const [feedCards, setFeedCards] = useState<BriefingCard[]>([]);
+  const [dailyBriefingLimit, setDailyBriefingLimit] = useState(15);
   const [bottomTab, setBottomTab] = useState<'footprint' | 'watchlist' | 'archive'>('footprint');
   const [showWatchForm, setShowWatchForm] = useState(false);
   const [watchTitle, setWatchTitle] = useState('');
@@ -266,14 +267,33 @@ export function DailyReportPanel({
   const [watchBusy, setWatchBusy] = useState(false);
 
   const loadAux = async () => {
-    const [n, watches, cards] = await Promise.all([
+    const [n, watches, prefs] = await Promise.all([
       request('notification.list', {}).catch(() => [] as NotificationView[]),
       request('watchlist.list', {}).catch(() => [] as WatchItem[]),
-      request('briefing.feed.list', { status: 'all', limit: 60 }).catch(() => [] as BriefingCard[]),
+      request('briefing.preferences.get', {}).catch(() => ({ daily_limit: 15, sources: [] })),
     ]);
+    const cards = await request('briefing.feed.list', { status: 'all', limit: prefs.daily_limit }).catch(() => [] as BriefingCard[]);
     setNotifications(n);
     setWatchItems(watches);
+    setDailyBriefingLimit(prefs.daily_limit);
     setFeedCards(cards);
+  };
+
+  const updateDailyBriefingLimit = async (nextLimit: number) => {
+    const safe = Math.max(1, Math.min(100, Math.round(nextLimit)));
+    setWatchBusy(true);
+    setError('');
+    try {
+      const saved = await request('briefing.preferences.configure', { daily_limit: safe });
+      setDailyBriefingLimit(saved.daily_limit);
+      const cards = await request('briefing.feed.list', { status: 'all', limit: saved.daily_limit });
+      setFeedCards(cards);
+      setNotice(`每日简报上限已设为 ${saved.daily_limit} 条`);
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setWatchBusy(false);
+    }
   };
 
   const loadListAndStatus = async (preferDay?: string) => {
@@ -303,6 +323,12 @@ export function DailyReportPanel({
       setNotice(`已生成 ${entry.day} 管家日报：${entry.headline}`);
       void loadListAndStatus(entry.day).catch(() => undefined);
     });
+    const stopConfig = window.lobuddy?.subscribe?.(event => {
+      if (!alive) return;
+      if (event.kind === 'config.changed') {
+        void loadAux().catch(() => undefined);
+      }
+    });
 
     void window.lobuddy?.typingStatus?.()
       .then(s => { if (alive && s) setLiveTypingCount(s.todayCount); })
@@ -319,6 +345,7 @@ export function DailyReportPanel({
       alive = false;
       clearInterval(timer);
       stopReady?.();
+      stopConfig?.();
       stopTyping?.();
     };
   }, []);
@@ -760,6 +787,24 @@ export function DailyReportPanel({
 
           {bottomTab === 'watchlist' && (
             <div className="editorial-subtab-tools">
+              <label className="briefing-limit-inline" title="限制每天抓取并显示的关注速报条数">
+                <span>每日上限</span>
+                <select
+                  aria-label="每日简报数量上限"
+                  disabled={watchBusy}
+                  value={[5, 10, 15, 20, 30, 50].includes(dailyBriefingLimit) ? dailyBriefingLimit : 'custom'}
+                  onChange={e => {
+                    if (e.target.value !== 'custom') void updateDailyBriefingLimit(Number(e.target.value));
+                  }}
+                >
+                  {[5, 10, 15, 20, 30, 50].map(n => (
+                    <option key={n} value={n}>{n} 条</option>
+                  ))}
+                  {![5, 10, 15, 20, 30, 50].includes(dailyBriefingLimit) && (
+                    <option value="custom">{dailyBriefingLimit} 条</option>
+                  )}
+                </select>
+              </label>
               <button type="button" className="quiet-link" disabled={watchBusy} onClick={() => { void refreshWatchlist(); }}>
                 {watchBusy ? '刷新中…' : '刷新动态'}
               </button>

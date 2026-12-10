@@ -241,7 +241,7 @@ export async function apply(ctx: Context): Promise<void> {
           }, required: ['title', 'summary'], additionalProperties: false }
         : toolName === 'lobuddy_settings_read'
         ? { type: 'object', properties: {
-            scope: { type: 'string', enum: ['all', 'appearance', 'companionship', 'focus', 'care', 'discovery', 'settings'] },
+            scope: { type: 'string', enum: ['all', 'appearance', 'companionship', 'focus', 'care', 'discovery', 'settings', 'briefing', 'pricing', 'usage', 'locks'] },
           }, additionalProperties: false }
         : toolName === 'lobuddy_configure'
         ? { type: 'object', properties: {
@@ -256,6 +256,17 @@ export async function apply(ctx: Context): Promise<void> {
                 pet_always_on_top: { type: 'boolean' },
                 pet_roam_enabled: { type: 'boolean' },
                 pet_typing_companion_enabled: { type: 'boolean' },
+                pet_click_feedback_enabled: { type: 'boolean' },
+                pet_clock_enabled: { type: 'boolean' },
+                pet_clock_show_seconds: { type: 'boolean' },
+                pet_exp_bar_enabled: { type: 'boolean' },
+                pet_idle_after_minutes: { type: 'integer', minimum: 1, maximum: 120 },
+                pet_sleepy_start_hour: { type: 'integer', minimum: 0, maximum: 23 },
+                pet_sleepy_end_hour: { type: 'integer', minimum: 0, maximum: 23 },
+                daily_greeting_enabled: { type: 'boolean' },
+                chat_message_time_enabled: { type: 'boolean' },
+                chat_time_divider_enabled: { type: 'boolean' },
+                conversation_timeline_enabled: { type: 'boolean' },
                 user_name: { type: 'string', maxLength: 60 },
                 pet_name: { type: 'string', maxLength: 60 },
                 companionship_enabled: { type: 'boolean' },
@@ -273,6 +284,25 @@ export async function apply(ctx: Context): Promise<void> {
                 discovery_enabled: { type: 'boolean' },
                 discovery_interests: { type: 'array', items: { type: 'string', maxLength: 40 }, maxItems: 6 },
                 discovery_repositories: { type: 'array', items: { type: 'string', maxLength: 120 }, maxItems: 3 },
+                briefing_daily_limit: { type: 'integer', minimum: 1, maximum: 100 },
+                model_pricing: {
+                  type: 'object',
+                  properties: {
+                    model: { type: 'string', maxLength: 128 },
+                    input_per_million_cny: { type: 'number', minimum: 0, maximum: 100000 },
+                    cache_read_per_million_cny: { type: 'number', minimum: 0, maximum: 100000 },
+                    output_per_million_cny: { type: 'number', minimum: 0, maximum: 100000 },
+                    note: { type: 'string', maxLength: 120 },
+                  },
+                  required: ['input_per_million_cny', 'cache_read_per_million_cny', 'output_per_million_cny'],
+                  additionalProperties: false,
+                },
+                task_timeout: { type: 'integer', minimum: 15, maximum: 600 },
+                execution_max_tool_calls_per_task: { type: 'integer', minimum: 5, maximum: 100 },
+                execution_max_tool_result_chars: { type: 'integer', minimum: 500, maximum: 12000 },
+                skill_auto_candidate_enabled: { type: 'boolean' },
+                memory_profile_inject_enabled: { type: 'boolean' },
+                memory_gateway_min_confidence: { type: 'number', minimum: 0.5, maximum: 1 },
                 llm_model: { type: 'string', maxLength: 128 },
                 llm_base_url: { type: 'string', maxLength: 512 },
                 execution_local_tools_enabled: { type: 'boolean' },

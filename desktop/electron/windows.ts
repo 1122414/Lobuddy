@@ -400,6 +400,22 @@ export class Windows {
       { type: 'separator' }, { label: '退出 Lobuddy', click: () => app.quit() },
     ]));
   }
+  showPetContextMenu(sender: Electron.WebContents): void {
+    const win = BrowserWindow.fromWebContents(sender) ?? this.windows.get('pet');
+    const popup = Menu.buildFromTemplate([
+      { label: '快速聊天', click: () => this.show('quick') },
+      { label: '打开管理窗口', click: () => this.show('manage') },
+      { label: '立即生成今日日报', click: () => { this.show('manage'); void this.journal.generateReport(); } },
+      { type: 'separator' },
+      { label: this.focusState === 'focusing' ? '暂停专注' : this.focusState === 'paused' ? '继续专注' : '开始专注 · 25 分钟', click: () => { void this.focusToggle(); } },
+      { label: '桌面闲逛与好奇', type: 'checkbox', checked: this.roamEnabled, click: () => { void this.roamToggle(); } },
+      { label: '打字陪伴', type: 'checkbox', checked: this.typingEnabled, click: () => { void this.typingToggle(); } },
+      { label: '隐藏桌宠', click: () => { this.windows.get('pet')?.hide(); } },
+      { type: 'separator' },
+      { label: '退出 Lobuddy', click: () => app.quit() },
+    ]);
+    popup.popup({ window: win && !win.isDestroyed() ? win : undefined });
+  }
   refreshNow(): void { void this.refresh(); }
   private async refresh() {
     if (this.refreshing) return;

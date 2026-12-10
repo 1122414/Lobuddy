@@ -58,7 +58,7 @@ export function BriefingOverview({ tasks, onNavigate }: { tasks: TurnState[]; on
   const [discovery, setDiscovery] = useState<DiscoveryView | null>(null);
   const [watchItems, setWatchItems] = useState<WatchItem[]>([]);
   const [feedCards, setFeedCards] = useState<BriefingCard[]>([]);
-  const [feedPrefs, setFeedPrefs] = useState<BriefingPreferences>({ sources: [] });
+  const [feedPrefs, setFeedPrefs] = useState<BriefingPreferences>({ daily_limit: 15, sources: [] });
   const [reviewDays, setReviewDays] = useState<1 | 7 | 30>(7);
   const [review, setReview] = useState<ActivityReview | null>(null);
   const [showWatchForm, setShowWatchForm] = useState(false);

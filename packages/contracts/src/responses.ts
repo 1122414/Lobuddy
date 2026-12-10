@@ -4,7 +4,7 @@ import type { Method } from "./requests.js";
 import { ButlerDailyNarrativeResponseSchema, CompanionChatterResponseSchema } from './companion-state.js';
 import { DiscoveryViewSchema } from './discovery.js';
 import { CarePolicySchema, CareItemSchema, CareViewSchema } from './care.js';
-import { ConfigChangeRecordSchema, UiThemePreferencesSchema } from './configure.js';
+import { AiConfigLocksSchema, ConfigChangeRecordSchema, ModelPricingViewSchema, UiThemePreferencesSchema, UsageTodaySchema } from './configure.js';
 import { OnboardingViewSchema } from './profile.js';
 import {
   ActivityReviewSchema,
@@ -27,7 +27,13 @@ export const responseSchemas = {
   "profile.onboarding.save": OnboardingViewSchema,
   "companion.import_avatar": models.CompanionPreferencesSchema,
   "briefing.preferences.get": BriefingPreferencesSchema,
+  "briefing.preferences.configure": BriefingPreferencesSchema,
   "briefing.preferences.reset": BriefingPreferencesSchema,
+  "usage.today": UsageTodaySchema,
+  "config.pricing.get": ModelPricingViewSchema,
+  "config.pricing.set": ModelPricingViewSchema,
+  "config.locks.get": AiConfigLocksSchema,
+  "config.locks.set": AiConfigLocksSchema,
   "watchlist.list": z.array(WatchItemSchema).max(50),
   "watchlist.save": WatchItemSchema,
   "watchlist.delete": z.strictObject({ deleted: z.boolean() }),

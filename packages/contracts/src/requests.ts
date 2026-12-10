@@ -3,12 +3,13 @@ import * as models from "./models.js";
 import { ButlerDailyNarrativeRequestSchema, CompanionAcceptSchema, CompanionChatterRequestSchema } from './companion-state.js';
 import { DiscoveryPolicySchema } from './discovery.js';
 import { CareConfigureSchema, CareUpdateSchema, CarePresetSchema, CarePresentedSchema } from './care.js';
-import { ConfigChangesListSchema, ConfigRevertSchema, UiThemePatchSchema } from './configure.js';
+import { AiConfigLocksSchema, ConfigChangesListSchema, ConfigRevertSchema, ModelPricingPatchSchema, UiThemePatchSchema } from './configure.js';
 import { OnboardingSaveSchema } from './profile.js';
 import {
   ActivityReviewRequestSchema,
   BriefingFeedbackSchema,
   BriefingFeedListSchema,
+  BriefingPreferencesConfigureSchema,
   BriefingPreferencesResetSchema,
   ExternalMcpRefSchema,
   ExternalMcpServerSchema,
@@ -24,7 +25,13 @@ export const requestSchemas = {
   "profile.onboarding.save": OnboardingSaveSchema,
   "companion.import_avatar": models.ImageImportSchema,
   "briefing.preferences.get": models.EmptySchema,
+  "briefing.preferences.configure": BriefingPreferencesConfigureSchema,
   "briefing.preferences.reset": BriefingPreferencesResetSchema,
+  "usage.today": models.EmptySchema,
+  "config.pricing.get": models.EmptySchema,
+  "config.pricing.set": ModelPricingPatchSchema,
+  "config.locks.get": models.EmptySchema,
+  "config.locks.set": AiConfigLocksSchema,
   "watchlist.list": models.EmptySchema,
   "watchlist.save": WatchSaveSchema,
   "watchlist.delete": WatchReferenceSchema,

@@ -174,6 +174,10 @@ app.whenReady().then(async () => {
   ipcMain.handle('window:action', (event, action: WindowAction) => windows.action(event, action));
   ipcMain.handle('window:status', event => { trusted(event); return windows.status(); });
   ipcMain.handle('pet:hit', (event, interactive: unknown) => windows.hit(event, interactive));
+  ipcMain.handle('pet:contextMenu', event => {
+    if (windows.trusted(event) !== 'pet') throw Error('Only pet opens pet context menu');
+    windows.showPetContextMenu(event.sender);
+  });
   ipcMain.handle('pet:atlasHint', (event, hint: unknown) => { trusted(event); return windows.setPetAtlasHint(hint); });
   ipcMain.handle('pet:appIconPreview', event => { trusted(event); return windows.appIconPreview(); });
   ipcMain.handle('pet:typingStatus', event => { trusted(event); return windows.typingStatus(); });

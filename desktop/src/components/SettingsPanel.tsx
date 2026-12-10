@@ -7,6 +7,7 @@ import { ExternalMcpSettings } from './ExternalMcpSettings';
 import { JevSettings } from './JevSettings';
 import { LearningSettings } from './LearningSettings';
 import { MediaLensSettings } from './MediaLensSettings';
+import { PricingAndLocksSettings } from './PricingAndLocksSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { Actions, Card, Chip, Disclosure, PageShell, Row } from './ui';
 
@@ -215,6 +216,7 @@ export function SettingsPanel() {
             </div>
           </Card>
 
+          <PricingAndLocksSettings />
           <ComputerUseSettings />
           <VoiceSettings />
           <LearningSettings />

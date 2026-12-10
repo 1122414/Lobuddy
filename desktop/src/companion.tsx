@@ -1381,7 +1381,16 @@ export function PetSurface() {
         <button
           className="pet-touch"
           data-pet-hit
-          aria-label="单击打开快速聊天，双击轻戳互动，拖动可移动桌宠"
+          aria-label="单击打开快速聊天，双击轻戳互动，拖动可移动桌宠，右键打开菜单"
+          onContextMenu={event => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (clickTimer.current) {
+              clearTimeout(clickTimer.current);
+              clickTimer.current = null;
+            }
+            void window.lobuddy?.petContextMenu?.().catch(() => undefined);
+          }}
           onPointerDown={event => {
             if (event.button !== 0) return;
             event.currentTarget.setPointerCapture(event.pointerId);
@@ -1398,7 +1407,8 @@ export function PetSurface() {
               if (drag.current.moved) call('drag-move');
             }
           }}
-          onPointerUp={() => {
+          onPointerUp={event => {
+            if (event.button !== 0) return;
             const moved = drag.current?.moved;
             const dist = drag.current?.dist ?? 0;
             drag.current = null;

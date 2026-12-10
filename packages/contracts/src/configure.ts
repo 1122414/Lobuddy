@@ -50,13 +50,78 @@ export const ConfigRevertSchema = z.strictObject({
   change_id: text(128),
 });
 
+export const ModelPricingEntrySchema = z.strictObject({
+  input_per_million_cny: z.number().finite().min(0).max(100_000),
+  cache_read_per_million_cny: z.number().finite().min(0).max(100_000),
+  output_per_million_cny: z.number().finite().min(0).max(100_000),
+  source: z.enum(['builtin', 'user', 'assistant']).default('user'),
+  note: text(120, 0).default(''),
+});
+export type ModelPricingEntry = z.infer<typeof ModelPricingEntrySchema>;
+
+export const ModelPricingPatchSchema = z.strictObject({
+  model: text(128, 0).optional(),
+  input_per_million_cny: z.number().finite().min(0).max(100_000),
+  cache_read_per_million_cny: z.number().finite().min(0).max(100_000),
+  output_per_million_cny: z.number().finite().min(0).max(100_000),
+  note: text(120, 0).default(''),
+  reset: z.boolean().optional(),
+});
+export type ModelPricingPatch = z.infer<typeof ModelPricingPatchSchema>;
+
+export const ModelPricingViewSchema = z.strictObject({
+  active_model: text(128, 0),
+  active_pricing: ModelPricingEntrySchema.nullable(),
+  overrides: z.record(z.string(), ModelPricingEntrySchema),
+  presets: z.array(z.strictObject({
+    pattern: text(80),
+    label: text(120),
+    input_per_million_cny: z.number().finite().min(0),
+    cache_read_per_million_cny: z.number().finite().min(0),
+    output_per_million_cny: z.number().finite().min(0),
+  })),
+});
+export type ModelPricingView = z.infer<typeof ModelPricingViewSchema>;
+
+export const UsageTodaySchema = z.strictObject({
+  day: text(20),
+  model: text(128, 0),
+  input_tokens: z.number().int().nonnegative(),
+  uncached_input_tokens: z.number().int().nonnegative(),
+  cached_tokens: z.number().int().nonnegative(),
+  output_tokens: z.number().int().nonnegative(),
+  total_tokens: z.number().int().nonnegative(),
+  cache_hit_rate: z.number().min(0).max(1),
+  calls: z.number().int().nonnegative(),
+  cost_cny: z.number().finite().nonnegative().nullable(),
+  pricing: ModelPricingEntrySchema.nullable(),
+});
+export type UsageToday = z.infer<typeof UsageTodaySchema>;
+
+export const AiLockGroupSchema = z.enum([
+  'identity',
+  'appearance',
+  'briefing',
+  'pricing',
+  'companionship',
+  'focus',
+  'model_and_tools',
+]);
+export type AiLockGroup = z.infer<typeof AiLockGroupSchema>;
+
+export const AiConfigLocksSchema = z.strictObject({
+  locked_groups: z.array(AiLockGroupSchema).max(16).default([]),
+  locked_fields: z.array(text(80)).max(64).default([]),
+});
+export type AiConfigLocks = z.infer<typeof AiConfigLocksSchema>;
+
 export const SettingsReadArgumentsSchema = z.strictObject({
-  scope: z.enum(['all', 'appearance', 'companionship', 'focus', 'care', 'discovery', 'settings']).default('all'),
+  scope: z.enum(['all', 'appearance', 'companionship', 'focus', 'care', 'discovery', 'settings', 'briefing', 'pricing', 'usage', 'locks']).default('all'),
 });
 export type SettingsReadArguments = z.infer<typeof SettingsReadArgumentsSchema>;
 
 export const ConfigureChangesSchema = z.strictObject({
-  // Tier 1: Low-risk instant live apply
+  // Tier 1: Low-risk instant live apply (broad system autonomy unless user-locked)
   atmosphere_id: AtmosphereIdSchema.optional(),
   theme_intensity: z.number().min(0).max(1).optional(),
   pet_sprite: z.enum(['skadi-v2', 'skadi', 'custom']).optional(),
@@ -65,6 +130,17 @@ export const ConfigureChangesSchema = z.strictObject({
   pet_always_on_top: z.boolean().optional(),
   pet_roam_enabled: z.boolean().optional(),
   pet_typing_companion_enabled: z.boolean().optional(),
+  pet_click_feedback_enabled: z.boolean().optional(),
+  pet_clock_enabled: z.boolean().optional(),
+  pet_clock_show_seconds: z.boolean().optional(),
+  pet_exp_bar_enabled: z.boolean().optional(),
+  pet_idle_after_minutes: z.number().int().min(1).max(120).optional(),
+  pet_sleepy_start_hour: z.number().int().min(0).max(23).optional(),
+  pet_sleepy_end_hour: z.number().int().min(0).max(23).optional(),
+  daily_greeting_enabled: z.boolean().optional(),
+  chat_message_time_enabled: z.boolean().optional(),
+  chat_time_divider_enabled: z.boolean().optional(),
+  conversation_timeline_enabled: z.boolean().optional(),
   user_name: text(60, 0).optional(),
   pet_name: text(60).optional(),
   companionship_enabled: z.boolean().optional(),
@@ -82,6 +158,20 @@ export const ConfigureChangesSchema = z.strictObject({
   discovery_enabled: z.boolean().optional(),
   discovery_interests: z.array(text(40)).max(6).optional(),
   discovery_repositories: z.array(text(120)).max(3).optional(),
+  briefing_daily_limit: z.number().int().min(1).max(100).optional(),
+  model_pricing: z.strictObject({
+    model: text(128, 0).optional(),
+    input_per_million_cny: z.number().finite().min(0).max(100_000),
+    cache_read_per_million_cny: z.number().finite().min(0).max(100_000),
+    output_per_million_cny: z.number().finite().min(0).max(100_000),
+    note: text(120, 0).default(''),
+  }).optional(),
+  task_timeout: z.number().int().min(15).max(600).optional(),
+  execution_max_tool_calls_per_task: z.number().int().min(5).max(100).optional(),
+  execution_max_tool_result_chars: z.number().int().min(500).max(12000).optional(),
+  skill_auto_candidate_enabled: z.boolean().optional(),
+  memory_profile_inject_enabled: z.boolean().optional(),
+  memory_gateway_min_confidence: z.number().min(0.5).max(1).optional(),
   // Tier 2: Medium-risk (requires explicit HITL approval)
   llm_model: text(128).optional(),
   llm_base_url: text(512).refine(value => /^https?:\/\//i.test(value), '模型服务地址必须使用 http 或 https').optional(),
