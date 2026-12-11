@@ -13,6 +13,7 @@ import type {
   RestReminderEvent,
 } from '../../shared/desktop-api';
 import type { ActivityReview, ResultsByMethod } from '../../shared/desktop-protocol';
+import { isSensitiveWebsiteUrl } from './computer-use';
 import { localDayKey } from './typing-tracker';
 
 const execFileAsync = promisify(execFile);
@@ -28,6 +29,8 @@ const BROWSER_DENY_BACKOFF_MS = 10 * 60 * 1000;
 const WEEKDAYS_ZH = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'] as const;
 
 const SENSITIVE_HOST_RE = /^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)|\.(?:local|internal)$|(?:bank|icbc|cmbchina|ccb|abchina|boc|alipay|tenpay|paypal|stripe|1password|bitwarden|lastpass|dashlane|keychain|accounts\.google|login\.|signin\.|auth\.)/i;
+const PRIVATE_WEB_HOST = /(?:^|\.)(?:mail|webmail|gmail|outlook|protonmail|console|cloudconsole|icloud|portal\.azure)\./i;
+const SENSITIVE_PAGE = /密码|验证码|收银|支付|钱包|密钥|私钥|银行|口令|登录|登入|双重认证|(?:^|[^a-z0-9])(?:passw(?:or)?d|passcode|otp|2fa|mfa|login|log[ -]in|sign[ -]?in|oauth2?|auth(?:entication|orization|orize)?|checkout|payment|vault|wallet|credentials?|(?:api|secret|private|access|session|refresh|id|csrf)?[ _-]?(?:tokens?|keys?|secrets?))(?=$|[^a-z0-9])/i;
 const SECRET_FRAGMENT_RE = /\b(?:sk|tvly|ghp|gho|xox[baprs])-[A-Za-z0-9_-]{12,}\b|bearer\s+[A-Za-z0-9._-]{12,}|\b\d{13,19}\b/giu;
 
 const BROWSER_SCRIPTS: Record<string, string> = {
@@ -392,6 +395,10 @@ export class DailyJournalService {
   private stats: DailyJournalDayStats;
   private currentApp = '';
   private currentWebsite = '';
+  private presenceApp?: string;
+  private presenceCategory?: DailyActivityCategory;
+  private workSeconds = 0;
+  private lastWorkSample = 0;
   private continuousActiveSeconds = 0;
   private lastRestReminderAt = 0;
   private browserDeniedUntil = new Map<string, number>();
@@ -475,6 +482,34 @@ export class DailyJournalService {
     }
   }
 
+  presenceActivity() {
+    if (!this.config.enabled || !this.config.trackApps || this.now() - this.lastWorkSample > 2 * SAMPLE_INTERVAL_MS) {
+      return { continuousMinutes: 0 };
+    }
+    return { currentApp: this.presenceApp, category: this.presenceCategory, continuousMinutes: Math.floor(this.workSeconds / 60) };
+  }
+
+  async clipboardBrowserAllowed(appName: string): Promise<boolean> {
+    if (!this.config.enabled || !this.config.trackWebsites || !Object.hasOwn(BROWSER_SCRIPTS, appName)) return false;
+    if ((this.browserDeniedUntil.get(appName) ?? 0) > this.now()) return false;
+    const tab = await (this.options.browserTabProbe ?? defaultQueryMacBrowserTab)(appName);
+    if (!this.config.enabled || !this.config.trackWebsites || !tab) return false;
+    if ('denied' in tab) {
+      this.browserDeniedUntil.set(appName, this.now() + BROWSER_DENY_BACKOFF_MS);
+      return false;
+    }
+    const site = sanitizeWebsite(tab.url, tab.title);
+    if (!site || PRIVATE_WEB_HOST.test(site.host) || isSensitiveWebsiteUrl(tab.url)) return false;
+    const url = new URL(tab.url); // sanitizeWebsite has already verified HTTP(S).
+    if (url.username || url.password || !site.host.includes('.') || /^(?:169\.254\.|0\.)/.test(site.host)) return false;
+    try {
+      const location = decodeURIComponent(url.hostname + url.pathname + url.search + url.hash).replace(/\+/g, ' ');
+      return !SENSITIVE_PAGE.test(location) && !SENSITIVE_PAGE.test(tab.title);
+    } catch {
+      return false;
+    }
+  }
+
   getSnapshot(): DailyJournalSnapshot {
     this.rolloverIfNeeded();
     this.syncAuthoritativeTypingCount();
@@ -515,6 +550,10 @@ export class DailyJournalService {
       if (idleSeconds >= REST_RESET_IDLE_SECONDS) {
         this.continuousActiveSeconds = 0;
       }
+      if (idleSeconds >= MAX_IDLE_SECONDS) {
+        this.workSeconds = 0;
+        this.lastWorkSample = 0;
+      }
       if (idleSeconds > MAX_IDLE_SECONDS) return;
 
       const deltaSeconds = Math.round(SAMPLE_INTERVAL_MS / 1000);
@@ -537,6 +576,7 @@ export class DailyJournalService {
         appEntry.seconds += deltaSeconds;
       }
 
+      let sampledHost = '';
       if (frontApp && this.config.trackWebsites) {
         const deniedUntil = this.browserDeniedUntil.get(frontApp) ?? 0;
         if (nowMs >= deniedUntil) {
@@ -548,6 +588,7 @@ export class DailyJournalService {
           } else if (tab) {
             const safe = sanitizeWebsite(tab.url, tab.title);
             if (safe) {
+              sampledHost = safe.host;
               this.currentWebsite = safe.host;
               this.browserAutomationNote = undefined;
               const existing = this.stats.websites.find(item => item.host === safe.host);
@@ -569,6 +610,15 @@ export class DailyJournalService {
           }
         }
       }
+
+      const wasWorking = this.presenceCategory === '编程开发' || this.presenceCategory === '效率写作';
+      this.presenceApp = this.config.trackApps ? frontApp ?? undefined : undefined;
+      this.presenceCategory = this.presenceApp ? categorizeActivity(this.presenceApp, sampledHost) : undefined;
+      const elapsed = nowMs - this.lastWorkSample;
+      const work = this.presenceCategory === '编程开发' || this.presenceCategory === '效率写作';
+      this.workSeconds = work && wasWorking && elapsed > 0 && elapsed <= 2 * SAMPLE_INTERVAL_MS
+        ? this.workSeconds + elapsed / 1000 : 0;
+      this.lastWorkSample = nowMs;
 
       this.stats.updatedAt = new Date(nowMs).toISOString();
       this.dirty = true;

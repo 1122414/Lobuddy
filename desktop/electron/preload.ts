@@ -1,9 +1,19 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetDockState, PetRoamState, PetTypingState, RestReminderEvent } from '../../shared/desktop-api';
+import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetDockState, PetPresenceState, PetRoamState, PetTypingState, RestReminderEvent } from '../../shared/desktop-api';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
 const api: DesktopAPI = {
   onVoiceStop: listener => { ipcRenderer.on('voice:stop', listener); return () => { ipcRenderer.removeListener('voice:stop', listener); }; },
+  onPetPresence: listener => {
+    const handler = (_event: Electron.IpcRendererEvent, state: PetPresenceState) => listener(state);
+    ipcRenderer.on('pet:presence', handler);
+    return () => { ipcRenderer.removeListener('pet:presence', handler); };
+  },
+  petPresenceAvailability: available => ipcRenderer.invoke('pet:presenceAvailability', available),
+  petPresenceStatus: () => ipcRenderer.invoke('pet:presenceStatus'),
+  petPresenceConfigure: patch => ipcRenderer.invoke('pet:presenceConfigure', patch),
+  petPresenceDismissOffer: id => ipcRenderer.invoke('pet:presenceDismissOffer', id),
+  petPresenceConsumeOffer: token => ipcRenderer.invoke('pet:presenceConsumeOffer', token),
   onPetRoam: listener => {
     const handler = (_event: Electron.IpcRendererEvent, state: PetRoamState) => listener(state);
     ipcRenderer.on('pet:roam', handler);
@@ -58,7 +68,7 @@ const api: DesktopAPI = {
   computerUseStop: () => ipcRenderer.invoke('computer:stop'),
   voicePermission: () => ipcRenderer.invoke("voice:permission"),
   pickSource: options => ipcRenderer.invoke("source:pick", options),
-  windowAction: action => ipcRenderer.invoke('window:action', action),
+  windowAction: (action, token) => ipcRenderer.invoke('window:action', action, token),
   windowStatus: () => ipcRenderer.invoke('window:status'),
   petHitTest: interactive => ipcRenderer.invoke('pet:hit', interactive),
   petContextMenu: () => ipcRenderer.invoke('pet:contextMenu'),

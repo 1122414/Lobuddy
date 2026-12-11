@@ -1,6 +1,8 @@
-import { useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from 'react';
 import type { ImageInfo } from '../../../shared/desktop-protocol';
 import { Icon } from './Icon';
+
+export const composerDraftKey = 'lobuddy-composer-draft';
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -23,6 +25,7 @@ export function Composer({
   projectSlot?: ReactNode;
 }) {
   const [image, setImage] = useState<ImageInfo | null>(null);
+  const [clipboardImage, setClipboardImage] = useState('');
   const [imageLoading, setImageLoading] = useState(false);
   const [imageError, setImageError] = useState('');
   const [dragging, setDragging] = useState(false);
@@ -31,7 +34,38 @@ export function Composer({
   const [sending, setSending] = useState(false);
   const locked = useRef(false);
 
-  const canSend = !disabled && !sending && !imageLoading && (Boolean(text.trim()) || Boolean(image));
+  useEffect(() => {
+    if (!compact || disabled || sending) return;
+    let live = true;
+    let latest = 0;
+    const receive = async () => {
+      const token = localStorage.getItem(composerDraftKey);
+      if (!token) return;
+      localStorage.removeItem(composerDraftKey);
+      const requestId = ++latest;
+      try {
+        const draft = await window.lobuddy?.petPresenceConsumeOffer(token);
+        if (!live || requestId !== latest) return;
+        if (!draft) { setImageError('剪贴板草稿已过期，请重新复制。'); return; }
+        setImageError('');
+        if (draft.kind === 'text') {
+          setText(previous => previous ? previous + '\n' + draft.text : draft.text);
+        } else {
+          setImage(null);
+          setClipboardImage('data:image/png;base64,' + draft.base64Data);
+        }
+      } catch {
+        if (live) setImageError('暂时无法读取剪贴板草稿。');
+      }
+    };
+    const onStorage = (event: StorageEvent) => { if (event.key === composerDraftKey) void receive(); };
+    window.addEventListener('storage', onStorage);
+    void receive();
+    return () => { live = false; window.removeEventListener('storage', onStorage); };
+  }, [compact, disabled, sending]);
+
+  const tooLong = [...text.trim()].length > 4000;
+  const canSend = !tooLong && !disabled && !sending && !imageLoading && (Boolean(text.trim()) || Boolean(image || clipboardImage));
 
   const importBlob = async (file: File) => {
     if (!window.lobuddy?.importImageData) {
@@ -43,7 +77,7 @@ export function Composer({
     try {
       const dataUrl = await readFileAsDataUrl(file);
       const imported = await window.lobuddy.importImageData(dataUrl);
-      if (imported) setImage(imported);
+      if (imported) { setClipboardImage(''); setImage(imported); }
     } catch {
       setImageError('图片无法读取，请确认格式、大小和尺寸。');
     } finally {
@@ -82,7 +116,19 @@ export function Composer({
     setSending(true);
     try {
       const outgoingText = text.trim() || '请帮我看看这张图片';
-      await onSend(outgoingText, lane, image?.image_id);
+      let attachment = image;
+      if (clipboardImage) {
+        try {
+          attachment = await window.lobuddy!.importImageData(clipboardImage);
+          if (!attachment) throw Error();
+          setImage(attachment);
+          setClipboardImage('');
+        } catch {
+          setImageError('截图无法导入，请重新选择图片。');
+          return;
+        }
+      }
+      await onSend(outgoingText, lane, attachment?.image_id);
       setText('');
       setImage(null);
       setImageError('');
@@ -103,13 +149,14 @@ export function Composer({
       onDrop={handleDrop}
       onSubmit={event => { event.preventDefault(); void send().catch(() => undefined); }}
     >
-      {image && (
+      {(image || clipboardImage) && (
         <div className="image-selection">
-          <img src={image.preview} alt="待发送图片" />
-          <button type="button" onClick={() => setImage(null)}>移除图片</button>
+          <img src={clipboardImage || image?.preview} alt="待发送图片" />
+          <button type="button" onClick={() => { setImage(null); setClipboardImage(''); }}>移除图片</button>
         </div>
       )}
       {imageLoading && <p className="quiet" role="status">正在处理图片…</p>}
+      {tooLong && <p role="status">单条消息最多 4000 字，请缩短草稿后发送。</p>}
       {imageError && <p className="error" role="alert">{imageError}</p>}
       <textarea
         aria-label="消息"
@@ -135,7 +182,7 @@ export function Composer({
               setImageError('');
               setImageLoading(true);
               void (window.lobuddy ? window.lobuddy.pickImage() : Promise.reject(Error('请在桌面应用中使用')))
-                .then(value => { if (value) setImage(value); })
+                .then(value => { if (value) { setClipboardImage(''); setImage(value); } })
                 .catch(() => setImageError('图片无法读取，请确认格式、大小和尺寸。'))
                 .finally(() => setImageLoading(false));
             }}

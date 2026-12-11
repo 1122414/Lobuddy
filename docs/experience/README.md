@@ -54,3 +54,5 @@
 - T10 package acceptance: [process termination and incident evidence](patterns/process-terminal-evidence.md) adds real packaged-entry observation, Playwright's missing dynamic-import callback and build-hash/timer boundaries. Short package and quit-fault probes passed once; final long/physical voice gates remain open.
 
 - 2026-11-02 S2: [continuous care admission](patterns/continuous-care-admission.md) separates exact user facts from scheduling state and records source-time parsing, preparation recovery and v4→v5 migration evidence. Independent S2 root checks passed 303 tests; real-model extraction and native proactive delivery remain separate gates.
+
+- P0 presence drafts: [multiwindow ownership](patterns/multiwindow-ownership.md) records memory-only clipboard handoff across cold and mounted quick chat, including the image importer's disk boundary and the pasteboard-revision race when a screenshot tool changes the foreground app. Verified with synthetic renderer and desktop service tests, plus a native metadata probe.

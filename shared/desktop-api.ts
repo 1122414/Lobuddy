@@ -14,6 +14,35 @@ export interface PetAtlasHint {
   rows?: number;
 }
 export type PetDockEdge = 'left' | 'right' | null;
+export type PetCircadianPhase = 'morning' | 'day' | 'evening' | 'late_night';
+export type PetPresenceMood = 'calm' | 'deep_work' | 'browsing' | 'chilling' | 'late_night_care' | 'sleepy';
+export type PetPresenceOfferKind = 'morning_brief' | 'long_focus_care' | 'late_night_care' | 'clipboard_image' | 'clipboard_text';
+export interface PetPresenceOffer {
+  id: string;
+  kind: PetPresenceOfferKind;
+  text: string;
+  actionLabel: string;
+  createdAt: string;
+  ttlMs: number;
+  /** Opaque, short-lived reference to a payload held in main-process memory. */
+  handoffToken?: string;
+}
+export interface PetPresenceConfig {
+  proactiveCareEnabled: boolean;
+  clipboardAssistEnabled: boolean;
+}
+export interface PetPresenceState {
+  config: PetPresenceConfig;
+  circadian: PetCircadianPhase;
+  mood: PetPresenceMood;
+  currentApp?: string;
+  currentCategory?: DailyActivityCategory;
+  continuousMinutes: number;
+  naturalPause: boolean;
+  activeOffer?: PetPresenceOffer | null;
+  updatedAt: string;
+}
+export type PetPresenceHandoff = { kind: 'text'; text: string } | { kind: 'image'; base64Data: string };
 export interface PetDockState {
   edge: PetDockEdge;
 }
@@ -170,6 +199,12 @@ export interface ComputerUseSnapshot {
 }
 export interface DesktopAPI {
   onVoiceStop(listener: () => void): () => void;
+  onPetPresence(listener: (state: PetPresenceState) => void): () => void;
+  petPresenceAvailability(available: boolean): Promise<void>;
+  petPresenceStatus(): Promise<PetPresenceState>;
+  petPresenceConfigure(patch: Partial<PetPresenceConfig>): Promise<PetPresenceState>;
+  petPresenceDismissOffer(offerId: string): Promise<void>;
+  petPresenceConsumeOffer(token: string): Promise<PetPresenceHandoff | null>;
   onPetRoam(listener: (state: PetRoamState) => void): () => void;
   onPetDock(listener: (state: PetDockState) => void): () => void;
   onPetTyping(listener: (state: PetTypingState) => void): () => void;
@@ -196,7 +231,7 @@ export interface DesktopAPI {
   computerUseStop(): Promise<void>;
   voicePermission(): Promise<boolean>;
   pickSource(options: Omit<SourceShare, "kind" | "locator" | "text">): Promise<SourceView | null>;
-  windowAction(action: WindowAction): Promise<void>;
+  windowAction(action: WindowAction, handoffToken?: string): Promise<void>;
   windowStatus(): Promise<WindowStatus>;
   petHitTest(interactive: boolean): Promise<void>;
   petContextMenu(): Promise<void>;

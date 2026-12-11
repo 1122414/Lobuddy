@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ActivityReview, BriefingCard, CompanionNotice, CompanionPreferences, DelegationView, NotificationView, OnboardingView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
-import type { DailyReportEntry, Focus, PetDockEdge, PetRoamState, PetTypedKey, PetTypingIntensity, PetTypingState, PetTypingTier, RestReminderEvent } from '../../shared/desktop-api';
+import type { DailyReportEntry, Focus, PetDockEdge, PetRoamState, PetTypedKey, PetTypingIntensity, PetTypingState, PetTypingTier } from '../../shared/desktop-api';
 import { errorText, request } from './api';
 import { ApprovalDialog } from './components/ApprovalDialog';
-import { Composer } from './components/Composer';
+import { Composer, composerDraftKey } from './components/Composer';
 import { Conversation } from './components/Conversation';
 import { Icon } from './components/Icon';
 import { ProjectSelector } from './components/ProjectsPanel';
@@ -19,6 +19,7 @@ import {
 } from './theme';
 import { isLateNight, pickAppCuriosityLine, pickReaction, type ReactionKind } from './petReactions';
 import { useDesktop } from './useDesktop';
+import { usePetPresence } from './usePetPresence';
 import { useEngagement } from './useEngagement';
 import { useNotificationBubble } from './useNotificationBubble';
 
@@ -45,6 +46,7 @@ const rows: Record<PetActivity, [number, number[]]> = {
 };
 
 export function useCompanion() {
+  const [ready, setReady] = useState(false);
   const [preferences, setPreferences] = useState<CompanionPreferences>({});
   const [name, setName] = useState('Lobuddy');
   const [activity, setActivity] = useState<PetActivity>('quiet');
@@ -85,6 +87,7 @@ export function useCompanion() {
             applyThemeTokens(synced);
           }
         }
+        setReady(true);
         setPreferences(config);
         setName(pet.name || 'Lobuddy');
         setFocus(timer);
@@ -121,6 +124,7 @@ export function useCompanion() {
   }, []);
 
   return {
+    ready,
     preferences,
     name,
     activity,
@@ -784,6 +788,7 @@ export function PetSprite({
 
 export function PetSurface() {
   const state = useCompanion();
+  const presence = usePetPresence();
   const delivery = useNotificationBubble();
 
   useEffect(() => {
@@ -801,7 +806,7 @@ export function PetSurface() {
   const [hovered, setHovered] = useState(false);
   const [reaction, setReaction] = useState<{ text: string; id: number; action?: 'chat' | 'daily-report' } | null>(null);
   const [pendingDailyReport, setPendingDailyReport] = useState<DailyReportEntry | null>(null);
-  const [pendingRestReminder, setPendingRestReminder] = useState<{ event: RestReminderEvent; text: string } | null>(null);
+  const [restMessage, setRestMessage] = useState<{ createdAt: string; text: string } | null>(null);
   const [reactionAnim, setReactionAnim] = useState<PetActivity | null>(null);
   const [roamState, setRoamState] = useState<PetRoamState>({ phase: 'idle', facing: 'right', eventId: 0 });
   const [dockEdge, setDockEdge] = useState<PetDockEdge>(null);
@@ -812,7 +817,6 @@ export function PetSurface() {
   const recentReactions = useRef<string[]>([]);
   const celebratedMilestones = useRef<Set<number>>(new Set());
   const reactionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const restDismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reportSnoozeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const animTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1008,15 +1012,7 @@ export function PetSurface() {
         .then(text => {
           if (!alive) return;
           recentReactions.current = [...recentReactions.current.slice(-3), text];
-          setPendingRestReminder({ event, text });
-          setReactionAnim('speaking');
-          if (animTimer.current) clearTimeout(animTimer.current);
-          animTimer.current = setTimeout(() => { setReactionAnim(null); animTimer.current = null; }, 1800);
-          if (restDismissTimer.current) clearTimeout(restDismissTimer.current);
-          restDismissTimer.current = setTimeout(() => {
-            setPendingRestReminder(null);
-            restDismissTimer.current = null;
-          }, 180_000);
+          setRestMessage({ createdAt: event.triggeredAt, text });
         });
     });
     return () => { alive = false; stop?.(); };
@@ -1037,7 +1033,6 @@ export function PetSurface() {
 
   useEffect(() => () => {
     if (reactionTimer.current) clearTimeout(reactionTimer.current);
-    if (restDismissTimer.current) clearTimeout(restDismissTimer.current);
     if (reportSnoozeTimer.current) clearTimeout(reportSnoozeTimer.current);
     if (animTimer.current) clearTimeout(animTimer.current);
     if (clickTimer.current) clearTimeout(clickTimer.current);
@@ -1131,20 +1126,45 @@ export function PetSurface() {
   const hasOfficialBubble = Boolean(delivery || state.activity === 'approval' || state.error || openError || state.notice);
   const isBriefingNotice = Boolean(hasOfficialBubble && !delivery && state.notice?.kind === 'briefing');
   const activeDailyReportCard = !hasOfficialBubble ? pendingDailyReport : null;
-  const activeRestCard = !hasOfficialBubble && !activeDailyReportCard ? pendingRestReminder : null;
-  const hasButlerCard = Boolean(activeDailyReportCard || activeRestCard);
-  const bubbleVisible = hasOfficialBubble || hasButlerCard || Boolean(reaction);
+  const hasButlerCard = Boolean(activeDailyReportCard);
+  const availableForOffers = state.ready && !hasOfficialBubble && !hasButlerCard;
+  useEffect(() => {
+    void window.lobuddy?.petPresenceAvailability?.(availableForOffers).catch(() => undefined);
+  }, [availableForOffers]);
+  const offer = !hasOfficialBubble && !hasButlerCard && !isDragging && !typingState.isTyping &&
+    state.focus.state !== 'focusing' ? presence?.activeOffer : null;
+  const openOffer = async () => {
+    if (!offer || openingRef.current || !window.lobuddy) return;
+    openingRef.current = true;
+    setOpening(true);
+    try {
+      if (offer.handoffToken) {
+        await window.lobuddy.windowAction('chat', offer.handoffToken);
+        localStorage.setItem(composerDraftKey, offer.handoffToken);
+      } else {
+        await window.lobuddy.petPresenceDismissOffer(offer.id);
+        if (offer.kind === 'morning_brief') localStorage.setItem('lobuddy-open-page', 'daily-report');
+        await window.lobuddy.windowAction(offer.kind === 'morning_brief' ? 'manage' : 'chat');
+      }
+    } catch {
+      showTransientBubble('这条提醒暂时无法打开。', 2500, null);
+    } finally {
+      openingRef.current = false;
+      setOpening(false);
+    }
+  };
+  const bubbleVisible = hasOfficialBubble || hasButlerCard || Boolean(offer || reaction);
   const bubbleText = hasOfficialBubble
     ? openError || (state.error ? '服务断开了，点击看看。' : state.activity === 'approval' ? '有件事需要你确认。' : delivery?.text || state.notice?.text || '')
     : activeDailyReportCard
       ? `${activeDailyReportCard.headline}（活跃 ${activeDailyReportCard.activeMinutes} 分钟 · ${activeDailyReportCard.totalKeystrokes.toLocaleString('zh-CN')} 键）`
-      : activeRestCard
-        ? activeRestCard.text
-        : reaction?.text || '';
+      : offer?.kind === 'long_focus_care' && restMessage?.createdAt === offer.createdAt
+        ? restMessage.text
+        : offer?.text || reaction?.text || '';
   const hasFooterControls = Boolean(
-    hasButlerCard || (hasOfficialBubble && !delivery && (isBriefingNotice || state.notice?.memory_id || state.notice?.topic_id)),
+    offer || hasButlerCard || (hasOfficialBubble && !delivery && (isBriefingNotice || state.notice?.memory_id || state.notice?.topic_id)),
   );
-  const isRichCard = hasButlerCard || (hasOfficialBubble && (isBriefingNotice || hasFooterControls || bubbleText.length > 34 || Boolean(delivery)));
+  const isRichCard = !!offer || hasButlerCard || (hasOfficialBubble && (isBriefingNotice || hasFooterControls || bubbleText.length > 34 || Boolean(delivery)));
   const displayActivity: PetActivity = state.activity === 'quiet' && reactionAnim ? reactionAnim : state.activity;
 
   const openDailyReportFromCard = (entry: DailyReportEntry) => {
@@ -1157,6 +1177,9 @@ export function PetSurface() {
   return (
     <div
       className="pet-surface"
+      data-circadian={presence?.circadian}
+      data-mood={presence?.mood}
+      data-presence-idle={!!presence?.config.proactiveCareEnabled && !typingActive && !isEdgePeeking && !isDragging && displayActivity === 'quiet' && effectiveRoam === 'idle'}
       data-dock={dockEdge ?? 'none'}
       data-peeking={isEdgePeeking ? 'true' : 'false'}
       onPointerMove={event => {
@@ -1202,25 +1225,13 @@ export function PetSurface() {
                 </span>
               </div>
             )}
-            {activeRestCard && (
-              <div className="bubble-badge-row">
-                <span className="bubble-badge">
-                  <Icon name="clock" size={11} />
-                  休息提醒 · 连续 {activeRestCard.event.continuousMinutes} 分钟
-                </span>
-              </div>
-            )}
             <button
               className="bubble-content"
               disabled={opening}
               onClick={() => {
+                if (offer) { void openOffer(); return; }
                 if (activeDailyReportCard) {
                   openDailyReportFromCard(activeDailyReportCard);
-                  return;
-                }
-                if (activeRestCard) {
-                  setPendingRestReminder(null);
-                  call('chat');
                   return;
                 }
                 if (!hasOfficialBubble) {
@@ -1244,7 +1255,16 @@ export function PetSurface() {
             )}
             {hasFooterControls && (
               <div className="bubble-footer">
-                {activeDailyReportCard ? (
+                {offer ? (
+                  <>
+                    <button type="button" className="bubble-primary-action" disabled={opening} onClick={() => void openOffer()}>{offer.actionLabel}</button>
+                    {offer.kind === 'long_focus_care' && <button type="button" onClick={() => {
+                      void window.lobuddy?.petPresenceDismissOffer(offer.id).then(() =>
+                        showTransientBubble('歇 5 分钟，喝口水、看看远处吧。', 4500)).catch(() => undefined);
+                    }}>歇 5 分钟</button>}
+                    <button type="button" aria-label="关闭陪伴提醒" onClick={() => void window.lobuddy?.petPresenceDismissOffer(offer.id).catch(() => undefined)}>×</button>
+                  </>
+                ) : activeDailyReportCard ? (
                   <>
                     <span className="briefing-actions">
                       <button type="button" className="bubble-primary-action" onClick={() => openDailyReportFromCard(activeDailyReportCard)}>
@@ -1274,33 +1294,6 @@ export function PetSurface() {
                         }}
                       >
                         知道了
-                      </button>
-                    </span>
-                  </>
-                ) : activeRestCard ? (
-                  <>
-                    <span className="briefing-actions">
-                      <button
-                        type="button"
-                        className="bubble-primary-action"
-                        onClick={() => {
-                          setPendingRestReminder(null);
-                          if (restDismissTimer.current) { clearTimeout(restDismissTimer.current); restDismissTimer.current = null; }
-                          showTransientBubble('好嘞，先歇 5 分钟！喝口水、看看远处放松下眼睛～', 4500, 'speaking');
-                        }}
-                      >
-                        歇 5 分钟
-                      </button>
-                    </span>
-                    <span className="topic-actions">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPendingRestReminder(null);
-                          if (restDismissTimer.current) { clearTimeout(restDismissTimer.current); restDismissTimer.current = null; }
-                        }}
-                      >
-                        再忙会儿
                       </button>
                     </span>
                   </>
@@ -1443,6 +1436,7 @@ export function PetSurface() {
             facing={effectiveFacing}
             typingIntensity={effectiveTypingIntensity}
           />
+          {(presence?.mood === 'sleepy' || presence?.circadian === 'late_night') && <span className="pet-sleep-mark" aria-hidden="true">zZ</span>}
           <PetDeskKeyboard
             active={typingActive}
             intensity={effectiveTypingIntensity}
@@ -1659,6 +1653,13 @@ export function QuickChat() {
   const companion = useCompanion();
   const [tab, setTab] = useState<'chat' | 'briefing'>('chat');
   const background = state.tasks.filter((task: TurnState) => task.lane === 'background' && ['queued', 'running'].includes(task.status));
+
+  useEffect(() => {
+    const openDraft = () => { if (localStorage.getItem(composerDraftKey)) setTab('chat'); };
+    openDraft();
+    window.addEventListener('storage', openDraft);
+    return () => window.removeEventListener('storage', openDraft);
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

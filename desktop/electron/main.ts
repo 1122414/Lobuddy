@@ -189,7 +189,28 @@ app.whenReady().then(async () => {
     }
     return result;
   });
-  ipcMain.handle('window:action', (event, action: WindowAction) => windows.action(event, action));
+  ipcMain.handle('window:action', async (event, action: WindowAction, token?: unknown) => {
+    if (token !== undefined && (windows.trusted(event) !== 'pet' || action !== 'chat' ||
+        typeof token !== 'string' || !await windows.presence.acceptHandoff(token))) throw Error('草稿已过期');
+    return windows.action(event, action);
+  });
+  ipcMain.handle('pet:presenceAvailability', (event, available: unknown) => {
+    if (windows.trusted(event) !== 'pet' || typeof available !== 'boolean') throw Error('无效的桌宠状态');
+    windows.setPresenceAvailability(available);
+  });
+  ipcMain.handle('pet:presenceStatus', event => { trusted(event); return windows.presence.status(); });
+  ipcMain.handle('pet:presenceConfigure', (event, patch: unknown) => {
+    if (windows.trusted(event) !== 'manage') throw Error('请从陪伴设置修改');
+    return windows.presence.configure(patch);
+  });
+  ipcMain.handle('pet:presenceDismissOffer', (event, id: unknown) => {
+    if (windows.trusted(event) !== 'pet' || typeof id !== 'string') throw Error('无效的桌宠气泡');
+    windows.presence.dismissOffer(id);
+  });
+  ipcMain.handle('pet:presenceConsumeOffer', (event, token: unknown) => {
+    if (windows.trusted(event) !== 'quick' || typeof token !== 'string') throw Error('无效的聊天草稿');
+    return windows.presence.hasAcceptedHandoff(token) ? windows.presence.consumeHandoff(token) : null;
+  });
   ipcMain.handle('window:status', event => { trusted(event); return windows.status(); });
   ipcMain.handle('pet:hit', (event, interactive: unknown) => windows.hit(event, interactive));
   ipcMain.handle('pet:contextMenu', event => {

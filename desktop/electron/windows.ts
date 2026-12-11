@@ -1,9 +1,11 @@
-import { app, BrowserWindow, globalShortcut, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, powerMonitor, globalShortcut, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { CompanionPreferences } from '../../shared/desktop-protocol';
 import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, WindowAction, WindowStatus } from '../../shared/desktop-api';
 import { clampWindow, chatBounds, resolvePetEdgeDock, type Rect } from './geometry';
+import { CompanionPresenceService } from './companion-presence';
+import { macPasteboardObservation, readClipboardSample } from './presence-clipboard';
 import { DailyJournalService } from './daily-journal';
 import { petIconSignature, renderPetAppIcons, validatePetAtlasHint } from './pet-icon';
 import { PetRoamController } from './pet-roam';
@@ -20,6 +22,8 @@ export class Windows {
   private refreshing = false;
   private preferences?: CompanionPreferences;
   private focusState = 'idle';
+  private presenceMuted = true;
+  private petAcceptsOffers = false;
   private roamEnabled = true;
   private typingEnabled = true;
   private lastTrayTypingBucket = -1;
@@ -30,6 +34,7 @@ export class Windows {
   private readonly data: string;
   private readonly roam: PetRoamController;
   private readonly typing: TypingTracker;
+  readonly presence: CompanionPresenceService;
   private readonly journal: DailyJournalService;
   private atlasHint?: PetAtlasHint;
   private iconSignature = '';
@@ -82,11 +87,29 @@ export class Windows {
           }
         }
       },
-      onRestReminder: event => {
-        if (this.focusState === 'focusing') return;
-        const pet = this.windows.get('pet');
-        if (pet && !pet.isDestroyed() && pet.isVisible()) {
-          pet.webContents.send('butler:restReminder', event);
+    });
+    let restOfferId: string | undefined;
+    this.presence = new CompanionPresenceService({
+      dataDir: data,
+      signals: () => {
+        const typing = this.typing.getState();
+        return { ...this.journal.presenceActivity(), isTyping: typing.isTyping, kpm: typing.kpm,
+          idleSeconds: powerMonitor.getSystemIdleTime(), focusing: this.focusState === 'focusing' || !this.preferences,
+          dragging: !!this.drag, visible: this.petAcceptsOffers && !this.presenceMuted && !!this.windows.get('pet')?.isVisible() };
+      },
+      observeClipboard: macPasteboardObservation(),
+      browserAllowed: name => this.journal.clipboardBrowserAllowed(name),
+      readClipboard: () => readClipboardSample(clipboard),
+      getLatestReportHeadline: () => this.journal.listReports()[0]?.headline ?? null,
+      onState: state => {
+        this.broadcast('pet:presence', state);
+        const offer = state.activeOffer;
+        if (offer?.kind === 'long_focus_care' && offer.id !== restOfferId) {
+          restOfferId = offer.id;
+          this.windows.get('pet')?.webContents.send('butler:restReminder', {
+            continuousMinutes: state.continuousMinutes, appName: state.currentApp,
+            todayKeystrokes: this.typing.getState().todayCount, triggeredAt: offer.createdAt,
+          });
         }
       },
     });
@@ -223,10 +246,10 @@ export class Windows {
     const endDelivery = () => { if (pet) void this.service.request('companionship.visibility',{visible:false},crypto.randomUUID()).catch(() => undefined); };
     window.on('hide',endDelivery);
     window.on('closed',endDelivery);
-    window.webContents.on('render-process-gone',endDelivery);
+    window.webContents.on('render-process-gone', () => { if (pet) this.petAcceptsOffers = false; endDelivery(); });
     window.on('hide', endVoice);
     let loaded = false;
-    window.webContents.on('did-start-loading', () => { if (loaded) { void this.service.denyApprovals(); endVoice(); } });
+    window.webContents.on('did-start-loading', () => { if (pet) this.petAcceptsOffers = false; if (loaded) { void this.service.denyApprovals(); endVoice(); } });
     window.webContents.on('did-finish-load', () => { loaded = true; });
     window.webContents.on('render-process-gone', () => { void this.service.denyApprovals(); endVoice(); });
     if (!pet) window.on('focus', () => { void this.service.request('companionship.trigger', { event: 'app_returned' }, crypto.randomUUID()).catch(() => undefined); });
@@ -323,6 +346,7 @@ export class Windows {
     await job;
   }
   status(): WindowStatus { return { shortcuts: this.shortcuts, petVisible: this.windows.get('pet')?.isVisible() ?? false }; }
+  setPresenceAvailability(available: boolean) { this.petAcceptsOffers = available; }
   typingStatus(): PetTypingState { return this.typing.getState(); }
   petDockStatus(): PetDockState { return { edge: this.dockEdge }; }
   dailyJournalStatus(): DailyJournalSnapshot { return this.journal.getSnapshot(); }
@@ -421,7 +445,8 @@ export class Windows {
     if (this.refreshing) return;
     this.refreshing = true;
     try {
-      const [preferences, focus] = await Promise.all([this.service.request('companion.get', {}, crypto.randomUUID()), this.service.request('focus.get', {}, crypto.randomUUID())]);
+      const [preferences, focus, policy] = await Promise.all([this.service.request('companion.get', {}, crypto.randomUUID()), this.service.request('focus.get', {}, crypto.randomUUID()), this.service.request('companionship.get', {}, crypto.randomUUID())]);
+      this.presenceMuted = !policy.enabled || !!policy.do_not_disturb || policy.daily_limit === 0;
       let menuDirty = false;
       if (this.focusState !== focus.state) { this.focusState = focus.state; menuDirty = true; }
       const nextRoam = preferences.roam_enabled ?? true;
@@ -476,7 +501,8 @@ export class Windows {
     };
     screen.on('display-added', reposition); screen.on('display-removed', reposition); screen.on('display-metrics-changed', reposition);
     this.journal.start();
+    this.presence.start();
     this.timer = setInterval(() => { void this.refresh(); }, 1000);
   }
-  stop() { this.journal.stop(); this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
+  stop() { this.presence.stop(); this.journal.stop(); this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
 }
