@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { lstat } from 'node:fs/promises';
 import * as contract from '@lobuddy/contracts';
-import { mentionsTopic, privateGrowthText, topicKey, validGrowthTopic, verifiedWork } from '@lobuddy/domain';
+import { checkpoint, closingReply, localDayDelta, mentionsTopic, privateGrowthText, revisit, topicKey, validGrowthTopic, verifiedWork } from '@lobuddy/domain';
 import { Store, StorageError } from './database.js';
 import { atomicPrivateWrite, readPrivate } from './files.js';
 import { parseStoredJson } from './json.js';
@@ -56,16 +56,16 @@ function validateReviews(db: DatabaseSync): void {
     FROM growth_review r LEFT JOIN chat_message q ON q.id=r.turn_id AND q.role='user'
     LEFT JOIN chat_message a ON a.id=r.reply_id AND a.session_id=q.session_id AND a.role='assistant'
     LEFT JOIN service_turn s ON s.turn_id=r.turn_id`);
-  const anchor = db.prepare(`SELECT s.state_json,q.content AS question,a.content AS answer
+  const anchor = db.prepare(`SELECT s.state_json,q.content AS question,q.created_at AS created,a.content AS answer
     FROM service_turn s JOIN chat_message q ON q.id=s.turn_id AND q.role='user'
     JOIN chat_message a ON a.id=q.id||'-reply' AND a.session_id=q.session_id AND a.role='assistant'
     WHERE s.turn_id=? AND q.session_id=?`);
-  for (const {reply_id,topic_key,session,question,image,answer,original_date,state_json,anchor_id,anchor_reply,...row} of rows.iterate()) {
+  for (const {reply_id,topic_key,session,question,image,answer,original_date,state_json,anchor_id,anchor_reply,origin_id,...row} of rows.iterate()) {
     const invalid = new StorageError('资料记录校验失败：growth_review');
     if (reply_id !== `${row.turn_id}-reply` || typeof question !== 'string' || typeof answer !== 'string') throw invalid;
     if (topic_key === '') {
       // A forgotten entry retains its version only until the underlying chat is deleted.
-      if (anchor_id != null || anchor_reply != null || !contract.GrowthForgetSchema.safeParse({turn_id:row.turn_id,revision:row.revision}).success ||
+      if (anchor_id != null || anchor_reply != null || origin_id != null || !contract.GrowthForgetSchema.safeParse({turn_id:row.turn_id,revision:row.revision}).success ||
         [row.topic,row.outcome,row.note,row.project_id,row.occurred_at].some(value => value !== '')) throw invalid;
       continue;
     }
@@ -81,7 +81,7 @@ function validateReviews(db: DatabaseSync): void {
       const receipt = contract.OutcomeSchema.safeParse(parseStoredJson(result.body));
       if (!receipt.success || receipt.data.turn_id !== turn_id || !verifiedWork(receipt.data)) throw invalid;
     }
-    let subject = question;
+    let subject = question, anchorTime = '';
     if (anchor_id != null || anchor_reply != null) {
       if (!observed || outcome === 'verified' || typeof anchor_id !== 'string' || anchor_reply !== anchor_id+'-reply' ||
         !followsReply(db,turn_id,anchor_id)) throw invalid;
@@ -92,6 +92,22 @@ function validateReviews(db: DatabaseSync): void {
         source.data.project_id !== project_id || source.data.lane !== 'foreground' || source.data.delegation_id ||
         source.data.status !== 'completed' || source.data.input_text !== prior.question || source.data.output_text !== prior.answer) throw invalid;
       subject = prior.question;
+      anchorTime = String(prior.created);
+    }
+    if (origin_id != null) {
+      const intent = revisit(subject);
+      if (!intent || !anchor_id || typeof origin_id !== 'string' || origin_id === turn_id ||
+        closingReply(question) !== outcome || (intent === 'named' && !mentionsTopic(topicKey(subject),topicKey(topic)))) throw invalid;
+      const parent = db.prepare(`SELECT topic,outcome,occurred_at FROM growth_review WHERE turn_id=? AND origin_id IS NULL
+        AND revision=1 AND project_id=? AND topic_key=? AND occurred_at<=?`).get(origin_id,project_id,topic_key!,occurred_at);
+      if (!parent || parent.topic !== topic || !['pending','chosen','draft','alternatives','retry'].includes(String(parent.outcome))) throw invalid;
+      const age = localDayDelta(anchorTime,String(parent.occurred_at));
+      if (!Number.isFinite(age) || age < 0 || anchorTime > occurred_at ||
+        (intent !== 'named' && age > 30) || (subject.includes('昨天') && age !== 1)) throw invalid;
+      subject = topic;
+    } else if (contract.WorkStageSchema.safeParse(outcome).success) {
+      const mark = checkpoint(question);
+      if (origin_id === undefined || anchor_id || mark?.topic !== topic || mark.outcome !== outcome) throw invalid;
     }
     if (!turn.success || turn.data.turn_id !== turn_id || turn.data.session_id !== session || turn.data.project_id !== project_id ||
       (observed && (image || null) !== (turn.data.image_id || null)) ||

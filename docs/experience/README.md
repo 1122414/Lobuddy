@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-16. [Cross-day handoffs](patterns/task-reward-traits.md#cross-day-handoffs-2026-12-16) covers date ambiguity, revision and closing dependencies, with two isolated live pairs over a synthetic 90-day interval.
+
 - 2026-12-16. [Learning without a review form](patterns/task-reward-traits.md#learning-without-a-review-form-2026-12-16) records false positives from everyday conversation and default image captions, current-request precedence and the quiet native UI. [Storage v10](patterns/native-upgrade-boundaries.md#storage-v10-and-adjacent-sources-2026-12-16) covers the v9 note upgrade, source verification and recovery. Verified in synthetic service and packaged Electron runs. Earlier review UI descriptions are historical.
 
 - 2026-12-16. [Earlier experience with the same recent outcome](patterns/task-reward-traits.md#earlier-experience-with-the-same-recent-outcome-2026-12-16) compares two synthetic five-year histories, corrects and revokes the evidence, and checks the linked dates in native Electron. [Independent window readiness](patterns/native-upgrade-boundaries.md#storage-v9-and-isolated-package-checks-2026-12-16) records the launch race in the native test.

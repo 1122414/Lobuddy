@@ -1,26 +1,29 @@
-import { GrowthReviewSchema, GrowthOutcomeSchema, type GrowthReview, type GrowthEditor,
+import { localTimestamp, WorkStageSchema, GrowthReviewSchema, GrowthOutcomeSchema, type GrowthReview, type GrowthEditor,
   type GrowthSave, type GrowthSaveResult, type GrowthEntry, type GrowthPage, type TurnState, type Outcome, type ObservedOutcome } from '@lobuddy/contracts';
-import { acceptWorkTopic, canObserveGrowth, codepointSlice, growthApproach, growthGuidance, growthHabit, mentionsTopic, observeGrowth,
+import { localDayDelta, acceptWorkTopic, canObserveGrowth, checkpoint, closingReply, codepointSlice, growthApproach, growthGuidance, growthHabit, mentionsTopic, observeGrowth,
   privateGrowthText, topicKey, useGrowthDefault, validGrowthTopic } from '@lobuddy/domain';
 import type { CompanionDialogue } from '../companion/dialogue.js';
 import type { TurnRepository } from '../storage/turns.js';
 import { followsReply } from '../storage/chat.js';
 import type { Handlers } from '../rpc-server.js';
 import { RpcFault } from '../fault.js';
+import { Continuity, recentWindow, growthVisible as VISIBLE, type WorkOrigin } from './continuity.js';
 
 const FIELDS = 'r.turn_id,r.revision,r.project_id,r.occurred_at,r.topic,r.outcome,r.note';
-const VISIBLE = `r.topic_key<>'' AND NOT EXISTS
-  (SELECT 1 FROM relationship_barrier b WHERE b.source_id IN (r.turn_id,r.reply_id,r.anchor_id,r.anchor_reply))`;
-const NEWEST = 'ORDER BY r.occurred_at DESC, r.turn_id DESC';
+const NEWEST = 'ORDER BY r.occurred_at DESC, r.rowid DESC';
 const Signal = GrowthReviewSchema.pick({turn_id:true,revision:true,outcome:true,occurred_at:true});
 const SIGNAL_FIELDS = 'r.turn_id,r.revision,r.outcome,r.occurred_at';
 
 export class GrowthService {
   private readonly inUse = new Map<string, { turnId: string; revision: number }[]>();
   private readonly observing = new Set<string>();
-  private readonly last = new Map<string,string>();
+  private readonly last = new Map<string,{id:string; origin?:WorkOrigin}>();
+  private readonly resuming = new Map<string,WorkOrigin>();
+  private readonly continuity: Continuity;
   private readonly pending = new Map<string,ObservedOutcome>();
-  constructor(private readonly dialogue: CompanionDialogue,private readonly turns: TurnRepository) {}
+  constructor(private readonly dialogue: CompanionDialogue,private readonly turns: TurnRepository) {
+    this.continuity = new Continuity(dialogue.store);
+  }
   private get db() { return this.dialogue.store.connection; }
   private get relationship() { return this.dialogue.relationship; }
   private get enabled(): boolean { return this.relationship.enabled && this.dialogue.learning.enabled(); }
@@ -88,6 +91,7 @@ export class GrowthService {
     // A first report adds guidance for future turns. Only corrections retire prior context.
     if (input.revision > 0) this.relationship.invalidate(true);
     this.relationship.gateway.saveGrowth(review);
+    this.continuity.changed(review.project_id);
     return {ok:true,entry:this.entry(review)};
   }
 
@@ -105,7 +109,7 @@ export class GrowthService {
     const from = `FROM growth_review r WHERE r.project_id=? AND r.topic_key=? AND ${VISIBLE}`;
     const latest = this.db.prepare(`SELECT r.turn_id ${from} ${NEWEST} LIMIT 1`).get(project_id,key);
     const [previous,earlier] = this.db.prepare(`SELECT r.outcome ${from}
-      AND (r.occurred_at,r.turn_id)<(?,?) ${NEWEST} LIMIT 2`).all(project_id,key,occurred_at,turn_id)
+      AND (r.occurred_at,r.rowid)<(?,(SELECT rowid FROM growth_review WHERE turn_id=?)) ${NEWEST} LIMIT 2`).all(project_id,key,occurred_at,turn_id)
       .map(row => GrowthOutcomeSchema.parse(row.outcome));
     const current = latest?.turn_id === turn_id;
     return { ...review, project_name:this.projectName(project_id), latest:current,
@@ -136,7 +140,10 @@ export class GrowthService {
     return this.inUse.get(turnId)?.some(source => this.revision(source.turnId) !== source.revision) ?? false;
   }
 
-  resetObservation(): void { this.last.clear(); this.observing.clear(); this.pending.clear(); }
+  resetObservation(): void {
+    this.last.clear(); this.observing.clear(); this.pending.clear(); this.resuming.clear(); this.continuity.reset();
+  }
+  reflect(): void { if (this.enabled) this.continuity.idle(); }
 
   topicRequest(id: string) {
     const outcome = this.pending.get(id);
@@ -149,6 +156,7 @@ export class GrowthService {
         !acceptWorkTopic(source.text,topic) || this.dialogue.blocked(topic,Boolean(source.project_id))) return;
       this.relationship.gateway.saveGrowth({turn_id:id,project_id:source.project_id,occurred_at:source.occurred_at,
         revision:1,topic,outcome,note:''});
+      this.continuity.changed(source.project_id);
     }};
   }
 
@@ -176,22 +184,32 @@ export class GrowthService {
   settled(state: TurnState, result: Outcome): void {
     const {turn_id,session_id,project_id} = state;
     this.inUse.delete(turn_id);
+    const origin = this.resuming.get(turn_id);
+    this.resuming.delete(turn_id);
     const previous = this.last.get(session_id);
     this.last.delete(session_id);
     if (!this.observing.delete(turn_id) || state.status !== 'completed' || result.verdict === 'failed' ||
       result.turn_id !== turn_id || !this.allowed(state) || this.revision(turn_id)) return;
     const source = this.source(turn_id);
     if (!source || source.project_id !== project_id || source.session_id !== session_id) return;
-    const action = observeGrowth(source.text,Boolean(state.image_id),result,previous ? this.adjacent(state,previous) : undefined);
+    const prior = previous && this.adjacent(state,previous.id);
+    const ordinary = result.scenario === 'chat' && result.verdict === 'unknown';
+    const closing = ordinary && prior && previous?.origin && closingReply(source.text);
+    if (closing && !this.continuity.stillOpen(project_id,previous!.origin!)) return;
+    const mark = ordinary && checkpoint(source.text);
+    const action = closing ? {topic:previous.origin!.topic,outcome:closing,anchored:true} :
+      mark ? {topic:mark.topic,outcome:mark.outcome,anchored:false} :
+      observeGrowth(source.text,Boolean(state.image_id),result,prior);
     if (action?.topic === null) {
       this.pending.set(turn_id,action.outcome);
       if (this.pending.size > 64) this.pending.delete(this.pending.keys().next().value!);
     } else if (action && !this.dialogue.blocked(action.topic,Boolean(project_id))) {
       this.relationship.gateway.saveGrowth({
         turn_id, project_id, occurred_at:source.occurred_at, revision:1, topic:action.topic, outcome:action.outcome, note:'',
-      },action.anchored ? previous : undefined);
+      },action.anchored ? previous?.id : undefined,closing ? previous?.origin?.turn_id : undefined);
+      this.continuity.changed(project_id);
     }
-    this.last.set(session_id,turn_id);
+    this.last.set(session_id,{id:turn_id,origin});
     if (this.last.size > 64) this.last.delete(this.last.keys().next().value!);
   }
 
@@ -209,12 +227,17 @@ export class GrowthService {
 
   context(state: TurnState): string {
     if (!this.allowed(state) || !useGrowthDefault(state.input_text) || !canObserveGrowth(state.input_text)) return '';
-    const key = this.match(state.input_text,state.project_id);
+    if (checkpoint(state.input_text) || closingReply(state.input_text)) return '';
+    const matched = this.match(state.input_text,state.project_id);
+    const recall = this.continuity.recall(state,matched,text => this.dialogue.blocked(text,Boolean(state.project_id)));
+    const key = recall?.key ?? matched;
     if (!key) return '';
     const [latest,previous] = this.db.prepare(`SELECT ${SIGNAL_FIELDS} FROM growth_review r
       WHERE r.project_id=? AND r.topic_key=? AND ${VISIBLE} ${NEWEST} LIMIT 2`)
       .all(state.project_id,key).map(row => Signal.parse(row));
     if (!latest) return '';
+    if (!recall && WorkStageSchema.safeParse(latest.outcome).success &&
+      (localDayDelta(localTimestamp(),latest.occurred_at) > recentWindow || latest.outcome === 'shelved' || latest.outcome === 'finished')) return '';
     // When the user brings new work or hits a problem, do not steer them back
     // to yesterday's pattern. Persist a change only after this turn succeeds.
     const current = observeGrowth(state.input_text,Boolean(state.image_id));
@@ -222,11 +245,15 @@ export class GrowthService {
     const approach = growthApproach(latest.outcome,previous?.outcome);
     const habit = this.habit(state.project_id,key,latest);
     const used = new Map(habit?.sources.map(row => [row.turn_id,row.revision]));
+    const lesson = this.continuity.lesson(state.project_id,key,latest.turn_id);
+    if (lesson) used.set(lesson.turnId,lesson.revision);
+    for (const ref of recall?.sources ?? []) used.set(ref.turnId,ref.revision);
+    if (recall?.origin) this.resuming.set(state.turn_id,recall.origin);
     used.set(latest.turn_id,latest.revision);
     if (latest.outcome === 'independent' && previous) used.set(previous.turn_id,previous.revision);
     this.inUse.set(state.turn_id,[...used].map(([turnId,revision]) => ({turnId,revision})));
     const style = habit ? `在上述方式下，沿用你作为伙伴逐渐养成的习惯「${habit.description}」不要额外加任务，也不主动回顾来历。` : '';
-    // Only fixed guidance crosses the model boundary. The user's private note and label stay in the local database.
-    return `\n共同成长（仅供本轮参考）：${growthGuidance[approach]}${style}优先满足当下要求和相处边界。直接照做，不复述规则、不索取评价、不推断能力、不改变权限。\n`;
+    // Private notes never enter the prompt. Only an explicit resumption can add a work excerpt.
+    return (recall?.context ?? '') + `\n共同成长（仅供本轮参考）：${growthGuidance[approach]}${lesson?.text ?? ''}${style}优先满足当下要求和相处边界。直接照做，不复述规则、不索取评价、不推断能力、不改变权限。\n`;
   }
 }

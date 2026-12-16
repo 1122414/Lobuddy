@@ -27,7 +27,7 @@ export class MemoryWriteGateway {
     this.onChange?.(); this.refresh();
   }
   // Reviews are not general-purpose memories. Keep private notes out of FTS and workspace projections.
-  saveGrowth(input: GrowthReview, anchorId?: string): void {
+  saveGrowth(input: GrowthReview, anchorId?: string, originId?: string): void {
     const value = GrowthReviewSchema.parse(input);
     const key = topicKey(value.topic);
     if (!validGrowthTopic(key) || privateGrowthText(value.topic) || privateGrowthText(value.note)) {
@@ -39,21 +39,34 @@ export class MemoryWriteGateway {
       (!observed || anchorId === turn_id || !GrowthReferenceSchema.safeParse({turn_id:anchorId}).success)) {
       throw new Error('无效的相处记录来源');
     }
-    const result = this.repository.store.run(`INSERT INTO growth_review
-      (turn_id,reply_id,revision,project_id,occurred_at,topic,topic_key,outcome,note,anchor_id,anchor_reply)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(turn_id) DO UPDATE SET revision=excluded.revision,
-      project_id=excluded.project_id,occurred_at=excluded.occurred_at,
-      topic=excluded.topic, topic_key=excluded.topic_key, outcome=excluded.outcome, note=excluded.note,
-      anchor_id=excluded.anchor_id,anchor_reply=excluded.anchor_reply
-      WHERE growth_review.revision=excluded.revision-1`,
-      turn_id,`${turn_id}-reply`,revision,project_id,occurred_at,topic,key,outcome,note,anchorId ?? null,anchorId ? anchorId + '-reply' : null);
-    if (!result.changes) throw Error('复盘已经更新，请重新打开');
+    this.repository.store.transaction(() => {
+      if (originId !== undefined && (!anchorId || !['finished','shelved'].includes(outcome) ||
+        !this.repository.store.connection.prepare(`SELECT 1 FROM growth_review WHERE turn_id=? AND origin_id IS NULL
+          AND project_id=? AND topic_key=? AND occurred_at<=? AND revision=1
+          AND outcome IN ('pending','chosen','draft','alternatives','retry')`).get(originId,project_id,key,occurred_at))) {
+        throw new Error('接续来源已失效');
+      }
+      const result = this.repository.store.run(`INSERT INTO growth_review
+        (turn_id,reply_id,revision,project_id,occurred_at,topic,topic_key,outcome,note,anchor_id,anchor_reply,origin_id)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(turn_id) DO UPDATE SET revision=excluded.revision,
+        project_id=excluded.project_id,occurred_at=excluded.occurred_at,
+        topic=excluded.topic, topic_key=excluded.topic_key, outcome=excluded.outcome, note=excluded.note,
+        anchor_id=excluded.anchor_id,anchor_reply=excluded.anchor_reply,origin_id=excluded.origin_id
+        WHERE growth_review.revision=excluded.revision-1`,
+        turn_id,`${turn_id}-reply`,revision,project_id,occurred_at,topic,key,outcome,note,anchorId ?? null,anchorId ? anchorId + '-reply' : null,originId ?? null);
+      if (!result.changes) throw Error('复盘已经更新，请重新打开');
+      if (revision > 1) this.repository.store.run('DELETE FROM growth_review WHERE origin_id=?',turn_id);
+    });
   }
   forgetGrowth(turnId: string, revision: number): boolean {
     // Retain only the source link and version so a stale open editor cannot silently recreate a note.
-    return this.repository.store.run(`UPDATE growth_review SET revision=revision+1,project_id='',occurred_at='',topic='',topic_key='',outcome='',note='',
-      anchor_id=NULL,anchor_reply=NULL
-      WHERE turn_id=? AND revision=? AND topic_key<>''`,turnId,revision).changes > 0;
+    return this.repository.store.transaction(() => {
+      const forgotten = this.repository.store.run(`UPDATE growth_review SET revision=revision+1,project_id='',occurred_at='',topic='',topic_key='',outcome='',note='',
+        anchor_id=NULL,anchor_reply=NULL,origin_id=NULL
+        WHERE turn_id=? AND revision=? AND topic_key<>''`,turnId,revision).changes > 0;
+      if (forgotten) this.repository.store.run('DELETE FROM growth_review WHERE origin_id=?',turnId);
+      return forgotten;
+    });
   }
   retireGrowthSource(id: string): void {
     this.repository.store.run('DELETE FROM growth_review WHERE turn_id=? OR reply_id=? OR anchor_id=? OR anchor_reply=?',id,id,id,id);

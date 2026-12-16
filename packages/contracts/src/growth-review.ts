@@ -4,12 +4,14 @@ import { dateTimeString, trimUserText, unicodeString } from './values.js';
 // Old reviews retain their original meaning. Observations are evidence of an action,
 // never a claim that the user learned something or was satisfied.
 const ReportedOutcome = z.enum(['stuck','hinted','independent','delivered','heard','challenged']);
-export const ObservedOutcomeSchema = z.enum(['draft','retry','alternatives','verified','brief']);
+export const WorkStageSchema = z.enum(['pending','chosen','finished','shelved']);
+export type WorkStage = z.infer<typeof WorkStageSchema>;
+export const ObservedOutcomeSchema = z.enum(['draft','retry','alternatives','verified','brief',...WorkStageSchema.options]);
 export type ObservedOutcome = z.infer<typeof ObservedOutcomeSchema>;
 export const GrowthOutcomeSchema = z.enum([...ReportedOutcome.options,...ObservedOutcomeSchema.options]);
 export type GrowthOutcome = z.infer<typeof GrowthOutcomeSchema>;
 export const GrowthApproachSchema = z.enum(['guide','hint','review','deliver','listen','counterpoint',
-  'inspect','diagnose','compare','report','concise']);
+  'inspect','diagnose','compare','report','concise','resume','retain','close','pause']);
 export type GrowthApproach = z.infer<typeof GrowthApproachSchema>;
 
 const revision = z.number().int().safe().nonnegative();
@@ -26,7 +28,7 @@ export const GrowthReviewSchema = GrowthSaveSchema.extend({
 });
 export type GrowthReview = z.infer<typeof GrowthReviewSchema>;
 export const GrowthHabitSchema = z.strictObject({
-  outcome:GrowthOutcomeSchema.exclude(['stuck','retry']),
+  outcome:GrowthOutcomeSchema.exclude(['stuck','retry',...WorkStageSchema.options]),
   description:field(1,100),
   days_considered:z.number().int().min(3).max(5),
   sources:z.array(GrowthReferenceSchema.extend({day:z.iso.date(),revision:revision.positive()})).min(3).max(5),

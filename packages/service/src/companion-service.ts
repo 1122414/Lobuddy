@@ -136,7 +136,13 @@ export async function createCompanionServices(store: Store, settings: () => Runt
   const start = () => {
     learning.start(); if (timer) return;
     timer = setInterval(() => {
-      try { focus.poll(); handoffs.reconcile(); delivery.tick(); dialogue.enqueue(); void discovery.tick().catch(() => {}); } catch { if (timer) clearInterval(timer); timer = undefined; }
+      try {
+        focus.poll(); handoffs.reconcile(); delivery.tick(); dialogue.enqueue();
+        void discovery.tick().catch(() => {});
+      } catch { if (timer) clearInterval(timer); timer = undefined; }
+      try {
+        if (learning.idle && !voiceActive() && !focus.active) growth.reflect();
+      } catch { growth.resetObservation(); }
     },1000); timer.unref();
   };
   const beforeStart = (state: TurnState) => {

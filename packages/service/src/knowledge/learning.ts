@@ -28,6 +28,9 @@ export class LearningService {
   }
   private stopTimer(): void { if (this.worker) clearInterval(this.worker); this.worker = undefined; }
   enqueue(kind: string, source: string): void { if (!this.closed && this.policy.enabled) this.repo.enqueue(kind,source,this.clock()); }
+  get idle(): boolean {
+    return !this.closed && this.policy.enabled && !this.busy() && this.clock() - this.lastActivity >= this.policy.idle_seconds;
+  }
   async configure(input: LearningPolicy): Promise<LearningView> {
     this.policy = LearningPolicySchema.parse(input); this.preferences.set('learning_policy', JSON.stringify(this.policy));
     await this.activity(); if (!this.policy.enabled) this.stopTimer(); this.start(); return this.view();

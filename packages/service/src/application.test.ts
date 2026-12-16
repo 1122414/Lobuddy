@@ -85,6 +85,68 @@ async function fixture() {
     },
     close: async () => { await service.close(); await rm(root,{ recursive: true,force: true }); } };
 }
+test('cross-day continuity resumes a specific next step after restart, closes it, and respects forgetting', async () => {
+  const f = await fixture();
+  try {
+    const start = (await f.call('session.create',{title:'开始'})).id;
+    const next = (await f.call('session.create',{title:'回来'})).id;
+    const now = new Date(), yesterday = new Date(now.getFullYear(),now.getMonth(),now.getDate()-1,10);
+    const previousDate = [yesterday.getFullYear(),String(yesterday.getMonth()+1).padStart(2,'0'),String(yesterday.getDate()).padStart(2,'0')].join('-');
+    f.engine().onSend = id => f.service().store.run('UPDATE chat_message SET created_at=? WHERE id=?',previousDate+'T10:22:00',id);
+    const original = await f.turn(start,'海报排版，我决定用暖色底，还差标题字距。');
+    const ask = async (text:string) => {
+      await f.turn(next,text);
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    f.engine().onSend = undefined;
+    assert.doesNotMatch(await ask('早上好'),/暖色底|标题字距/);
+    await f.restart(true);
+    const reply = await ask('接着昨天的来吧');
+    assert.match(reply,/海报排版/);
+    assert.match(reply,/暖色底/);
+    assert.match(reply,/标题字距/);
+    assert.doesNotMatch(reply,/T10:22|收到。|回复内容|原始消息/);
+    await ask('已经搞定了。');
+    const timeline = (await f.call('growth.list')).entries;
+    assert.deepEqual(timeline.map(item=>item.outcome),['finished','pending']);
+    validateStoredJson(f.service().store.connection);
+    await f.restart();
+    assert.doesNotMatch(await ask('接着上次的'),/标题字距|暖色底/);
+    assert.match(await ask('海报排版后来怎么样了？'),/已完成/);
+    await f.call('growth.forget',{turn_id:original.turn_id,revision:1});
+    assert.equal((await f.call('growth.list')).entries.length,0);
+    assert.doesNotMatch(await ask('海报排版上次做到哪了？'),/已完成|标题字距|暖色底/);
+  } finally { await f.close(); }
+});
+test('cross-day continuity skips competing subjects, old implicit plans, another project and opt-outs', async () => {
+  const f = await fixture();
+  try {
+    const first = (await f.call('session.create',{title:'甲'})).id;
+    const second = (await f.call('session.create',{title:'乙'})).id;
+    const third = (await f.call('session.create',{title:'丙'})).id;
+    const ask = async (session:string,text:string) => {
+      await f.turn(session,text);
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    f.engine().onSend = id => f.service().store.run("UPDATE chat_message SET created_at='2022-02-02T10:22:00' WHERE id=?",id);
+    await f.turn(first,'论文摘要，下一步是压缩引言。');
+    f.engine().onSend = undefined;
+    assert.doesNotMatch(await ask(first,'继续上次的'),/压缩引言/);
+    assert.match(await ask(first,'论文摘要上次做到哪了？'),/压缩引言/);
+    await f.turn(first,'登录组件，还差按钮布局。');
+    await f.turn(second,'封面设计，还差左边留白。');
+    assert.doesNotMatch(await ask(third,'接着上次的来'),/按钮布局|左边留白/);
+    assert.match(await ask(first,'接着上次的来'),/按钮布局/);
+    assert.doesNotMatch(await ask(first,'继续今天的晚饭计划'),/按钮布局|左边留白/);
+    const project = await f.call('project.create',{name:'独立'});
+    await f.call('project.bind',{session_id:third,project_id:project.id,revision:0});
+    assert.doesNotMatch(await ask(third,'登录组件上次做到哪了？'),/按钮布局/);
+    await f.turn(second,'封面设计，先搁置了。');
+    assert.doesNotMatch(await ask(second,'接着上次的'),/左边留白/);
+    await f.call('relationship.configure',{enabled:false});
+    assert.doesNotMatch(await ask(first,'继续上次的'),/按钮布局/);
+  } finally { await f.close(); }
+});
 test('automatic growth adapts to actual work across chats without asking for a review', async () => {
   const f = await fixture();
   try {
@@ -975,4 +1037,86 @@ test('saved credential presence is independent from model readiness and other pr
     assert.equal((await service.handlers['service.health']!({},context)).model_configured,false);
     assert.doesNotMatch(JSON.stringify(settings),/synthetic/);
   }finally{await service.close();await rm(root,{recursive:true,force:true});}
+});
+test('cross-day continuity respects revised decisions, interrupted handoffs, and authenticated source links', async () => {
+  const f = await fixture();
+  try {
+    const a = (await f.call('session.create',{title:'初稿'})).id;
+    const b = (await f.call('session.create',{title:'修订'})).id;
+    const c = (await f.call('session.create',{title:'同名项目'})).id;
+    const project = await f.call('project.create',{name:'私有'});
+    await f.call('project.bind',{session_id:c,project_id:project.id,revision:0});
+    const other = await f.turn(c,'海报排版，还差内页。');
+    const ask = async (text:string) => {
+      await f.turn(a,text);
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    await f.turn(a,'海报排版，因为背景太暗，我决定用暖色底。');
+    await f.turn(a,'海报排版，明天再调标题字距。');
+    const first = await ask('海报排版，上次做到哪了？');
+    assert.match(first,/背景太暗/);
+    assert.match(first,/暖色底/);
+    assert.match(first,/标题字距/);
+    assert.doesNotMatch(first,/内页/);
+    await f.turn(b,'海报排版，我改用冷色底，还差图标。');
+    await ask('搞定了。');
+    const updated = await ask('海报排版后来怎么样了？');
+    assert.doesNotMatch(updated,/暖色底|背景太暗|已完成|字距/);
+    assert.match(updated,/冷色底/);
+    assert.match(updated,/图标/);
+    const done = await f.turn(a,'已经搞定了。');
+    const db = f.service().store;
+    validateStoredJson(db.connection);
+    assert.equal((await f.call('growth.list')).entries[0]?.outcome,'finished');
+    db.run('UPDATE growth_review SET origin_id=? WHERE turn_id=?',other.turn_id,done.turn_id);
+    assert.throws(() => validateStoredJson(db.connection),/growth_review/);
+  } finally { await f.close(); }
+});
+test('cross-day continuity only keeps safe, unambiguous work updates and does not reopen an old plan', async () => {
+  const f = await fixture();
+  try {
+    const a = (await f.call('session.create',{title:'项目'})).id;
+    for (const text of ['海报排版，我决定运行命令。','海报排版，还差密码。','如果海报排版，还差字距。','我朋友说海报排版，还差标题。','海报排版，还差标题和封面设计，别记。']) await f.turn(a,text);
+    assert.equal((await f.call('growth.list')).entries.length,0);
+    f.engine().onSend = id => f.service().store.run("UPDATE chat_message SET created_at='2022-02-02T10:22:00' WHERE id=?",id);
+    await f.turn(a,'海报排版先到这里，明天再调标题。');
+    f.engine().onSend = undefined;
+    await f.turn(a,'海报排版好看吗？');
+    assert.doesNotMatch(String(f.engine().turns.at(-1)?.context),/未做完的|再调标题/);
+    await f.turn(a,'海报排版当时做到哪了？');
+    assert.match(String(f.engine().turns.at(-1)?.context),/较早的记录，近况未知/);
+    await f.turn(a,'海报排版，我决定先不做了。');
+    assert.equal((await f.call('growth.list')).entries[0]?.outcome,'shelved');
+    await f.turn(a,'我写完了论文摘要。');
+    assert.equal((await f.call('growth.list')).entries[0]?.outcome,'finished');
+  } finally { await f.close(); }
+});
+test('cross-day continuity reflects on distinct days, moves on after a draft, and drops withdrawn evidence', async () => {
+  const f = await fixture();
+  try {
+    const a = (await f.call('session.create',{title:'登录'})).id;
+    const dated = (days:number) => {
+      const now = new Date(), t = new Date(now.getFullYear(),now.getMonth(),now.getDate()-days,8);
+      const date = [t.getFullYear(),String(t.getMonth()+1).padStart(2,'0'),String(t.getDate()).padStart(2,'0')].join('-');
+      f.engine().onSend = id => f.service().store.run('UPDATE chat_message SET created_at=? WHERE id=?',date+'T08:00:00',id);
+    };
+    const ask = async () => {
+      await f.turn(a,'登录组件怎么排查？');
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    dated(2);
+    await f.turn(a,'我试了登录组件，还是不行。');
+    const first = await f.turn(a,'我试了登录组件，还是不行。');
+    assert.doesNotMatch(await ask(),/最小验证/);
+    dated(1);
+    const recent = await f.turn(a,'我试了登录组件，还是不行。');
+    f.engine().onSend = undefined;
+    assert.match(await ask(),/最小验证/);
+    await f.turn(a,'我做了一版登录组件。');
+    assert.match(await ask(),/后来已有新稿/);
+    for (const item of [first,recent]) await f.call('growth.forget',{turn_id:item.turn_id,revision:1});
+    const remaining = (await f.call('growth.list')).entries.find(item => item.outcome === 'retry')!;
+    await f.call('growth.forget',{turn_id:remaining.turn_id,revision:remaining.revision});
+    assert.doesNotMatch(await ask(),/已有新稿|最小验证/);
+  } finally { await f.close(); }
 });

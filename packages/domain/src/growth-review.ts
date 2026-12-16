@@ -35,6 +35,10 @@ export function useGrowthDefault(text: string): boolean {
 
 export function growthApproach(latest: GrowthOutcome, previous?: GrowthOutcome): GrowthApproach {
   switch (latest) {
+    case 'pending': return 'resume';
+    case 'chosen': return 'retain';
+    case 'finished': return 'close';
+    case 'shelved': return 'pause';
     case 'stuck': return 'guide';
     case 'hinted': return 'hint';
     case 'independent': return previous === 'independent' ? 'review' : 'hint';
@@ -66,7 +70,7 @@ const habits: Record<GrowthHabit['outcome'],string> = {
 type Signal = Pick<GrowthReview,'turn_id'|'revision'|'occurred_at'|'outcome'>;
 export function growthHabit(reviews: readonly Signal[]): GrowthHabit | null {
   const latest = reviews[0]?.outcome;
-  if (!latest || latest === 'stuck' || latest === 'retry') return null;
+  if (!latest || latest === 'stuck' || latest === 'retry' || latest === 'finished' || latest === 'shelved') return null;
   const days = new Map<string,Signal>();
   for (const row of reviews) {
     const date = row.occurred_at.slice(0,10);
@@ -74,7 +78,8 @@ export function growthHabit(reviews: readonly Signal[]): GrowthHabit | null {
     if (days.size === 5) break;
   }
   for (const outcome of new Set([...days.values()].map(row => row.outcome))) {
-    if (outcome === 'stuck' || outcome === 'retry' || (latest === 'heard' && outcome !== 'heard') ||
+    if (outcome === 'stuck' || outcome === 'retry' || outcome === 'pending' || outcome === 'chosen' ||
+      outcome === 'finished' || outcome === 'shelved' || (latest === 'heard' && outcome !== 'heard') ||
       (latest === 'brief' && outcome !== 'brief')) continue;
     const sources = [...days].filter(([,row]) => row.outcome === outcome)
       .map(([day,{turn_id,revision}]) => ({day,turn_id,revision}));
@@ -86,6 +91,10 @@ export function growthHabit(reviews: readonly Signal[]): GrowthHabit | null {
 }
 
 export const growthGuidance: Record<GrowthApproach,string> = {
+  resume: '从未做完的那一步接着想，先给一处有用的建议。',
+  retain: '沿用已经明确的选择，避免重新让用户选择。',
+  close: '上次用户已说完成，不把旧事当成待办。',
+  pause: '上次用户已搁置，不主动催促或自行重启。',
   inspect: '优先从已有作品或尝试中指出一处具体改进，不从头讲课，不假装看到未提供的材料。',
   diagnose: '优先核对上次尝试卡在哪里，给一个不同且容易验证的步骤，避免重复原办法。',
   compare: '有多个版本时，选一个影响决策的差别，简短说明各自适用的条件。',

@@ -8,6 +8,7 @@ const approach: Record<GrowthApproach,string> = {
   guide: '拆成小步', hint: '给条线索', review: '留出尝试空间', deliver: '直接给结果',
   listen: '先听你说', counterpoint: '换个角度', inspect: '从现有稿件看起',
   diagnose: '换条路排查', compare: '对比取舍', report: '先给结果', concise: '说重点',
+  resume: '待续', retain: '已选定', close: '已完成', pause: '搁置',
 };
 
 export function GrowthDialog({ onClose }: { onClose: () => void }) {

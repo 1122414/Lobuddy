@@ -78,6 +78,11 @@ export function acceptWorkTopic(text: string, topic: string): boolean {
   return text.includes(topic) && subject(topic) === topic && mentionsTopic(topicKey(text),topicKey(topic));
 }
 
+export function namedWork(value: string): string | undefined {
+  const name = subject(value);
+  return name && (WORK.test(name) || VISUAL.test(name)) ? name : undefined;
+}
+
 export function observeGrowth(input: string, image: boolean, outcome?: Outcome, previous?: string) {
   if (!canObserveGrowth(input)) return;
   const text = input.trim().normalize('NFKC');

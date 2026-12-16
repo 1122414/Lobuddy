@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { LEGACY_SCHEMA_SQL, BUSINESS_TABLES } from './schema.js';
 import { REQUIRED_COLUMNS } from './schema-columns.js';
 
-export const STORAGE_VERSION = 10;
+export const STORAGE_VERSION = 11;
 const LEGACY_ADDITIONS: Record<string, Record<string, string>> = {
   pet_state: { personality_json: 'TEXT' }, chat_message: { image_path: 'TEXT' },
   memory_item: { priority: 'INTEGER NOT NULL DEFAULT 50' },
@@ -67,6 +67,10 @@ ALTER TABLE growth_review ADD COLUMN anchor_id TEXT REFERENCES chat_message(id) 
 ALTER TABLE growth_review ADD COLUMN anchor_reply TEXT REFERENCES chat_message(id) ON DELETE CASCADE;
 CREATE INDEX growth_review_anchor ON growth_review(anchor_id);
 CREATE INDEX growth_review_anchor_reply ON growth_review(anchor_reply);
+` }, { id: '009-growth-continuity', sql: `
+ALTER TABLE growth_review ADD COLUMN origin_id TEXT REFERENCES growth_review(turn_id) ON DELETE CASCADE;
+CREATE INDEX growth_review_origin ON growth_review(origin_id);
+CREATE INDEX growth_review_recent ON growth_review(project_id,occurred_at DESC,turn_id DESC);
 ` }] as const;
 const migrationVersion = (id: string) => Number(id.slice(0,3)) + 2;
 export class StorageError extends Error {}
@@ -111,7 +115,7 @@ export function inspectDatabase(db: DatabaseSync): { version: number; counts: Re
   if (integrity.length !== 1 || Object.values(integrity[0]!)[0] !== 'ok') throw new StorageError('数据库完整性校验失败');
   if (db.prepare('PRAGMA foreign_key_check').all().length) throw new StorageError('数据库存在失效关联');
   const version = Number(db.prepare('PRAGMA user_version').get()!.user_version);
-  if (![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, STORAGE_VERSION].includes(version)) throw new StorageError('未知数据库版本，未修改资料');
+  if (![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, STORAGE_VERSION].includes(version)) throw new StorageError('未知数据库版本，未修改资料');
   const tables = new Set(db.prepare("SELECT name FROM sqlite_schema WHERE type='table'").all().map(row => String(row.name)));
   if (!tables.has('pet_state') || (version >= 2 && !tables.has('chat_session'))) throw new StorageError('不是可识别的 Lobuddy 资料库');
   if (db.prepare("SELECT name FROM sqlite_schema WHERE type IN ('trigger','view')").all().length) throw new StorageError('资料库包含未知触发器或视图');
@@ -128,6 +132,8 @@ export function inspectDatabase(db: DatabaseSync): { version: number; counts: Re
   if (version >= 8 && !tables.has('message_reasoning')) throw new StorageError('消息思考记录结构缺失');
   if (version >= 9) {
     const links = db.prepare("PRAGMA foreign_key_list('growth_review')").all();
+    if (version >= 11 && !links.some(link => link.from === 'origin_id' && link.table === 'growth_review' &&
+      link.to === 'turn_id' && link.on_delete === 'CASCADE')) throw new StorageError('相处记录缺少接续来源');
     const sources = version >= 10 ? ['turn_id','reply_id','anchor_id','anchor_reply'] : ['turn_id','reply_id'];
     if (!sources.every(name => links.some(link => link.from === name && link.table === 'chat_message' &&
       link.to === 'id' && link.on_delete === 'CASCADE'))) throw new StorageError('共同成长记录缺少消息关联');
