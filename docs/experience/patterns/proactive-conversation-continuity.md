@@ -1,5 +1,11 @@
 # Proactive speech needs conversation handoff and distinct feedback
 
+## Desktop pause offers (2026-12-16)
+
+At `b1824d5`, `desktop/electron/companion-presence.ts` records cooldown and counts when it offers a break. `dismissOffer` clears the current offer. The two-unanswered pause in `packages/service/src/companion/care.ts` applies separately to tracked follow-ups.
+
+Verified with isolated clocks both in one process and by reopening the presence service daily. Using the signals from `desktop/tests/companion-presence.test.cjs`, simulate noon, 62 continuous minutes, three idle seconds, a visible pet and no typing, drag or focus mode. Dismiss the break offer on seven consecutive days. Immediate re-polls stayed quiet in the single-process run. Both runs offered a break on day eight. Check the owning service before interpreting dismissal as feedback. A temporary reduction in frequency and an explicit lasting preference need distinct evidence.
+
 ## Signals and mechanism
 
 A companion shows a sourced topic in a pet bubble, but a short reply in the chat has no explicit link to that topic. A UI engagement event may also acknowledge the bubble without the user reading or responding to it.

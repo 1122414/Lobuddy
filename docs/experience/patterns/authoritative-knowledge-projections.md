@@ -1,5 +1,23 @@
 # Keep authoritative knowledge separate from its projections
 
+## Profile cards and their source (2026-12-16)
+
+At `b1824d5`, saving onboarding writes both `companion_profile` and generated memory cards. In `packages/service/src/knowledge/onboarding.ts`, `buildFriendPersonaPrompt` reads the profile independently. The generic edit and forget actions in `desktop/src/components/KnowledgePanel.tsx` update the card through `packages/service/src/knowledge/service.ts`. A successful card deletion can therefore leave its content in new turns.
+
+Reproduced at service level and with the isolated engine fixture from `packages/service/src/application.test.ts`. Save distinct synthetic markers for bio, focus and persona note via `profile.onboarding.save`. Edit the generated about card via `memory.save`. Both bio versions reach a new turn. Delete both generated cards via `memory.delete`, verify absence in `memory.list`, restart and send a greeting in a fresh session. The original three markers still reach the engine. Clearing those fields through the profile editor's save operation removes them on restart. A separate explicit nickname correction and forget passed across simulated date changes and restarts.
+
+Open repair. Route generated-card operations to the source fields with explicit scope, invalidate derived context and test the next engine input after restart. Preserve unrelated settings. These probes used a fake engine and establish context contents only.
+
+Control for migration, verified once with the same build. Follow `packages/service/src/storage.test.ts` to back up a stopped synthetic profile, verify it, import twice into a fresh directory and reopen the application on the copy. The updated chat nickname and a matching archive fact reached fresh turns. The superseded nickname and a listening preference forgotten before backup stayed absent, including after restart. This covers a current snapshot on one machine. Restoring an older snapshot can restore earlier user choices.
+
+## A successful lookup can still lose its place in the final context (2026-12-16)
+
+In `KnowledgeService.context`, one active preference can appear in `RelationshipService.context`, the explicit preference list and the hot profile. The final 32,000-code-point slice runs after episodic retrieval. Inspect the assembled turn as well as `MemoryRepository.recall` before tuning the query.
+
+Reproduced at `b1824d5` with the isolated application fixture and default settings. Archive one synthetic fact with a distinct answer marker, then admit global preferences with distinct keys and matching user quotes through `RelationshipService.admit`. Query the archive keyword in a new session. Lookup found the fact in all runs. The marker reached the engine with 150 preferences of 116 characters each and with 180 of 40 characters. With 180 of 116 characters the final context reached 32,000 and omitted the marker, including after restart. A separate service probe reproduced the omission. Exact counts depend on other context and text lengths.
+
+Open repair. Deduplicate by source, reserve space for retrieved facts before joining sections and verify both the final bound and the answer marker. Keep source barriers, scope and expiry checks intact. This probe does not measure real-model answers or the rate at which users acquire preferences.
+
 ## Signals and mechanism
 
 A removed memory remains in a Markdown file, or a disabled skill cannot be enabled again. Inspect the empty-result branch and the actual content authority. Returning early for an empty projection preserves stale facts; deleting the sole skill file discards the only recoverable source. SQLite `INSERT OR REPLACE` also deletes/reinserts rows and can cascade away lifecycle evidence.
