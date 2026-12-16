@@ -185,7 +185,6 @@ svg {
 .sidebar button,
 .sidebar .recent,
 .sidebar .sidebar-tools,
-.sidebar .sidebar-usage-slot,
 .sidebar .sidebar-footer {
   -webkit-app-region: no-drag;
 }
@@ -610,10 +609,6 @@ svg {
   background: transparent;
 }
 
-.sidebar-usage-slot {
-  margin-top: 8px;
-}
-
 .sidebar-usage-card {
   width: 100%;
   display: grid;
@@ -640,50 +635,11 @@ svg {
   gap: 8px;
 }
 
-.sidebar-usage-label {
-  font-size: 11.5px;
-  opacity: 0.72;
-  font-weight: 500;
-}
-
 .sidebar-usage-cost {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--accent);
   font-variant-numeric: tabular-nums;
-}
-
-.sidebar-usage-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: 11px;
-  opacity: 0.78;
-  font-variant-numeric: tabular-nums;
-}
-
-.sidebar-usage-cache {
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--success) 16%, transparent);
-  color: var(--on-side);
-}
-
-.sidebar-usage-bar {
-  height: 3px;
-  width: 100%;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--on-side) 12%, transparent);
-  overflow: hidden;
-}
-
-.sidebar-usage-bar > span {
-  display: block;
-  height: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), var(--success));
-  transition: width 240ms ease;
 }
 
 .briefing-limit-inline {
@@ -1091,8 +1047,9 @@ main {
 .growth-row summary::-webkit-details-marker { display: none; }
 .growth-row summary:hover, .growth-row[open] summary { color: var(--accent); }
 .growth-row summary svg { flex-shrink: 0; }
-.growth-row[open] summary svg { transform: rotate(90deg); }
+.growth-row[open] summary > svg { transform: rotate(90deg); }
 .growth-row summary span { flex: 1; min-width: 0; font-weight: 550; }
+.growth-row summary small { display: flex; }
 .growth-row time { margin-left: 8px; font-variant-numeric: tabular-nums; }
 .growth-detail { padding: 0 0 8px 22px; user-select: text; }
 .growth-detail p { margin: 3px 0; }

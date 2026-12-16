@@ -188,7 +188,7 @@ export function Composer({
                 .finally(() => setImageLoading(false));
             }}
           >
-            {compact ? <Icon name="attach" size={15} /> : <><Icon name="attach" size={15} />图片</>}
+            <Icon name="attach" size={17} />
           </button>
           {projectSlot}
         </div>
@@ -200,8 +200,8 @@ export function Composer({
             <Icon name="work" size={14} />后台任务
           </button>
         </div>
-        <button className="primary" type="submit" disabled={!canSend}>
-          <Icon name="send" size={15} />{sending ? '发送中' : '发送'}
+        <button className="primary" type="submit" aria-label={sending ? '发送中' : '发送'} title="发送" disabled={!canSend}>
+          <Icon name={sending ? 'clock' : 'send'} size={17} />
         </button>
       </div>
     </form>

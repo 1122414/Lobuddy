@@ -771,7 +771,7 @@ test('startup retires stale fields left by older card edits and deletions once',
 test('application feeds explicit preferences into the first turn, corrects across sessions and forgets across restart', async () => {
   const f = await fixture();
   try {
-    assert.equal(Object.keys(requestSchemas).length,163);
+    assert.equal(Object.keys(requestSchemas).length,164);
     // The one secret-bearing action is owned by Electron, never the business worker.
     assert.deepEqual(Object.keys(f.service().handlers).sort(),Object.keys(requestSchemas).filter(method => method !== 'credential.configure').sort());
     const one = await f.call('session.create',{ title: 'one' }), two = await f.call('session.create',{ title: 'two' });
@@ -1118,5 +1118,62 @@ test('cross-day continuity reflects on distinct days, moves on after a draft, an
     const remaining = (await f.call('growth.list')).entries.find(item => item.outcome === 'retry')!;
     await f.call('growth.forget',{turn_id:remaining.turn_id,revision:remaining.revision});
     assert.doesNotMatch(await ask(),/已有新稿|最小验证/);
+  } finally { await f.close(); }
+});
+
+test('companion character grows across topics and dates and changes its own choices without profiling a person', async () => {
+  const f = await fixture();
+  try {
+    const session = (await f.call('session.create',{title:'小工作室'})).id;
+    const other = (await f.call('session.create',{title:'另一间'})).id;
+    const project = await f.call('project.create',{name:'独立项目'});
+    await f.call('project.bind',{session_id:other,project_id:project.id,revision:0});
+    const portrait = () => f.call('growth.character',{session_id:session});
+    const on = async (days:number,text:string) => {
+      const now = new Date(), then = new Date(now.getFullYear(),now.getMonth(),now.getDate()-days,12);
+      const date = [then.getFullYear(),String(then.getMonth()+1).padStart(2,'0'),String(then.getDate()).padStart(2,'0')].join('-');
+      f.engine().onSend = id => f.service().store.run('UPDATE chat_message SET created_at=? WHERE id=?',date+'T12:00:00',id);
+      const result = await f.turn(session,text);
+      f.engine().onSend = undefined;
+      return result.turn_id;
+    };
+    const question = '空闲的时候，你想做什么？';
+    const ask = async (text = question) => {
+      await f.turn(session,text);
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    assert.equal(await portrait(),null);
+    assert.doesNotMatch(await ask(),/伙伴自己的偏好/);
+    for (const text of ['我做了一版封面设计','我做了一版海报排版','我做了一版海报排版']) await on(95,text);
+    for (const days of [76,65]) await on(days,'我做了一版海报排版');
+    assert.equal(await portrait(),null);
+    const cover = await on(50,'我做了一版封面设计');
+    assert.deepEqual(await portrait(),{manner:'craft',interest:'drawing'});
+    const known = await ask();
+    assert.match(known,/喜欢把细节做好/);
+    assert.match(known,/偏爱画小景/);
+    assert.doesNotMatch(known,/海报排版|封面设计/);
+    assert.doesNotMatch(await ask('这次详细讲，你想做什么？'),/伙伴自己的偏好/);
+    assert.doesNotMatch(await ask('天气怎么样？'),/伙伴自己的偏好/);
+    assert.equal(await f.call('growth.character',{session_id:other}),null);
+    await f.turn(other,question);
+    assert.doesNotMatch(String(f.engine().turns.at(-1)?.context),/伙伴自己的偏好/);
+    await f.restart(true);
+    assert.deepEqual(await portrait(),{manner:'craft',interest:'drawing'});
+    await f.call('growth.forget',{turn_id:cover,revision:1});
+    assert.equal(await portrait(),null);
+    assert.doesNotMatch(await ask(),/偏爱画小景/);
+    await on(20,'我做了一版封面设计');
+    await on(18,'我写了两版旅行文案');
+    assert.deepEqual(await portrait(),{manner:'craft',interest:'drawing'});
+    for (const days of [14,11,9,6,4,2]) await on(days,days%2 ? '我写了两版旅行文案' : '我写了两版演讲稿');
+    assert.deepEqual(await portrait(),{manner:'explore',interest:'writing'});
+    const later = await ask();
+    assert.match(later,/小故事/);
+    assert.match(later,/不同走法/);
+    assert.doesNotMatch(later,/画小景|演讲稿|旅行文案/);
+    await f.call('relationship.configure',{enabled:false});
+    assert.equal(await portrait(),null);
+    assert.doesNotMatch(await ask(),/伙伴自己的偏好/);
   } finally { await f.close(); }
 });

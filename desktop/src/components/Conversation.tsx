@@ -3,6 +3,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { errorText, request } from '../api';
 import Markdown from 'react-markdown';
 import type { ChatMessage, CompanionPreferences, ConfigChangeRecord, OnboardingView, PersonaPreset, TurnState } from '../../../shared/desktop-protocol';
+import { DeskCorner } from './DeskCorner';
+import { Icon, type IconName } from './Icon';
 import { CompanionAvatar } from './CompanionAvatar';
 import { ConfigReceiptCard } from './ConfigReceiptCard';
 import { active } from './TaskList';
@@ -17,23 +19,23 @@ function friendGreeting(name: string, persona: PersonaPreset, hour: number): { t
     return { title: `忙一天了，${name} 在呢`, quick: '今天怎么样？' };
   }
   if (persona === 'calm') return { title: `${name} 在`, quick: '我在。' };
-  if (period === 'late') return { title: `夜深啦，${name} 陪着你`, quick: '这么晚还在忙呀，随时喊我。' };
-  if (period === 'morning') return { title: `早上好，${name} 在呢`, quick: '早上好呀，今天想先聊点什么？' };
-  if (period === 'afternoon') return { title: `${name} 在桌角蹲着呢`, quick: '我在呢。' };
-  return { title: `晚上好，${name} 在呢`, quick: '晚上好呀，今天过得怎么样？' };
+  if (period === 'late') return { title: '夜深了，我在。', quick: '这么晚还在忙呀，随时喊我。' };
+  if (period === 'morning') return { title: '早上好。', quick: '早上好呀，今天想先聊点什么？' };
+  if (period === 'afternoon') return { title: '下午好。', quick: '我在呢。' };
+  return { title: '晚上好。', quick: '晚上好呀，今天过得怎么样？' };
 }
 
 function buildStarterChips(onboarding?: OnboardingView | null) {
-  const chips: { label: string; prompt: string }[] = [];
+  const chips: { label: string; icon:IconName; prompt: string }[] = [];
   if ((onboarding?.watchlist_count ?? 0) > 0) {
-    chips.push({ label:'关注动态', prompt:'看看我关注的今天有啥新动态' });
+    chips.push({ label:'关注动态', icon:'bell', prompt:'看看我关注的今天有啥新动态' });
   }
   const firstFocus = onboarding?.profile.user_focus?.[0];
   if (firstFocus) {
-    chips.push({ label:`聊聊${[...firstFocus].slice(0,8).join('')}${[...firstFocus].length > 8 ? '…' : ''}`, prompt:`聊聊最近在忙的「${firstFocus}」` });
+    chips.push({ icon:'chat', label:`聊聊${[...firstFocus].slice(0,8).join('')}${[...firstFocus].length > 8 ? '…' : ''}`, prompt:`聊聊最近在忙的「${firstFocus}」` });
   }
-  chips.push({ label:'本周回顾', prompt:'我这周都干了些啥' });
-  chips.push({ label:'专注 25 分钟', prompt:'陪我专注 25 分钟' });
+  chips.push({ label:'本周回顾', icon:'history', prompt:'我这周都干了些啥' });
+  chips.push({ label:'专注 25 分钟', icon:'focus', prompt:'陪我专注 25 分钟' });
   return chips.slice(0, 3);
 }
 
@@ -116,6 +118,7 @@ function DelegateReminder({ message, sessionId }: { message: ChatMessage; sessio
 
 export function Conversation({
   sessionId,
+  deskProject,
   messages,
   tasks,
   onCancel,
@@ -126,6 +129,7 @@ export function Conversation({
   onQuickSend,
 }: {
   sessionId: string;
+  deskProject?:string;
   compact?: boolean;
   messages: ChatMessage[];
   tasks: TurnState[];
@@ -208,9 +212,9 @@ export function Conversation({
               </div>
               {onQuickSend && (
                 <div className="starter-chips compact" role="group" aria-label="快捷开场">
-                  {starters.map(({ label, prompt }) => (
+                  {starters.map(({ label, prompt, icon }) => (
                     <button key={prompt} title={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
-                      {label}
+                      <Icon name={icon} size={15}/>{label}
                     </button>
                   ))}
                 </div>
@@ -218,13 +222,13 @@ export function Conversation({
             </>
           ) : (
             <div className="empty-friend-hero">
-              <CompanionAvatar preferences={companionPreferences} name={companionName} size="lg" />
+              <DeskCorner key={JSON.stringify([sessionId,deskProject])} sessionId={sessionId} preferences={companionPreferences} name={companionName} />
               <h2>{greeting.title}</h2>
               {onQuickSend && (
                 <div className="starter-chips" role="group" aria-label="快捷开场">
-                  {starters.map(({ label, prompt }) => (
+                  {starters.map(({ label, prompt, icon }) => (
                     <button key={prompt} title={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
-                      {label}
+                      <Icon name={icon} size={15}/>{label}
                     </button>
                   ))}
                 </div>

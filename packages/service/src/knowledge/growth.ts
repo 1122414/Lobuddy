@@ -1,6 +1,6 @@
-import { localTimestamp, WorkStageSchema, GrowthReviewSchema, GrowthOutcomeSchema, type GrowthReview, type GrowthEditor,
+import { localTimestamp, ObservedOutcomeSchema, WorkStageSchema, GrowthReviewSchema, GrowthOutcomeSchema, type GrowthReview, type GrowthEditor,
   type GrowthSave, type GrowthSaveResult, type GrowthEntry, type GrowthPage, type TurnState, type Outcome, type ObservedOutcome } from '@lobuddy/contracts';
-import { localDayDelta, acceptWorkTopic, canObserveGrowth, checkpoint, closingReply, codepointSlice, growthApproach, growthGuidance, growthHabit, mentionsTopic, observeGrowth,
+import { characterFromDays, characterIntent, characterPrompt, localDayDelta, acceptWorkTopic, canObserveGrowth, checkpoint, closingReply, codepointSlice, growthApproach, growthGuidance, growthHabit, mentionsTopic, observeGrowth,
   privateGrowthText, topicKey, useGrowthDefault, validGrowthTopic } from '@lobuddy/domain';
 import type { CompanionDialogue } from '../companion/dialogue.js';
 import type { TurnRepository } from '../storage/turns.js';
@@ -12,6 +12,7 @@ import { Continuity, recentWindow, growthVisible as VISIBLE, type WorkOrigin } f
 const FIELDS = 'r.turn_id,r.revision,r.project_id,r.occurred_at,r.topic,r.outcome,r.note';
 const NEWEST = 'ORDER BY r.occurred_at DESC, r.rowid DESC';
 const Signal = GrowthReviewSchema.pick({turn_id:true,revision:true,outcome:true,occurred_at:true});
+const CharacterDay = Signal.extend({topic:GrowthReviewSchema.shape.topic,outcome:ObservedOutcomeSchema});
 const SIGNAL_FIELDS = 'r.turn_id,r.revision,r.outcome,r.occurred_at';
 
 export class GrowthService {
@@ -30,6 +31,11 @@ export class GrowthService {
 
   handlers(): Handlers {
     return {
+      'growth.character': p => {
+        const project = p.session_id ? this.dialogue.projects.repo.selection(p.session_id).project_id : '';
+        if (!this.enabled || (project && this.dialogue.projects.repo.project(project).status !== 'active')) return null;
+        return this.character(project).portrait;
+      },
       'growth.get': p => this.editor(p.turn_id),
       'growth.save': p => this.save(p),
       'growth.list': p => this.list(p.offset,p.limit),
@@ -225,9 +231,40 @@ export class GrowthService {
     return key;
   }
 
-  context(state: TurnState): string {
+  private character(project:string) {
+    // Index seeks cap the evidence at 16 dates, including for a very busy project.
+    const before = this.db.prepare(`SELECT ${SIGNAL_FIELDS},r.topic FROM growth_review r
+      WHERE r.project_id=? AND r.occurred_at<? AND r.outcome IN ('draft','alternatives','verified','brief','chosen','pending')
+      AND ${VISIBLE} ${NEWEST} LIMIT 1`);
+    let until = localTimestamp().slice(0,10)+'Z';
+    const days = [];
+    const boundaries = this.dialogue.boundaries().filter(b=>b.active);
+    for (let i=0;i<16;i++) {
+      const row = before.get(project,until);
+      if (!row) break;
+      const day = CharacterDay.parse(row);
+      until = day.occurred_at.slice(0,10);
+      if (localDayDelta(localTimestamp(),until) > 1096) break;
+      if (boundaries.some(b => day.topic.includes(b.subject) || b.subject === '工作' && project)) continue;
+      days.push(day);
+    }
+    return {portrait:characterFromDays(days),days};
+  }
+
+  context(state:TurnState):string {
     if (!this.allowed(state) || !useGrowthDefault(state.input_text) || !canObserveGrowth(state.input_text)) return '';
     if (checkpoint(state.input_text) || closingReply(state.input_text)) return '';
+    const work = this.workContext(state);
+    const intent = characterIntent(state.input_text);
+    if (!intent || work || state.image_id || observeGrowth(state.input_text,false)) return work;
+    const {portrait,days} = this.character(state.project_id);
+    if (!portrait) return '';
+    const prompt = characterPrompt(portrait,intent);
+    if (prompt) this.inUse.set(state.turn_id,days.map(row=>({turnId:row.turn_id,revision:row.revision})));
+    return prompt;
+  }
+
+  private workContext(state: TurnState): string {
     const matched = this.match(state.input_text,state.project_id);
     const recall = this.continuity.recall(state,matched,text => this.dialogue.blocked(text,Boolean(state.project_id)));
     const key = recall?.key ?? matched;

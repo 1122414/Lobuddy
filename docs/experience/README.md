@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-16. [Personality from distinct dates](patterns/task-reward-traits.md#personality-from-distinct-dates-2026-12-16) covers saturation, competing preferences, project separation, automatic withdrawal and visible choices.
+
 - 2026-12-16. [Cross-day handoffs](patterns/task-reward-traits.md#cross-day-handoffs-2026-12-16) covers date ambiguity, revision and closing dependencies, with two isolated live pairs over a synthetic 90-day interval.
 
 - 2026-12-16. [Learning without a review form](patterns/task-reward-traits.md#learning-without-a-review-form-2026-12-16) records false positives from everyday conversation and default image captions, current-request precedence and the quiet native UI. [Storage v10](patterns/native-upgrade-boundaries.md#storage-v10-and-adjacent-sources-2026-12-16) covers the v9 note upgrade, source verification and recovery. Verified in synthetic service and packaged Electron runs. Earlier review UI descriptions are historical.

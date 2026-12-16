@@ -4,6 +4,7 @@ import { PetSurface, QuickChat } from './companion';
 import { applyThemeTokens } from './theme';
 import './styles.css';
 import './companion.css';
+import './quiet.css';
 
 const surface = new URLSearchParams(location.search).get('surface');
 document.documentElement.dataset.surface = surface || 'manage';

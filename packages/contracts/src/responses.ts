@@ -7,7 +7,7 @@ import { CarePolicySchema, CareItemSchema, CareViewSchema } from './care.js';
 import { AiConfigLocksSchema, ConfigChangeRecordSchema, ModelPricingViewSchema, UiThemePreferencesSchema, UsageTodaySchema } from './configure.js';
 import { SelfEvolutionApplyResultSchema, SelfEvolutionRollbackResultSchema, SelfEvolutionViewSchema } from './evolve.js';
 import { OnboardingViewSchema } from './profile.js';
-import { GrowthEditorSchema, GrowthSaveResultSchema, GrowthPageSchema } from './growth-review.js';
+import { CharacterSchema, GrowthEditorSchema, GrowthSaveResultSchema, GrowthPageSchema } from './growth-review.js';
 import {
   ActivityReviewSchema,
   BriefingCardSchema,
@@ -27,6 +27,7 @@ export const FocusSchema = z.strictObject({ "completed_count": z.number().option
 export const responseSchemas = {
   "profile.onboarding.get": OnboardingViewSchema,
   "profile.onboarding.save": OnboardingViewSchema,
+  "growth.character": CharacterSchema.nullable(),
   "growth.get": GrowthEditorSchema.nullable(),
   "growth.save": GrowthSaveResultSchema,
   "growth.list": GrowthPageSchema,

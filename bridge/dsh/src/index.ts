@@ -261,7 +261,7 @@ export async function apply(ctx: Context): Promise<void> {
             changes: {
               type: 'object',
               properties: {
-                atmosphere_id: { type: 'string', enum: ['golden', 'snow', 'mirror', 'afterglow', 'galaxy'] },
+                atmosphere_id: { type: 'string', enum: ['paper', 'golden', 'snow', 'mirror', 'afterglow', 'galaxy'] },
                 theme_intensity: { type: 'number', minimum: 0, maximum: 1 },
                 pet_sprite: { type: 'string', enum: ['skadi-v2', 'skadi', 'custom'] },
                 pet_scale: { type: 'number', minimum: 0.5, maximum: 2 },

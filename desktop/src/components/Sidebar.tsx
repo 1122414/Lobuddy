@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ChatSession, CompanionPreferences, UsageToday } from '../../../shared/desktop-protocol';
+import type { AtmosphereId, ChatSession, CompanionPreferences, UsageToday } from '../../../shared/desktop-protocol';
 import { request } from '../api';
 import { activeAtmosphere, ATMOSPHERE_THEMES, readUiThemePrefs, subscribeUiPrefs, writeUiThemePrefs } from '../theme';
 import { CompanionAvatar } from './CompanionAvatar';
@@ -125,7 +125,7 @@ export function Sidebar({
     const next = writeUiThemePrefs({ atmosphereId: nextTheme.id });
     setUiPrefs(next);
     void request('config.ui.set', {
-      atmosphere_id: next.atmosphereId as 'golden' | 'snow' | 'mirror' | 'afterglow' | 'galaxy',
+      atmosphere_id: next.atmosphereId as AtmosphereId,
       intensity: next.intensity,
     }).catch(() => undefined);
   };
@@ -282,7 +282,7 @@ export function Sidebar({
             title="唤起快速聊天"
             onClick={() => { void window.lobuddy?.windowAction('chat'); }}
           >
-            <Icon name="sparkles" size={15} />
+            <Icon name="quick" size={15} />
           </button>
           <button
             type="button"
@@ -470,7 +470,15 @@ export function Sidebar({
         </div>
       )}
 
-      <div className="sidebar-usage-slot">
+      <div className="sidebar-footer">
+        <button
+          type="button"
+          className={`footer-nav-btn ${space === 'settings' ? 'selected' : ''}`}
+          onClick={() => onPage('settings')}
+        >
+          <Icon name="settings" size={17} />
+          <span>设置</span>
+        </button>
         <button
           type="button"
           className="sidebar-usage-card"
@@ -480,7 +488,8 @@ export function Sidebar({
             : '点击查看今日 Token 消耗与模型人民币定价'}
         >
           <div className="sidebar-usage-top">
-            <span className="sidebar-usage-label">
+            <Icon name="coins" size={15} />
+            <span className="quiet-label">
               今日消耗
               {todayUsage?.active_multiplier !== null && todayUsage?.active_multiplier !== undefined && todayUsage.active_multiplier < 1 && (
                 <span className="sidebar-usage-discount">
@@ -488,7 +497,7 @@ export function Sidebar({
                 </span>
               )}
             </span>
-            <strong className="sidebar-usage-cost">
+            <strong className={todayUsage?.cost_cny === 0 ? 'quiet-label' : 'sidebar-usage-cost'}>
               {!todayUsage
                 ? '—'
                 : todayUsage.cost_cny === null
@@ -502,40 +511,10 @@ export function Sidebar({
                         : `¥${todayUsage.cost_cny.toFixed(1)}`}
             </strong>
           </div>
-          <div className="sidebar-usage-meta">
-            <span>
-              {!todayUsage
-                ? '0 tok'
-                : todayUsage.total_tokens >= 1_000_000
-                  ? `${(todayUsage.total_tokens / 1_000_000).toFixed(2)}M tok`
-                  : todayUsage.total_tokens >= 1_000
-                    ? `${(todayUsage.total_tokens / 1_000).toFixed(1)}k tok`
-                    : `${todayUsage.total_tokens} tok`}
-            </span>
-            <span className="sidebar-usage-cache">
-              {todayUsage && todayUsage.input_tokens > 0
-                ? `缓存 ${Math.round(todayUsage.cache_hit_rate * 100)}%`
-                : '缓存 0%'}
-            </span>
-          </div>
-          <div className="sidebar-usage-bar" aria-hidden="true">
-            <span style={{ width: `${todayUsage && todayUsage.input_tokens > 0 ? Math.min(100, Math.round(todayUsage.cache_hit_rate * 100)) : 0}%` }} />
-          </div>
         </button>
-      </div>
-
-      <div className="sidebar-footer">
-        <button
-          type="button"
-          className={`footer-nav-btn ${space === 'settings' ? 'selected' : ''}`}
-          onClick={() => onPage('settings')}
-        >
-          <Icon name="settings" size={17} />
-          <span>设置</span>
-        </button>
-        <div className="connection" role="status">
+        <div className="connection" role="status" title={connected ? '服务已连接' : '服务未连接'}>
           <span className={connected ? 'dot connected' : 'dot'} />
-          <span>{connected ? '服务已连接' : '服务未连接'}</span>
+          <span className={connected ? 'quiet-label' : undefined}>{connected ? '服务已连接' : '服务未连接'}</span>
         </div>
       </div>
     </aside>

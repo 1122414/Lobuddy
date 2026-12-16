@@ -47,6 +47,13 @@ export const GrowthEditorSchema = z.strictObject({
   suggested_topic:field(0,32), enabled:z.boolean(), entry:GrowthEntrySchema.nullable(),
 });
 export type GrowthEditor = z.infer<typeof GrowthEditorSchema>;
+export const CharacterQuerySchema = z.strictObject({ session_id:field(1,128).optional() });
+export const CharacterSchema = z.strictObject({
+  manner:z.enum(['craft','explore','test','quiet']).nullable(),
+  interest:z.enum(['drawing','writing','making','collecting']).nullable(),
+}).refine(value => Boolean(value.manner || value.interest));
+export type Character = z.infer<typeof CharacterSchema>;
+
 export const GrowthListSchema = z.strictObject({
   offset:z.number().int().safe().nonnegative().default(0), limit:z.number().int().min(1).max(50).default(12),
 });

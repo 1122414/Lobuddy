@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { CompanionPreferences } from '../../../shared/desktop-protocol';
+import type { AtmosphereId, CompanionPreferences } from '../../../shared/desktop-protocol';
 import type { PetTypingState, WindowStatus } from '../../../shared/desktop-api';
 import { errorText, request } from '../api';
 import { PET_ACTIVITY_LABELS, PetDeskKeyboard, PetSprite, TYPING_TIER_LABELS, useCompanion, type PetActivity } from '../companion';
@@ -106,7 +106,7 @@ export function CompanionPanel() {
     const next = writeUiThemePrefs(patch);
     setUiPrefs(next);
     applyThemeTokens(next);
-    void request('config.ui.set', { atmosphere_id: next.atmosphereId as 'golden' | 'snow' | 'mirror' | 'afterglow' | 'galaxy', intensity: next.intensity }).catch(() => undefined);
+    void request('config.ui.set', { atmosphere_id: next.atmosphereId as AtmosphereId, intensity: next.intensity }).catch(() => undefined);
     if (patch.atmosphereId) {
       const picked = ATMOSPHERE_THEMES.find(item => item.id === patch.atmosphereId);
       if (picked) {
@@ -206,8 +206,8 @@ export function CompanionPanel() {
   const autoIs8x11 = Boolean(imageDims && isCodex8x11Atlas(imageDims.width, imageDims.height));
 
   return (
-    <PageShell title="让陪伴更像你喜欢的样子" description="支持自由切换桌宠外观、动画精灵图与全局主题皮肤；性格从你们的相处中慢慢形成。">
-      <Card title="界面主题" description="取自油画般的情绪光影：暗处安放文字，光晕留在边角。切换后所有窗口即时生效。">
+    <PageShell title="外观">
+      <Card title="界面主题">
         <div className="atmosphere-grid" role="group" aria-label="界面主题">
           {ATMOSPHERE_THEMES.map(theme => {
             const active = uiPrefs.atmosphereId === theme.id;
@@ -235,7 +235,7 @@ export function CompanionPanel() {
           })}
         </div>
         <div className="rows">
-          <Row label={<>光晕强度 · {Math.round(uiPrefs.intensity * 100)}%</>} hint="100% 是当前主题在保证文字清晰可读前提下的最亮光晕；调低则更安静。">
+          <Row label={<>光晕强度 · {Math.round(uiPrefs.intensity * 100)}%</>}>
             <input
               type="range"
               aria-label="光晕强度"

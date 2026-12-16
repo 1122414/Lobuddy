@@ -1,5 +1,13 @@
 import {
+  ArrowUp,
   Bell,
+  Coins,
+  Footprints,
+  GitCompareArrows,
+  Pause,
+  PencilLine,
+  Play,
+  MessageSquareMore,
   BookOpen,
   Brain,
   Check,
@@ -24,7 +32,6 @@ import {
   Paperclip,
   Plus,
   Search,
-  SendHorizontal,
   Settings,
   SlidersHorizontal,
   Sparkles,
@@ -39,6 +46,13 @@ import {
 } from 'lucide-react';
 
 export type IconName =
+  | 'steps'
+  | 'compare'
+  | 'pause'
+  | 'pencil'
+  | 'play'
+  | 'coins'
+  | 'quick'
   | 'mic'
   | 'companionship'
   | 'close'
@@ -90,7 +104,14 @@ const icons: Record<IconName, LucideIcon> = {
   chat: MessageCircle,
   tasks: CheckCircle2,
   plus: Plus,
-  send: SendHorizontal,
+  send: ArrowUp,
+  quick: MessageSquareMore,
+  coins: Coins,
+  steps: Footprints,
+  compare: GitCompareArrows,
+  pause: Pause,
+  pencil: PencilLine,
+  play: Play,
   work: Workflow,
   stop: Square,
   memory: Brain,

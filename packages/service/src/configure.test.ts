@@ -153,7 +153,7 @@ test('lobuddy_settings_read exposes non-secret state without leaking credentials
       appearance: { atmosphere_id: string; theme_intensity: number };
       companionship: { do_not_disturb: boolean };
     };
-    assert.equal(parsed.appearance.atmosphere_id, 'galaxy');
+    assert.equal(parsed.appearance.atmosphere_id, 'paper');
     assert.equal(parsed.appearance.theme_intensity, 0.8);
     assert.equal(parsed.companionship.do_not_disturb, false);
   } finally {
@@ -220,7 +220,7 @@ test('Tier 1 chat-to-configure applies live without approval, emits config.chang
     assert.notEqual(reverted.record.reverted_at, null);
 
     // All domains atomically restored
-    assert.deepEqual(await f.call('config.ui.get', {}), { atmosphere_id: 'galaxy', intensity: 0.8 });
+    assert.deepEqual(await f.call('config.ui.get', {}), { atmosphere_id: 'paper', intensity: 0.8 });
     assert.equal((await f.call('companion.get', {})).scale, 1);
     assert.equal((await f.call('companionship.get', {})).do_not_disturb, false);
     assert.equal((await f.call('settings.get', {})).values.focus_default_minutes, 25);

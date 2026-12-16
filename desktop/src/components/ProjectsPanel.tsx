@@ -12,11 +12,13 @@ const PROJECT_COLORS = ['#60a5fa', '#34d399', '#a78bfa', '#f59e0b', '#f472b6'];
 export function ProjectSelector({
   sessionId,
   connected = true,
+  onBind,
   inline = false,
   compact = false,
 }: {
   sessionId: string;
   connected?: boolean;
+  onBind?: (projectId:string)=>void;
   inline?: boolean;
   compact?: boolean;
 }) {
@@ -37,19 +39,21 @@ export function ProjectSelector({
         if (alive) {
           setProjects(values);
           setSelected(bound.project_id);
+          onBind?.(bound.project_id);
           setRevision(bound.revision);
           setError('');
         }
       })
       .catch(e => { if (alive) setError(errorText(e)); });
     return () => { alive = false; };
-  }, [sessionId, connected]);
+  }, [sessionId, connected,onBind]);
 
   const bind = (id: string) => {
     void request('project.bind', { session_id: sessionId, project_id: id, revision })
       .then(value => {
         setRevision(value.revision);
         setSelected(id);
+        onBind?.(id);
         setError('');
         setOpen(false);
       })
@@ -70,7 +74,7 @@ export function ProjectSelector({
           onClick={() => setOpen(v => !v)}
         >
           <Icon name="projects" size={14} />
-          {!compact && <span>{current ? current.name : '项目'}</span>}
+          {!compact && current && <span>{current.name}</span>}
           {compact && current && <span className="project-pill-name">{current.name}</span>}
         </button>
         {open && (

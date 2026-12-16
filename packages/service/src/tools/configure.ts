@@ -43,6 +43,7 @@ import { Preferences } from '../storage/preferences.js';
 const AI_LOCKS_KEY = 'ai_config_locks';
 
 export const ATMOSPHERE_THEMES_META: Record<string, { name: string; scheme: 'dark' | 'light'; accent: string; side: string }> = {
+  paper: { name: '纸庭', scheme: 'light', accent: '#246452', side: '#f0f0e9' },
   golden: { name: '金羽 · 安生', scheme: 'dark', accent: '#f0c340', side: '#1a140c' },
   snow: { name: '冬雪 · 孤途', scheme: 'dark', accent: '#7ea6ff', side: '#0f141e' },
   mirror: { name: '倒影 · 幽镜', scheme: 'dark', accent: '#52d4ff', side: '#081a33' },

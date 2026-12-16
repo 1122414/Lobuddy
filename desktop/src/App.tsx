@@ -51,6 +51,7 @@ function normalizePage(page: Page): Page {
 
 export function App() {
   const state = useDesktop();
+  const [deskProject,setDeskProject] = useState('');
   const companion = useCompanion();
   const [page, setPage] = useState<Page>('chat');
   const [editingOnboarding, setEditingOnboarding] = useState(false);
@@ -224,6 +225,7 @@ export function App() {
                 </div>
               ) : (
                 <Conversation
+                  deskProject={deskProject}
                   sessionId={state.selected}
                   messages={state.messages}
                   tasks={state.tasks.filter(task => task.session_id === state.selected)}
@@ -238,7 +240,7 @@ export function App() {
               key={state.selected}
               disabled={!state.connected}
               onSend={state.send}
-              projectSlot={<ProjectSelector inline sessionId={state.selected} connected={state.connected} />}
+              projectSlot={<ProjectSelector inline onBind={setDeskProject} sessionId={state.selected} connected={state.connected} />}
             />
           </div>
         ) : page === 'companionship' ? (

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { GrowthApproach, GrowthEntry, GrowthPage } from '../../../shared/desktop-protocol';
+import type { Character, GrowthApproach, GrowthEntry, GrowthPage } from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
-import { Icon } from './Icon';
+import { Icon,type IconName } from './Icon';
 
 const approach: Record<GrowthApproach,string> = {
   guide: '拆成小步', hint: '给条线索', review: '留出尝试空间', deliver: '直接给结果',
@@ -11,7 +11,16 @@ const approach: Record<GrowthApproach,string> = {
   resume: '待续', retain: '已选定', close: '已完成', pause: '搁置',
 };
 
-export function GrowthDialog({ onClose }: { onClose: () => void }) {
+const markers:Record<GrowthApproach,IconName> = {
+  guide:'steps',hint:'compass',review:'pencil',deliver:'tasks',listen:'companionship',counterpoint:'compare',
+  inspect:'pencil',diagnose:'search',compare:'compare',report:'tasks',concise:'target',
+  resume:'play',retain:'check',close:'tasks',pause:'pause',
+};
+const interests = { drawing:'画小景', writing:'写故事', making:'做小玩意', collecting:'收集小物' };
+const manners = { craft:'爱琢磨细节', explore:'爱试新路', test:'喜欢先动手', quiet:'喜欢留白' };
+
+export function GrowthDialog({ onClose,sessionId }: { onClose: () => void; sessionId?:string }) {
+  const [character,setCharacter] = useState<Character|null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const [page, setPage] = useState<GrowthPage>();
   const [offset, setOffset] = useState(0);
@@ -31,13 +40,17 @@ export function GrowthDialog({ onClose }: { onClose: () => void }) {
     setPage(undefined);
     setConfirming('');
     if (dialog.current) dialog.current.scrollTop = 0;
-    void request('growth.list', { offset, limit }).then(result => {
+    void Promise.all([
+      request('growth.list', { offset, limit }),
+      request('growth.character', sessionId ? {session_id:sessionId} : {}).catch(()=>null),
+    ]).then(([result,portrait]) => {
       if (!alive) return;
+      setCharacter(portrait);
       if (!result.entries.length && offset > 0) setOffset(offset - limit);
       else setPage(result);
     }).catch(reason => { if (alive) setError(errorText(reason)); });
     return () => { alive = false; };
-  }, [offset,refresh]);
+  }, [offset,refresh,sessionId]);
 
   const forget = async ({ turn_id,revision }: GrowthEntry) => {
     setBusy(true);
@@ -60,6 +73,10 @@ export function GrowthDialog({ onClose }: { onClose: () => void }) {
       </header>
       {error && <p className="error" role="alert">{error}</p>}
       {!page && !error && <p role="status">读取中…</p>}
+      {page?.enabled && character && <div className="character-line">
+        <Icon name="compass" size={16} />
+        {[character.interest && interests[character.interest],character.manner && manners[character.manner]].filter(Boolean).join(' · ')}
+      </div>}
       {page && !page.entries.length && <p className="quiet">暂无记录</p>}
       {page?.entries.map(entry => (
         <details key={entry.turn_id} className="growth-row" onToggle={e => {
@@ -68,11 +85,13 @@ export function GrowthDialog({ onClose }: { onClose: () => void }) {
           <summary>
             <Icon name="chevron-right" size={14} />
             <span>{entry.topic}</span>
-            <small>{approach[entry.approach]}</small>
+            <small title={approach[entry.approach]} role="img" aria-label={approach[entry.approach]}>
+              <Icon name={markers[entry.approach]} size={16} />
+            </small>
             <time dateTime={entry.occurred_at}>{entry.occurred_at.slice(0,10).replaceAll('-','/')}</time>
           </summary>
           <div className="growth-detail">
-            {entry.project_name && <small>{entry.project_name}</small>}
+            <small>{[entry.project_name,approach[entry.approach]].filter(Boolean).join(' · ')}</small>
             {entry.note && <p>{entry.note}</p>}
             {entry.habit && <p>{entry.habit.description}</p>}
             {confirming === entry.turn_id ? (

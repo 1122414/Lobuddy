@@ -76,6 +76,11 @@ async function surface(app, name) {
     const env = { PATH:process.env.PATH, HOME:root, TMPDIR:tmpdir(), LOBUDDY_DATA_DIR:data,
       LOBUDDY_WORKSPACE:workspace, LOBUDDY_DISABLE_UPDATE_CHECK:'1' };
     for (const key of SECRET_FIELDS) env[key.toUpperCase()] = 'isolated-no-provider';
+    const rendererIssues = [];
+    const watch = page => {
+      page.on('pageerror',error => rendererIssues.push(error.name));
+      page.on('console',entry => { if (entry.type() === 'error') rendererIssues.push('console-error'); });
+    };
     const launch = async () => {
       const options = packaged
         ? { executablePath:join(target,'Contents/MacOS/Lobuddy'),args:[`--user-data-dir=${join(root,'electron')}`] }
@@ -83,7 +88,9 @@ async function surface(app, name) {
       // An unsigned test build must not ask to create an item in the user's login keychain.
       app = await electron.launch({ ...options, args:[...options.args, '--use-mock-keychain'], env, timeout:30000 });
       const page = await surface(app,'manage');
+      watch(page);
       page.setDefaultTimeout(12000);
+      assert.equal(await page.title(),'Lobuddy');
       await page.getByText('服务已连接', { exact:true }).waitFor();
       await page.getByRole('textbox',{ name:'消息',exact:true }).waitFor();
       return page;
@@ -110,6 +117,8 @@ async function surface(app, name) {
     assert.equal((await call('service.health')).model_configured, false);
     const pet = await surface(app,'pet');
     await assert.rejects(pet.evaluate(() => window.lobuddy.request('growth.list', {}, crypto.randomUUID())), /main window/);
+    await assert.rejects(pet.evaluate(() => window.lobuddy.request('growth.character', {}, crypto.randomUUID())), /main window/);
+    assert.equal((await call('config.ui.get')).atmosphere_id,'paper');
     stage = 'quiet chat';
     const latest = page.getByText('可以先看标题和正文的左边缘，再看留白。',{exact:true});
     await latest.waitFor();
@@ -129,7 +138,25 @@ async function surface(app, name) {
     await page.getByRole('group',{name:'快捷开场'}).waitFor();
     assert.equal(await page.locator('.empty-friend-hero p').count(),0);
     assert.equal(await button('专注 25 分钟').getAttribute('title'),'陪我专注 25 分钟');
+    await page.locator('[data-atmosphere="paper"] .desk-corner').waitFor();
+    assert.ok(await page.locator('.desk-corner').evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return document.elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2)?.closest('button')===node &&
+        node.closest('.conversation').scrollWidth <= node.closest('.conversation').clientWidth;
+    }));
     await snapshot('empty');
+    await button('查看相处记录').click();
+    await dialog().getByText('海报排版',{exact:true}).waitFor();
+    await checkBounds();
+    await page.keyboard.press('Escape');
+    await dialog().waitFor({state:'detached'});
+    await page.getByRole('button',{name:'后台任务',exact:true}).click();
+    assert.equal(await button('后台任务').getAttribute('aria-pressed'),'true');
+    await button('聊天').click();
+    await button('本次关联项目').click();
+    await page.getByRole('dialog',{name:'选择关联项目'}).waitFor();
+    await button('本次关联项目').click();
+    assert.equal(await button('发送').isDisabled(),true);
     stage = 'model setup without overlay';
     const settings = page.getByText('常用设置',{exact:true});
     await button('配置模型').click();
@@ -137,6 +164,7 @@ async function surface(app, name) {
     await button('对话').click();
     await button('唤起快速聊天').click();
     const quick = await surface(app,'quick');
+    watch(quick);
     quick.setDefaultTimeout(10000);
     const setup = quick.getByRole('button',{name:'配置模型',exact:true});
     await setup.waitFor();
@@ -217,6 +245,44 @@ async function surface(app, name) {
     const profile = (await call('profile.onboarding.get')).profile;
     assert.equal(profile.user_bio,'');
     assert.equal(profile.persona_note,'温和');
+    stage = 'character and theme persistence';
+    await call('config.ui.set',{ atmosphere_id:'galaxy',intensity:0.4 });
+    await app.close(); app = undefined;
+    const seed = new Store(join(data,'lobuddy.db'));
+    try {
+      const repo = new TurnRepository(seed);
+      const writer = new MemoryWriteGateway(new MemoryRepository(seed),() => {});
+      for (const [i,topic] of ['海报排版','封面设计','插画配色'].entries()) {
+        const {state} = repo.submit('sketch-'+i,TurnSendSchema.parse({session_id:session,text:'我做了一版'+topic+'。'}));
+        const day = new Date(Date.now()-(6-i)*86400000).toISOString().slice(0,10)+'T15:00:00';
+        state.status = 'completed'; state.output_text = '先看留白。';
+        repo.save(state); repo.saveReply(state);
+        seed.run('UPDATE chat_message SET created_at=? WHERE id IN (?,?)',day,state.turn_id,state.turn_id+'-reply');
+        writer.saveGrowth({turn_id:state.turn_id,revision:1,project_id:'',occurred_at:day,topic,outcome:'draft',note:''});
+      }
+    } finally { seed.close(); }
+    page = await launch();
+    await page.locator('html[data-atmosphere="galaxy"]').waitFor({state:'attached'});
+    await button('新对话').click();
+    await page.locator('.desk-corner[data-interest="drawing"][data-manner="craft"]').waitFor();
+    await snapshot('night');
+    await call('config.ui.set',{atmosphere_id:'paper',intensity:0.8});
+    await page.locator('[data-atmosphere="paper"] .desk-corner[data-interest="drawing"]').waitFor();
+    await snapshot('studio');
+    await button('查看相处记录').click();
+    await dialog().getByText('画小景 · 爱琢磨细节').waitFor();
+    await checkBounds();
+    await snapshot('character');
+    await dialog().locator('details').filter({hasText:'插画配色'}).locator('summary').click();
+    await button('忘记').click();
+    await button('确认忘记').click();
+    await dialog().getByText('插画配色',{exact:true}).waitFor({state:'detached'});
+    await dialog().getByText('封面设计',{exact:true}).waitFor();
+    assert.equal(await call('growth.character'),null);
+    assert.equal(await dialog().locator('.character-line').count(),0);
+    await button('关闭相处记录').click();
+    await page.locator('.desk-corner:not([data-interest])').waitFor();
+    assert.deepEqual(rendererIssues,[]);
     console.log('PASS native growth: quiet chat, compact layout, verified work without review, private history, legacy notes, restart, forget and linked profile');
   } catch (error) {
     console.error('Native growth stopped at', stage, error.name, String(error.message).split('\n').slice(0,4).join('\n'));

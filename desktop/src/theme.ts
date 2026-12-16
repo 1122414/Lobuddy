@@ -1,3 +1,5 @@
+import type { AtmosphereId } from '../../shared/desktop-protocol';
+
 export interface AtmosphereGlow {
   at: string;
   size: string;
@@ -6,7 +8,7 @@ export interface AtmosphereGlow {
 }
 
 export interface AtmosphereTheme {
-  id: string;
+  id: AtmosphereId;
   name: string;
   motto: string;
   description: string;
@@ -33,6 +35,31 @@ export interface AtmosphereTheme {
 }
 
 export const ATMOSPHERE_THEMES: AtmosphereTheme[] = [
+  {
+    id: 'paper',
+    name: '纸庭',
+    motto: '窗边小坐',
+    description: '纸白与松绿',
+    scheme: 'light',
+    motion: 'still',
+    palette: {
+      bg: '#fbfaf6',
+      surface: '#ffffff',
+      surfaceAlpha: 0.98,
+      subtle: '#eeefe9',
+      side: '#f0f0e9',
+      text: '#202d28',
+      textSecondary: '#42564e',
+      muted: '#576960',
+      accent: '#246452',
+      accentEnd: '#246452',
+      danger: '#aa3929',
+      success: '#2a694d',
+      warning: '#8c510b',
+    },
+    glows: [{ at:'62% 3%', size:'80% 66%', color:'#fff1d3', alpha:0.22 }],
+    particles: { colors:['#f8f4dc'], alpha:0, count:0, maxSize:1, seed:17 },
+  },
   {
     id: 'golden',
     name: '金羽 · 安生',
@@ -213,11 +240,11 @@ const CHANGE_EVENT = 'lobuddy-ui-prefs-changed';
 export function readUiThemePrefs(): UiThemePrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || '{}') as Partial<UiThemePrefs>;
-    const atmosphereId = ATMOSPHERE_THEMES.some(item => item.id === raw.atmosphereId) ? String(raw.atmosphereId) : 'galaxy';
+    const atmosphereId = ATMOSPHERE_THEMES.some(item => item.id === raw.atmosphereId) ? String(raw.atmosphereId) : 'paper';
     const intensity = typeof raw.intensity === 'number' && Number.isFinite(raw.intensity) ? Math.max(0, Math.min(1, raw.intensity)) : DEFAULT_INTENSITY;
     return { atmosphereId, intensity };
   } catch {
-    return { atmosphereId: 'galaxy', intensity: DEFAULT_INTENSITY };
+    return { atmosphereId: 'paper', intensity: DEFAULT_INTENSITY };
   }
 }
 
@@ -458,7 +485,7 @@ function particleLayer(theme: AtmosphereTheme, count: number, sizeScale: number,
     const a = alpha * (0.4 + random() * 0.6);
     dots.push(`radial-gradient(circle at ${x}% ${y}%, ${rgba(color, a)} 0, ${rgba(color, a * 0.3)} ${radius}px, transparent ${(Number(radius) * 2.4).toFixed(2)}px)`);
   }
-  return dots.join(', ');
+  return dots.join(', ') || 'none';
 }
 
 /** Full-window brush strokes (never tiled, so no seams) over a fine tiled grain; peak alpha stays within TEXTURE_ALPHA. */
@@ -539,7 +566,7 @@ export function readableOn(hex: string): string {
 }
 
 export function activeAtmosphere(prefs: UiThemePrefs = readUiThemePrefs()): AtmosphereTheme {
-  return ATMOSPHERE_THEMES.find(item => item.id === prefs.atmosphereId) || ATMOSPHERE_THEMES[ATMOSPHERE_THEMES.length - 1];
+  return ATMOSPHERE_THEMES.find(item => item.id === prefs.atmosphereId) || ATMOSPHERE_THEMES[0];
 }
 
 /** Slider position (0..1) mapped onto the strongest glow this theme can carry while every reading pair passes. */

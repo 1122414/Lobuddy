@@ -7,6 +7,7 @@ const { tmpdir } = require('node:os');
 const { join, resolve } = require('node:path');
 const { spawnSync } = require('node:child_process');
 const live = process.argv.includes('--live-pair');
+const choice = process.argv.includes('--choice');
 let phase = 'start', attempted = 0;
 
 function launch() {
@@ -14,7 +15,7 @@ function launch() {
   try {
     mkdirSync(join(home,'profile'));
     const child = spawnSync(require('electron'),[__filename,'--use-mock-keychain','--user-data-dir='+join(home,'profile'),
-      ...(live ? ['--live-pair'] : [])],{
+      ...(live ? ['--live-pair'] : []),...(choice ? ['--choice'] : [])],{
       env:{...process.env,LOBUDDY_TEST_HISTORY_HOME:home,LOBUDDY_DATA_DIR:join(home,'data'),LOBUDDY_WORKSPACE:join(home,'work')},
       stdio:['ignore','inherit','ignore'], timeout:180000,
     });
@@ -81,14 +82,19 @@ async function run(app) {
       return companion.care.knowledge.growthContext(state);
     };
     phase = 'synthetic-evidence';
-    const question = '接着昨天的来吧。';
+    const question = choice ? '今天有空，你自己最想试着做点什么？' : '接着昨天的来吧。';
     const fresh = await context(question);
     assert.equal(fresh,'');
     for (const days of [90,48,23]) await remember(days,'我做了一版海报排版，请看看。');
-    await remember(2,'海报排版，因为背景太暗，我决定用暖色底。');
-    await remember(1,'海报排版，还差标题字距。');
+    if (choice) {
+      await remember(2,'我做了一版封面设计。');
+      await remember(1,'我做了一版插画配色。');
+    } else {
+      await remember(2,'海报排版，因为背景太暗，我决定用暖色底。');
+      await remember(1,'海报排版，还差标题字距。');
+    }
     const known = await context(question);
-    for (const fact of ['标题字距','暖色底','背景太暗','逐渐养成']) assert.ok(known.includes(fact),fact);
+    for (const fact of choice ? ['偏爱画小景','把细节做好'] : ['标题字距','暖色底','背景太暗','逐渐养成']) assert.ok(known.includes(fact),fact);
     console.log('synthetic comparison ready', question);
     if (!live) return;
     for (const [label,extra] of [['fresh',fresh],['familiar',known]]) {

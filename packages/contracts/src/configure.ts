@@ -4,11 +4,11 @@ import { unicodeString } from './values.js';
 const text = (max: number, min = 1) => unicodeString({ min, max });
 const JsonValueSchema = z.json();
 
-export const AtmosphereIdSchema = z.enum(['golden', 'snow', 'mirror', 'afterglow', 'galaxy']);
+export const AtmosphereIdSchema = z.enum(['paper', 'golden', 'snow', 'mirror', 'afterglow', 'galaxy']);
 export type AtmosphereId = z.infer<typeof AtmosphereIdSchema>;
 
 export const UiThemePreferencesSchema = z.strictObject({
-  atmosphere_id: AtmosphereIdSchema.default('galaxy'),
+  atmosphere_id: AtmosphereIdSchema.default('paper'),
   intensity: z.number().min(0).max(1).default(0.8),
 });
 export type UiThemePreferences = z.infer<typeof UiThemePreferencesSchema>;

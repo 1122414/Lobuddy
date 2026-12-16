@@ -23,3 +23,4 @@ export * from './skills.js';
 export * from './growth-review.js';
 export * from './growth-observation.js';
 export * from './continuity.js';
+export * from './character.js';
