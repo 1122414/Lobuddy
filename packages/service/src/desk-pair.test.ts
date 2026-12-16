@@ -14,11 +14,11 @@ import { KnowledgeService } from './knowledge/service.js';
 import { runtimeSettings } from './config/settings.js';
 
 const id = (n: number) => createHash('sha256').update(String(n)).digest('hex');
-function fixture(t: TestContext) {
+function fixture(t: TestContext, clock = Date.now()) {
   const root = mkdtempSync('/tmp/lobuddy-friend-'), data = join(root,'data'), workspace = join(root,'workspace');
   mkdirSync(workspace);
   let store: Store, learning: LearningRepository, knowledge: KnowledgeService;
-  let clock = Date.now(), headroom = true, social = true;
+  let headroom = true, social = true;
   const calls: string[] = [];
   const policy = LearningPolicySchema.parse({ enabled: true,daily_calls: 30, daily_input_tokens: 160000,daily_output_tokens: 20000 });
   const open = (create: boolean) => {
@@ -87,7 +87,7 @@ test('two distinct perspectives survive restart, a deleted memory stops contribu
 });
 
 test('no implicit retries or added speakers after timeout, malformed output, or simultaneous events',async t => {
-  const f = fixture(t);
+  const f = fixture(t, new Date(2026, 0, 15, 10).getTime());
   const pair = new DeskPair({...f.options,analyze:async () => { throw Error('timeout'); }});
   const rows = await Promise.allSettled(Array.from({length:100},()=>pair.handle(f.meet(),f.signal)));
   assert.equal(rows.filter(row => row.status === 'rejected').length,1);
@@ -102,6 +102,20 @@ test('no implicit retries or added speakers after timeout, malformed output, or 
   }
   assert.equal(DeskRequest.safeParse({...f.direct(3),turns:[{from:'fish',text:'private'}]}).success,false);
   assert.equal(await again.handle({...f.meet(),at:f.now()-181000},f.signal),null);
+});
+
+test('midnight resets the local day but preserves the rolling social budget', async t => {
+  const f = fixture(t, new Date(2026, 0, 15, 22).getTime());
+  const pair = new DeskPair({...f.options,analyze:async () => { throw Error('timeout'); }});
+  await assert.rejects(pair.handle(f.meet(),f.signal), /timeout/);
+  assert.equal(f.usage().calls,1);
+  f.advance(5 * 3600_000);
+  assert.equal(f.usage().calls,0);
+  assert.equal(pair.budget.usage().social,1);
+  assert.equal(await pair.handle(f.meet(),f.signal),null);
+  await assert.rejects(pair.handle(f.meet(2),f.signal), /timeout/);
+  assert.equal(f.usage().calls,1);
+  assert.equal(pair.budget.usage().social,2);
 });
 
 test('an invitation depends on the spoken offer in either direction, without a third model call', async t => {

@@ -216,19 +216,24 @@ test('a simulated hour with four independent sockets rotates every pair and leav
     t.mock.timers.tick(250);
     await flush();
   }
-  const finishes = a.history.map(v=>v.scene.moment).filter(m=>m.kind==='finish');
+  // Saving the host's copy emits the same finished scene a second time.
+  const finishes = a.history.map(v=>v.scene.moment)
+    .filter((m,i,steps)=>m.kind==='finish' && steps[i-1]?.kind!=='finish');
   const pairs = new Set(finishes.map(m=>m.lead+':'+m.friend));
   assert.equal(pairs.size,12);
   const residents = [a,b,c,d];
-  for(const p of residents) {
+  for(const [seat,p] of residents.entries()) {
     assert.equal(p.view().role,'home');
     assert.equal(p.view().invitationEnds,0);
     assert.ok(p.saved.length>=6);
+    const expected = finishes.filter(m=>m.lead===seat || m.friend===seat)
+      .map(({piece,detail})=>({piece,detail,with:'visitor'}));
+    assert.deepEqual(p.saved,expected);
   }
   const receipts = ()=>residents.reduce((n,p)=>n+p.saved.length,0);
   for(const p of residents) assert.equal(p.view().scene.members.length,1);
   const count=receipts();
-  assert.equal(count%2,0);
+  assert.equal(count,finishes.length*2);
   t.mock.timers.tick(30_000);await flush();
   assert.equal(receipts(),count);
 });

@@ -1,0 +1,228 @@
+{
+  "scope": "Apple Silicon preview on macOS. Isolated synthetic stores. This is not release, voice or two-machine qualification.",
+  "source": {
+    "continuity": "ce89b74",
+    "character": "9413765",
+    "work_rhythm": "a869786",
+    "courtyard": "372e795"
+  },
+  "build": {
+    "manifest_sha256": "f7c8ed2dc62b19fbfa09aa2b2f2cfdec970ab36992898d71e1f194a7a5f1d92a",
+    "executable_sha256": "d710294414ab780799572512cc02719228da7ff1cee2ad5428308db8c6fb09bf",
+    "entries": 1986,
+    "local_ad_hoc": true,
+    "deep_strict": "passed",
+    "developer_id": false,
+    "notarized": false,
+    "repeat_manifest_and_executable": "identical",
+    "altered_html_on_disposable_clone": "rejected by codesign and package verification",
+    "migration": [
+      "installed_startup_import_preserves_original_and_session_id",
+      "restart_keeps_one_backup_and_original_message_relationship",
+      "bundled_restore_recovers_checksum_verified_legacy_version"
+    ]
+  },
+  "checks": {
+    "npm run check": {
+      "qualification": 3,
+      "contracts": 11,
+      "integration": 379,
+      "bridge": 12,
+      "desktop": 80,
+      "failed": 0,
+      "skipped": 0
+    },
+    "npm run check:retirement": {
+      "ported": 655,
+      "retired": 422,
+      "pending": 0,
+      "meaning": "historical dispositions only"
+    },
+    "npm run test:growth": "passed on the delivered package, simulated pause handoff checked in the development host",
+    "npm run test:courtyard": "passed, two packaged profiles and two additional loopback participants",
+    "budget_day_vs_rolling": [
+      "Asia/Shanghai",
+      "UTC",
+      "America/Los_Angeles",
+      "Pacific/Kiritimati"
+    ],
+    "accelerated_courtyard_hours_with_exact_receipts": 12,
+    "controls": {
+      "isolated_development": "short_check_passed",
+      "synthetic_tasks": 8,
+      "isolated_package_quit": "fault_check_passed",
+      "observed": "app_quit_observed"
+    }
+  },
+  "live_comparison": {
+    "authorized_max_requests": 8,
+    "requests": 6,
+    "synthetic_only": true,
+    "provider_path": "governed DSH",
+    "procedure": "two fresh vs familiar pairs for continuity, one pair for choice, with synthetic evidence on five dates across 90 days",
+    "limitations": "Small behavior sample, no longitudinal human evaluation."
+  },
+  "dated_history": {
+    "hash": "f7c8ed2dc62b19fbfa09aa2b2f2cfdec970ab36992898d71e1f194a7a5f1d92a",
+    "scope": "Synthetic dated chat records and MemoryWriteGateway entries, isolated SQLite, injected enabled settings, local GrowthService only",
+    "status": "passed",
+    "started_at": "2026-12-16T11:19:11.642Z",
+    "synthetic": {
+      "n": 36520,
+      "topics": 252,
+      "days": 3652
+    },
+    "first": {
+      "manner": "craft",
+      "interest": "drawing"
+    },
+    "local_queries": {
+      "named_old": {
+        "n": 30,
+        "median_ms": 4.79,
+        "p95_ms": 5.12
+      },
+      "unrelated": {
+        "n": 30,
+        "median_ms": 4.32,
+        "p95_ms": 4.57
+      },
+      "choice": {
+        "n": 30,
+        "median_ms": 5.44,
+        "p95_ms": 6.39
+      },
+      "portrait": {
+        "n": 30,
+        "median_ms": 0.24,
+        "p95_ms": 0.27
+      }
+    },
+    "recent": {
+      "manner": "explore",
+      "interest": "writing"
+    },
+    "after_removal": {
+      "manner": "craft",
+      "interest": "drawing"
+    },
+    "assertions": [
+      "no implicit recall among competing topics",
+      "explicit old recall with age warning",
+      "opt out suppresses context and character",
+      "forget invalidates pending context and persists over restart",
+      "sixteen recent writing choices displace old drafts",
+      "withdrawal restores evidence-based interest",
+      "sqlite quick_check"
+    ],
+    "ended_at": "2026-12-16T11:19:25.561Z"
+  },
+  "diagnostic": {
+    "scope": "Independent accelerated diagnostic on the signed package. Observed manager DOM counts and application process memory every ten verified tasks. No contribution to the two-hour result.",
+    "status": "short_check_passed",
+    "required_seconds": 800,
+    "tasks": 315,
+    "sample_first": 30,
+    "sample_last": 310,
+    "nodes": [
+      209,
+      209
+    ],
+    "buttons": [
+      39,
+      39
+    ],
+    "main_heap_kib": [
+      26510,
+      54012
+    ],
+    "manager_heap_estimate_kib": [
+      9152,
+      40994
+    ],
+    "orphans": 0
+  },
+  "runtime_scope": "npm run test:soak with relocated packages, isolated profile, 30-second intervals, verified source-digest tasks. No model inference, voice or real work observation. Growth uses the project resourceVerdict window.",
+  "room_scope": "One local Node process per room running packaged Courtyard modules and four separate SQLite stores over loopback in real time. A work must give matching receipts to exactly its two participants. No LAN test.",
+  "signed_preview": {
+    "runtime": {
+      "status": "passed",
+      "observation_started_at": "2026-12-16T11:10:36.311Z",
+      "cleanup_started_at": "2026-12-16T13:10:36.377Z",
+      "wall_seconds_before_cleanup": 7200.066,
+      "required_monotonic_seconds": 7200,
+      "tasks": 240,
+      "max_sample_gap_seconds": 30.11,
+      "suspends": 0,
+      "orphans": 0,
+      "rss_kib": {
+        "mean_samples_21_to_40": 800100,
+        "mean_last_20": 663267.2,
+        "growth": -136832.8,
+        "limit_exclusive": 65536
+      },
+      "input_sha256": "7381b2903abec6e7b43ca3bbfdbebdd90f8c78ef5c21218ba07f0358d3c38534",
+      "events_sha256": "790ef3277def95af8756d247367d7b336920f3b2d2d2d859195cc2258965a0aa"
+    },
+    "courtyard": {
+      "status": "passed",
+      "start": "2026-12-16T11:12:48.191Z",
+      "elapsed_seconds": 3602,
+      "pause_max_ms": 354,
+      "finished": 28,
+      "pairs": 12,
+      "counterproposals": 10,
+      "receipts": [
+        14,
+        14,
+        14,
+        14
+      ],
+      "automatic_close": true,
+      "distinct_kept": [
+        8,
+        12,
+        13,
+        11
+      ],
+      "all_four_reopened": true
+    }
+  },
+  "earlier_preview": {
+    "manifest_sha256": "213eff693d3cc70cc61796c07c0703bb63ba81875351f2cb28b615e9047d95d7",
+    "runtime": {
+      "status": "passed",
+      "observation_started_at": "2026-12-16T10:58:34.145Z",
+      "cleanup_started_at": "2026-12-16T12:58:34.204Z",
+      "wall_seconds_before_cleanup": 7200.059,
+      "required_monotonic_seconds": 7200,
+      "tasks": 240,
+      "max_sample_gap_seconds": 30.17,
+      "suspends": 0,
+      "orphans": 0,
+      "rss_kib": {
+        "mean_samples_21_to_40": 647108.8,
+        "mean_last_20": 703126.4,
+        "growth": 56017.6,
+        "limit_exclusive": 65536
+      },
+      "input_sha256": "c88d8735fa3be38985931576da9d7e645b3ae9fc2093c7cd52c5dc17879671e4",
+      "events_sha256": "ca5d6f51c80b4218f91325ec786bc902ab909320dd940f38e7d7df915f54aba5"
+    },
+    "courtyard": {
+      "status": "passed",
+      "start": "2026-12-16T10:59:41.818Z",
+      "elapsed_seconds": 3601,
+      "pause_max_ms": 370,
+      "finished": 30,
+      "pairs": 12,
+      "counterproposals": 14,
+      "receipts": [
+        15,
+        15,
+        15,
+        15
+      ]
+    }
+  }
+}

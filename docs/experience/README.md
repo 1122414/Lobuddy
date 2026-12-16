@@ -1,6 +1,8 @@
 # Project troubleshooting experience
 
-- 2026-12-16. [Courtyard participation](patterns/courtyard-participation.md) separates visiting, contributing and saving. Includes invitation lifetime, interrupted scenes, a moving delete target and simulated multi-year storage. Repeated loopback and native verification, no cross-machine qualification.
+- 2026-12-16. [Local preview integrity](patterns/native-upgrade-boundaries.md#local-preview-integrity-and-isolation-2026-12-16) covers resource sealing, repeatable CSS and credential isolation. [Two clocks](patterns/typed-advisory-decisions.md#two-residents-using-one-model-2026-12-16) covers the local midnight regression in four time zones. [Long dated history](patterns/task-reward-traits.md#long-dated-history-2026-12-16) checks recall, withdrawal and personality after 36,520 synthetic entries in the packaged service.
+
+- 2026-12-16. [Courtyard participation](patterns/courtyard-participation.md) separates visiting, contributing and saving. Includes invitation lifetime, interrupted scenes, a moving delete target and simulated multi-year storage. Two hour-long loopback rooms, restart and native verification. Cross-machine pairing remains untested.
 
 - 2026-12-16. [Opt-in work rhythm](patterns/proactive-conversation-continuity.md#opt-in-work-rhythm-2026-12-16) covers a click resetting idle time, work draft revalidation, quiet windows and revocation in repeated isolated native runs.
 

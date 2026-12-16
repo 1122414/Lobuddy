@@ -1,10 +1,29 @@
 // Standalone macOS arm64 bundle. Dependencies resolve entirely inside Resources/app.
-const { cpSync,mkdirSync,writeFileSync,readFileSync,existsSync,renameSync,rmSync,symlinkSync }=require('node:fs');
+const { cpSync,mkdirSync,writeFileSync,readdirSync,readFileSync,existsSync,renameSync,rmSync,symlinkSync }=require('node:fs');
 const { dirname,join,resolve }=require('node:path');
-const { execFileSync }=require('node:child_process');
+const { execFileSync,spawnSync }=require('node:child_process');
 const { createHash }=require('node:crypto');
 const desktop=resolve(__dirname,'..'),root=resolve(desktop,'..');
 if(process.platform!=='darwin'||process.arch!=='arm64')throw Error('This package targets macOS arm64');
+
+// Seal only the pinned distribution's linker placeholders. Never replace an
+// identity signature or drop entitlements if Electron's distribution changes.
+function sealLocalBuild(bundle) {
+  const frameworks = join(bundle,'Contents/Frameworks');
+  const nested = readdirSync(frameworks,{withFileTypes:true})
+    .filter(entry=>entry.isDirectory() && /\.(framework|app)$/.test(entry.name))
+    .map(entry=>join(frameworks,entry.name));
+  const codesign = '/usr/bin/codesign';
+  for (const target of [...nested,bundle]) {
+    const {status,stdout,stderr} = spawnSync(codesign,['--display','--entitlements','-','--verbose=2',target],{encoding:'utf8'});
+    if (status!==0 || stdout.length || !/^Signature=adhoc$/m.test(stderr) || !stderr.includes('(adhoc,linker-signed)')) {
+      throw Error('Unexpected signing identity or entitlements in Electron distribution');
+    }
+    execFileSync(codesign,['--force','--sign','-','--timestamp=none',target]);
+  }
+  execFileSync(codesign,['--verify','--deep','--strict',bundle]);
+}
+
 const native=JSON.parse(readFileSync(join(root,'qualification/ts-runtime/native-manifest.json'),'utf8'));
 const assets=join(root,'.local-upgrade/ts-assets');
 if(!existsSync(join(assets,'dsh-runtime')))execFileSync(process.execPath,[join(root,'qualification/ts-runtime/dist/download-assets.js'),assets,'--runtime-only'],{stdio:'inherit',cwd:root});
@@ -54,6 +73,7 @@ let iconFile='electron.icns';
   renameSync(join(staging,'Contents/MacOS/Electron'),join(staging,'Contents/MacOS/Lobuddy'));
   // Verification must succeed before this build replaces Lobuddy.app.
   execFileSync(process.execPath,[join(root,'scripts/ts/verify-package.mjs'),staging,'--write-manifest'],{stdio:'inherit',cwd:root});
+  sealLocalBuild(staging);
   if(existsSync(destination))rmSync(destination,{recursive:true,force:true});
   renameSync(staging,destination);
   writeFileSync(join(releaseDir,'latest.txt'),destination+'\n');console.log(destination);

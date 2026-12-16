@@ -1,5 +1,25 @@
 # Preserve recovery boundaries during native upgrades
 
+## Local preview integrity and isolation (2026-12-16)
+
+For a relocated build, check both the files under `Contents/Resources/app` and macOS resource sealing. The pinned Electron bundle, four nested frameworks and four helper apps each carried an ad hoc linker placeholder without entitlements. Resealing only the outer app left the Electron framework invalid. Follow [Apple's inside-out order](https://developer.apple.com/library/archive/technotes/tn2206/_index.html) after generating the manifest. Reserve `--deep` for verification. Ad hoc signing does not establish a developer identity, notarization or [stable local network consent across builds](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+
+| ID / priority | Problem and evidence | Before | Change | Expected | Risks | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| V1 / high | The old soak fixture supplied four of six credential fields | Predicted fallback to legacy Keychain for a missing value in `migrateCredentials`. No evidence of a real read | Load the target's `SECRET_FIELDS`, isolate home, data, profile and development app path. Use mock Keychain, switch off unrelated collection and wait for the manager URL | Synthetic runs avoid personal credentials and settings | Unwanted credential access vs no coverage of real Keychain behavior | Verified in both entrypoints |
+| V2 / medium | Manifest verification passed while strict macOS validation failed | Observed identifier `Electron`, unbound plist and unsealed resources | In the fresh staging directory only, accept linker placeholders without entitlements. Sign nested bundles first and verify before replacement | Local application identity and sealed contents | Broken seals vs stopping packaging for review when upstream signatures change | Verified on arm64 |
+| V3 / medium | Rebuilding in an isolated tree changed four assets | An HTML file left under `desktop/release` affected the [Tailwind scan](https://tailwindcss.com/docs/detecting-classes-in-source-files) | Limit sources to `desktop/src` and `desktop/index.html` | A previous package cannot change the next UI | Unrelated CSS in the build vs needing explicit sources for future external UI packages | Verified twice |
+
+| ID | Check | Before | Expected | Actual | Status |
+| --- | --- | --- | --- | --- | --- |
+| V1 | `desktop/tests/runtime-soak.cjs` on development and relocated builds | Predicted legacy account fallback, possible selection of the pet window | All accounts supplied, mock switch active, no clipboard or rhythm collection | Both entrypoints verified offline tasks without orphans in short probes. A separate package quit produced `app_quit_observed` | Passed |
+| V2 | `npm run verify:package` and `codesign --verify --deep --strict` on a clone, then append to its HTML | Observed strict failure before modification | Both accept the clean build and reject a modified resource | Both rejected the changed clone and passed on the unchanged delivery. Synthetic v2 migration, restart, restoration and both native UI checks passed | Passed |
+| V3 | In an isolated build without Git ignores, add `tracking-[73px]` under the release directory, rebuild with and without it | Observed CSS size 144,181 → 144,311 bytes | Identical CSS | 134,738 bytes each, byte-identical. Two consecutive signed packages matched on 1,986 manifest entries and the main executable digest | Passed |
+
+### Timed validation
+
+The [two independent relocated runs](../../../reports/2026-12-16_life-verification.json) each completed 240 verified source-digest tasks in 7,200 uninterrupted seconds with zero orphan processes. Both passed the same `resourceVerdict` threshold of less than 65,536 KiB growth from samples 21–40 to the final 20. Intermediate readings moved above and below this threshold. The final differences were +54.7 MiB on the earlier build and −133.6 MiB on the signed build. These observations do not establish that signing affected memory. A separate 800-second diagnostic recorded 209 DOM nodes and 39 buttons at every ten-task sample from task 30 to 310. Short checks, overlapping runs and time spent preparing a profile never add to the acceptance timer. Voice, physical-device and real-account qualification remain separate.
+
 ## Storage v10 and adjacent sources (2026-12-16)
 
 A follow-up like “这样呢？” can depend on both the current exchange and its predecessor. A single pair of message references leaves the learned behavior behind when the earlier exchange is removed. Migration `008-growth-sources` adds nullable links to both preceding messages, with cascade deletion and indexes. Both the read filter and the write gateway honor barriers on all four messages. Backup import checks completion, session, project, adjacency, elapsed time, original subject and the evidence behind checked tasks. A forgotten row keeps its revision and drops its contents and optional links.
@@ -14,7 +34,7 @@ The management window can connect before the pet is observable at its final URL.
 
 When adding a migration, also check `ImportMarkerSchema` in `packages/contracts/src/storage.ts` and repeat the import. The initial v9 backup could be created but the second import rejected its v9 marker. Keep earlier migration SQL byte-identical. The v8 upgrade case in `packages/service/src/storage.test.ts` checks the snapshot and prior fingerprints. The import validator checks turn provenance and empty forgotten records in addition to table shape.
 
-Launching a relocated unsigned build with synthetic credentials timed out in the macOS Keychain authorization path. A separate Chromium profile alone did not isolate this operation. For the two synthetic tests only, use [Electron's mock Keychain test switch](https://releases.electronjs.org/pr/53790) and supply disposable values for all secret fields so legacy account lookup is never needed. Verified in `desktop/tests/package-migration-smoke.cjs` and `desktop/tests/growth-smoke.cjs`. This does not qualify production Keychain access or a real provider.
+Launching a relocated unsigned build with synthetic credentials timed out in the macOS Keychain authorization path. A separate Chromium profile alone did not isolate this operation. For synthetic tests only, use [Electron's mock Keychain test switch](https://releases.electronjs.org/pr/53790) and supply disposable values for all secret fields so legacy account lookup is never needed. Verified in `desktop/tests/package-migration-smoke.cjs` and `desktop/tests/growth-smoke.cjs`. This does not qualify production Keychain access or a real provider.
 
 ## Keep the test owner reachable (2026-12-16)
 

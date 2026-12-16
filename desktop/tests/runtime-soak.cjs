@@ -1,11 +1,12 @@
 // N0: isolated native lifecycle evidence. Run after npm run build.
 const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
-const { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, readFileSync, cpSync, rmSync } = require('node:fs');
+const { mkdtempSync, mkdirSync, writeFileSync, appendFileSync, readFileSync, cpSync, rmSync, symlinkSync } = require('node:fs');
 const { createHash } = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { join, resolve, dirname } = require('node:path');
 const { tmpdir } = require('node:os');
+const { pathToFileURL } = require('node:url');
 const { performance } = require('node:perf_hooks');
 const { readEvents, classify, resourceVerdict, bootstrapSource } = require('./runtime-evidence.cjs');
 
@@ -57,8 +58,14 @@ function processTree(pid) {
     mkdirSync(join(temporary, 'workspace'));
     writeFileSync(join(temporary, 'workspace/note.txt'), '决定：保留来源。\n待办：验证重复运行。');
     const bootstrap = join(temporary, 'bootstrap.cjs');
-    writeFileSync(bootstrap, bootstrapSource({ profile: join(temporary, 'profile'), appPath: join(root, 'desktop'),
-      mainPath: join(root, 'desktop/dist-electron/desktop/electron/main.js'), eventPath }));
+    if (!bundle) {
+      // The development entry also reads .env relative to the application path.
+      const appPath = join(temporary,'app/desktop');
+      cpSync(join(root,'desktop/dist'),join(appPath,'dist'),{recursive:true});
+      symlinkSync(join(root,'packages'),join(temporary,'app/packages'),'dir');
+      writeFileSync(bootstrap,bootstrapSource({ profile:join(temporary,'profile'),appPath,
+        mainPath:join(root,'desktop/dist-electron/desktop/electron/main.js'),eventPath }));
+    }
     let target;
     if (bundle) {
       target = join(temporary, 'Relocated Lobuddy.app');
@@ -66,12 +73,26 @@ function processTree(pid) {
       state.bundle_manifest_sha256 = createHash('sha256').update(readFileSync(join(target,
         'Contents/Resources/app/assets/bundle-manifest.json'))).digest('hex');
     }
-    app = await electron.launch({ ...(target ? { executablePath: join(target, 'Contents/MacOS/Lobuddy'),
-      args: [`--user-data-dir=${join(temporary, 'profile')}`], cwd: temporary } : { args: [bootstrap] }),
-      timeout: 30000, env: { ...(target ? { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, PATH: '/usr/bin:/bin' } : process.env),
-      LOBUDDY_DATA_DIR: join(temporary, 'data'), LOBUDDY_WORKSPACE: join(temporary, 'workspace'),
-      LLM_API_KEY: 'synthetic-unused-test-key', FISH_API_KEY: 'synthetic-unused-test-key',
-      LLM_MULTIMODAL_API_KEY: 'synthetic-unused-test-key', TYPESAFE_API_KEY:'synthetic-unused-test-key' } });
+    // A missing synthetic account falls through to the user's legacy Keychain.
+    const { SECRET_FIELDS } = await import(target
+      ? pathToFileURL(join(target,'Contents/Resources/app/packages/service/dist/index.js')).href
+      : '@lobuddy/service');
+    const data = join(temporary, 'data');
+    mkdirSync(data);
+    writeFileSync(join(data,'presence-config.json'),JSON.stringify({config:{
+      proactiveCareEnabled:false,clipboardAssistEnabled:false,workRhythmEnabled:false,
+    }}),{mode:0o600});
+    app = await electron.launch({
+      ...(target ? { executablePath: join(target,'Contents/MacOS/Lobuddy'),cwd:temporary } : {}),
+      args: [target ? `--user-data-dir=${join(temporary,'profile')}` : bootstrap, '--use-mock-keychain'],
+      timeout: 30000, env: {
+        HOME:temporary, TMPDIR:process.env.TMPDIR, PATH:target ? '/usr/bin:/bin' : process.env.PATH,
+        LOBUDDY_DATA_DIR:data, LOBUDDY_WORKSPACE:join(temporary,'workspace'), LOBUDDY_DISABLE_UPDATE_CHECK:'1',
+        LOBUDDY_DISABLE_DAILY_JOURNAL:'1', LOBUDDY_DISABLE_TYPING:'1',
+        ...Object.fromEntries(SECRET_FIELDS.map(field=>[field.toUpperCase(),'synthetic-unused-test-key'])),
+      },
+    });
+    assert.ok(await app.evaluate(({app})=>app.commandLine.hasSwitch('use-mock-keychain')));
     if (target) {
       assert.equal(await app.evaluate(({ app }) => app.isPackaged), true);
       assert.equal(await app.evaluate(() => process.env.PATH), '/usr/bin:/bin');
@@ -103,11 +124,17 @@ function processTree(pid) {
     const child = app.process(); owned.add(child.pid);
     child.on('exit', (code, signal) => record('electron-exit', { pid: child.pid, code, signal }));
     app.on('close', () => record('playwright-close'));
-    page = await app.firstWindow();
-    await page.waitForURL(/\/index\.html$/);
+    const deadline = Date.now()+30_000;
+    while (!(page = app.windows().find(w=>w.url()==='lobuddy://app/index.html'))) {
+      if (Date.now()>deadline) throw Error('Missing management surface');
+      await pause(50);
+    }
     page.on('close', () => record('page-close'));
     page.on('crash', () => record('page-crash'));
     await page.getByText('服务已连接', { exact: true }).waitFor();
+    const presence = await page.evaluate(()=>window.lobuddy.petPresenceStatus());
+    assert.equal(presence.config.clipboardAssistEnabled,false);
+    assert.equal(presence.config.workRhythmEnabled,false);
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach(window => window.hide()));
     const call = (method, params) => page.evaluate(([method, params]) => window.lobuddy.request(method, params, crypto.randomUUID()), [method, params]);
     await call('learning.configure', { enabled: false });
