@@ -1,5 +1,11 @@
 # Typed advisory decisions: independent evidence and durable attempts
 
+## Two residents using one model (2026-12-16)
+
+A message limit alone misses invocations that yield silence, invalid JSON or an interrupted socket. Do not charge for the poll. In `packages/service/src/companion/desk-pair.ts` check the sender, fresh independent event and private permit. Reserve a rolling slot together with the learning allocation inside the same synchronous transaction before each social call. The terminal reply cannot start another job. Stale quota history vetoes proactive calls. Read the active character and the correct resident's notes again after awaiting. A revoked episode or a changed personality invalidates pending output.
+
+`packages/service/src/desk-pair.test.ts` checks repeated delivery, seven simulated days, withdrawal during inference and restart with a real store. Use create only for the initial test database. Reopening with create enabled correctly refuses to replace it. One separate isolated native DSH run pointed at a loopback OpenAI-compatible responder observed exactly two social HTTP requests, no tools and a 1024-token output bound. A direct request returning HTTP 503 and a duplicate delivery added just one HTTP request. These figures do not measure retries or billing beyond the local model gateway.
+
 ## Signals and mechanism
 
 A decision model may correctly label an urgent notification while reporting uncertainty below the application's threshold. Also, demanding high confidence for every independent question can let irrelevant urgency uncertainty defeat a confident irrelevance veto.

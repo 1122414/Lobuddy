@@ -11,6 +11,8 @@ import { KnowledgeService } from './knowledge/service.js';
 import { OnboardingService } from './knowledge/onboarding.js';
 import { createCompanionServices } from './companion-service.js';
 import { LocalScheduler } from './companion/scheduler.js';
+import { openDeskLink } from './companion/desk-link.js';
+import { hasHeadroom, magpieEndpoint } from './companion/desk-budget.js';
 import { resolveWallTime } from '@lobuddy/domain';
 import { DelegationRecovery } from './tasks/recovery.js';
 import { VoiceService } from './voice/service.js';
@@ -351,8 +353,27 @@ export async function createApplicationService(input: unknown, publish: (event: 
       });
     }
     companionship.start(); schedule.start();
+    const desk = engine && magpieEndpoint(engine) ? await openDeskLink(options.storage.data, {
+      knowledge, character: companionship.deskCharacter, state: () => {
+        const policy = companionship.companionship.policy, settings = storage.settings.effective();
+        const connected = engine.model === settings.llm_model && engine.baseUrl === settings.llm_base_url;
+        const busy = coordinator.busy || Boolean(voice?.active) || coordinator.approvals.list().length > 0;
+        const social = policy.enabled && !policy.do_not_disturb && !companionship.focus.active &&
+          !companionship.companionship.engaged && companionship.learning.policy.enabled;
+        return { connected, busy, social, discovery: social ? companionship.discovery.view().items.at(0) : undefined };
+      },
+      headroom: signal => hasHeadroom(engine,signal),
+      reserveBackground: admit => companionship.learning.repo.reserveOnce(companionship.learning.clock(),
+        companionship.learning.policy,{ calls: 1,input_tokens: 8192,output_tokens: 1024 },admit),
+      analyze: (prompt,signal,direct) => coordinator.analyze(prompt,signal,1024,'off',true,direct ? 'desk_qq' : 'desk_friend'),
+    }).catch(() => undefined) : undefined;
+    if (desk) {
+      const context = knowledge.dialogueContext;
+      knowledge.dialogueContext = state => context(state) + desk.context(state.input_text);
+    }
     let closing: Promise<void> | undefined;
     return { handlers, tasks: coordinator, scheduler: schedule, voice: speech, store: storage.store, close: () => closing ??= (async () => {
+      await desk?.close();
       mcpPlugins.closeAll();
       await speech.close(); await schedule.close(); await companionship.close(); await coordinator.close(); storage.close();
     })() };

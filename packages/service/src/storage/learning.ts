@@ -30,15 +30,27 @@ export class LearningRepository {
       (!amount.input_tokens || used.input_tokens + amount.input_tokens <= policy.daily_input_tokens) &&
       (!amount.output_tokens || used.output_tokens + amount.output_tokens <= policy.daily_output_tokens);
   }
+  private charge(now: number, amount: Reservation) {
+    const day = this.day(now); this.store.run('INSERT OR IGNORE INTO learning_budget(day) VALUES(?)', day);
+    this.store.run('UPDATE learning_budget SET calls=calls+?,input_tokens=input_tokens+?,output_tokens=output_tokens+? WHERE day=?',
+      amount.calls,amount.input_tokens,amount.output_tokens,day);
+    return day;
+  }
+  // Share the background limits without creating a worker job that could be replayed after a crash.
+  reserveOnce(now: number, policy: LearningPolicy, amount: Reservation, admit: () => boolean): boolean {
+    return this.store.transaction(() => {
+      if (!this.canReserve(now,policy,amount) || !admit()) return false;
+      this.charge(now,amount);
+      return true;
+    });
+  }
   claim(kind: string, now: number, policy: LearningPolicy, amount: Reservation): LearningClaim | undefined {
     return this.store.transaction(() => {
       if (!this.canReserve(now, policy, amount)) return;
       const row = this.store.connection.prepare(`SELECT id,source_id,attempts FROM learning_job WHERE kind=? AND attempts<3
         AND (status='pending' OR (status IN ('interrupted','failed') AND updated_at<=?)) ORDER BY updated_at,id LIMIT 1`).get(kind,now - 300);
       if (!row) return;
-      const day = this.day(now); this.store.run('INSERT OR IGNORE INTO learning_budget(day) VALUES(?)', day);
-      this.store.run('UPDATE learning_budget SET calls=calls+?,input_tokens=input_tokens+?,output_tokens=output_tokens+? WHERE day=?',
-        amount.calls,amount.input_tokens,amount.output_tokens,day);
+      const day = this.charge(now,amount);
       this.store.run("UPDATE learning_job SET status='running',attempts=attempts+1,updated_at=?,error='' WHERE id=?", now,row.id!);
       return { id: String(row.id), source: String(row.source_id), attempt: Number(row.attempts) + 1, day,
         reservation: { calls: amount.calls,input_tokens: amount.input_tokens,output_tokens: amount.output_tokens } };

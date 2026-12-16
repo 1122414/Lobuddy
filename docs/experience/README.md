@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-16. [Two residents using one model](patterns/typed-advisory-decisions.md#two-residents-using-one-model-2026-12-16) covers separate memories, shared reservations, revocation and a loopback DSH failure check. No upstream billing test.
+
 - 2026-12-16. [Personality from distinct dates](patterns/task-reward-traits.md#personality-from-distinct-dates-2026-12-16) covers saturation, competing preferences, project separation, automatic withdrawal and visible choices.
 
 - 2026-12-16. [Cross-day handoffs](patterns/task-reward-traits.md#cross-day-handoffs-2026-12-16) covers date ambiguity, revision and closing dependencies, with two isolated live pairs over a synthetic 90-day interval.

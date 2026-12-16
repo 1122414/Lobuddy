@@ -29,13 +29,15 @@ export class GrowthService {
   private get relationship() { return this.dialogue.relationship; }
   private get enabled(): boolean { return this.relationship.enabled && this.dialogue.learning.enabled(); }
 
+  portrait(sessionId?: string) {
+    const project = sessionId ? this.dialogue.projects.repo.selection(sessionId).project_id : '';
+    if (!this.enabled || (project && this.dialogue.projects.repo.project(project).status !== 'active')) return null;
+    return this.character(project).portrait;
+  }
+
   handlers(): Handlers {
     return {
-      'growth.character': p => {
-        const project = p.session_id ? this.dialogue.projects.repo.selection(p.session_id).project_id : '';
-        if (!this.enabled || (project && this.dialogue.projects.repo.project(project).status !== 'active')) return null;
-        return this.character(project).portrait;
-      },
+      'growth.character': p => this.portrait(p.session_id),
       'growth.get': p => this.editor(p.turn_id),
       'growth.save': p => this.save(p),
       'growth.list': p => this.list(p.offset,p.limit),

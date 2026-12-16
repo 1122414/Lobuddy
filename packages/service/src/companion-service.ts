@@ -260,5 +260,6 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     Object.assign(handlers,{ [method]: wrapped });
   }
   return { handlers, learning, dialogue, handoffs, companionship, projects, focus, appearance, themes, discovery, care, delivery, beforeStart, settled, start,
+    deskCharacter: () => growth.portrait(),
     close: async () => { lifetime.abort(); if (timer) clearInterval(timer); focus.stop(); await discovery.close(); await learning.close(); } };
 }
