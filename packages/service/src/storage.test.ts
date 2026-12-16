@@ -44,10 +44,35 @@ async function versionThree() {
   const store = new Store(path, { create: true });
   assert.equal(store.connection.prepare("SELECT sha256 FROM ts_migration WHERE id='001-ts-storage'").get()!.sha256,
     'd5aba2f67736c8f6cb3c1f997f7b2ec947130fa4a1aefda01b3d1e5b2f899469', 'original TS migration fingerprint');
-  store.connection.exec("DROP TABLE message_reasoning; DELETE FROM ts_migration WHERE id='006-message-reasoning'; DROP TABLE briefing_card; DROP TABLE watchlist_item; DELETE FROM ts_migration WHERE id='005-butler-brain'; DROP TABLE config_change_log; DELETE FROM ts_migration WHERE id='004-config-change-log'; DROP TABLE companion_care; DROP TABLE companion_delivery; DROP TABLE companion_care_request; DELETE FROM ts_migration WHERE id='003-continuous-care'; DROP TABLE companion_context_use; DROP TABLE companion_handoff; DELETE FROM ts_migration WHERE id='002-companion-handoff'; PRAGMA user_version=3;");
+  store.connection.exec("DROP TABLE growth_review; DROP TABLE message_reasoning; DELETE FROM ts_migration WHERE id IN ('006-message-reasoning','007-growth-review'); DROP TABLE briefing_card; DROP TABLE watchlist_item; DELETE FROM ts_migration WHERE id='005-butler-brain'; DROP TABLE config_change_log; DELETE FROM ts_migration WHERE id='004-config-change-log'; DROP TABLE companion_care; DROP TABLE companion_delivery; DROP TABLE companion_care_request; DELETE FROM ts_migration WHERE id='003-continuous-care'; DROP TABLE companion_context_use; DROP TABLE companion_handoff; DELETE FROM ts_migration WHERE id='002-companion-handoff'; PRAGMA user_version=3;");
   store.run("INSERT INTO chat_session VALUES('retained','default','保留历史','2026-10-01T12:00:00','2026-10-01T12:00:00')");
   store.close(); return { root, path };
 }
+test('v8 profiles upgrade with their own snapshot, without manufacturing reviews or changing messages', async () => {
+  const root = await mkdtemp(join(tmpdir(),'lobuddy-v8-growth-')), path = join(root,'data/lobuddy.db');
+  try {
+    const old = new Store(path,{create:true});
+    old.connection.exec("DROP TABLE growth_review; DELETE FROM ts_migration WHERE id='007-growth-review'; PRAGMA user_version=8");
+    old.run("INSERT INTO chat_session VALUES('old','default','原会话','2025-01-01T00:00:00','2025-01-01T00:00:00')");
+    old.run("INSERT INTO chat_message VALUES('m','old','assistant','原答复',NULL,'2025-01-01T00:00:00')");
+    old.run("INSERT INTO message_reasoning VALUES('m','早期记录')");
+    const before = old.connection.prepare('SELECT * FROM ts_migration ORDER BY id').all();
+    old.close();
+    const current = new Store(path);
+    try {
+      assert.equal(inspectDatabase(current.connection).version,9);
+      assert.deepEqual(current.connection.prepare("SELECT * FROM ts_migration WHERE id<>'007-growth-review' ORDER BY id").all(),before);
+      assert.equal(current.connection.prepare('SELECT count(*) n FROM growth_review').get()!.n,0);
+      assert.equal(current.connection.prepare('SELECT reasoning FROM message_reasoning').get()!.reasoning,'早期记录');
+    } finally { current.close(); }
+    new Store(path).close();
+    const snapshots = (await readdir(dirname(path))).filter(name => name.startsWith('pre-v9-'));
+    assert.equal(snapshots.length,1);
+    const backup = new DatabaseSync(join(dirname(path),snapshots[0]!),{readOnly:true});
+    try { assert.equal(inspectDatabase(backup).version,8); }
+    finally { backup.close(); }
+  } finally { await rm(root,{recursive:true,force:true}); }
+});
 test('verified v3 upgrades atomically with a private usable snapshot and preserves migration identity', async () => {
   const f = await versionThree();
   try {
@@ -131,7 +156,7 @@ test('old IDs, source data, fingerprints, budgets and backups survive an idempot
       assert.equal(JSON.parse(String(store.connection.prepare('SELECT body FROM delegation_revision').get()!.body)).status, 'waiting_user');
       assert.equal(store.connection.prepare('SELECT content FROM skill_record').get()!.content, '# retained');
       assert.ok(String(store.connection.prepare('SELECT path FROM skill_record').get()!.path).startsWith(target));
-      assert.equal(store.connection.prepare('SELECT count(*) n FROM ts_migration').get()!.n, 6);
+      assert.equal(store.connection.prepare('SELECT count(*) n FROM ts_migration').get()!.n, 7);
     } finally { store.close(); }
     await restoreBackup(snapshot, join(f.root, 'restored'));
     assert.equal(await hashFile(join(f.root, 'restored/data/lobuddy.db')), await hashFile(join(snapshot, 'data/lobuddy.db')));

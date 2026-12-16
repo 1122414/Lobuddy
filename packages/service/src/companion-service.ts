@@ -4,6 +4,7 @@ import { FocusTimer, casefold } from '@lobuddy/domain';
 import { Store } from './storage/database.js';
 import { ChatRepository } from './storage/chat.js';
 import { KnowledgeService } from './knowledge/service.js';
+import { GrowthService } from './knowledge/growth.js';
 import { ProjectService } from './knowledge/projects.js';
 import { projectHandlers } from './knowledge/project-handlers.js';
 import { LearningService } from './knowledge/learning.js';
@@ -52,6 +53,8 @@ export async function createCompanionServices(store: Store, settings: () => Runt
       return learning.analyze(prompt,analysisSignal,(p,s,max) => tasks.analyze(p,s,max,'off',true,'companion_topic'));
     },
   });
+  const growth = new GrowthService(dialogue,tasks.turns);
+  knowledge.growthContext = state => growth.context(state);
   const handoffs = new CompanionHandoffs(dialogue, session => tasks.activeStates().some(state => state.session_id === session), turns => {
     // cancel marks the turn and aborts tool authority synchronously, then waits for engine acknowledgement.
     for (const state of tasks.activeStates()) if (turns.includes(state.turn_id)) void tasks.cancel(state.turn_id).catch(() => {});
@@ -144,6 +147,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     if (instruction !== undefined) companionship.configure({ ...companionship.policy,enabled: instruction });
   };
   const settled = (state: TurnState) => {
+    growth.settled(state.turn_id);
     if (state.status === 'completed') {
       if (knowledge.relationship.enabled) learning.enqueue('relationship',state.turn_id);
       companionship.trigger({ event: 'conversation_finished' });
@@ -154,7 +158,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
       if (outcome.verdict === 'verified') learning.enqueue('workflow_proposal',state.turn_id);
     }
   };
-  const handlers: Handlers = { ...knowledge.handlers(), ...projectHandlers(projects,tasks),
+  const handlers: Handlers = { ...knowledge.handlers(), ...growth.handlers(), ...projectHandlers(projects,tasks),
     'care.get': () => care.view(),
     'care.configure': (p,c) => care.configure(p,c.requestId),
     'care.update': (p,c) => care.update(p,c.requestId),
@@ -179,6 +183,10 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     'discovery.configure': (p,c) => discovery.configure(c.requestId,p),
     'discovery.refresh': () => discovery.requestRefresh(),
     'session.history': p => new ChatRepository(store).messages(p.session_id),
+    'session.delete': p => {
+      growth.beforeSessionDelete(p.session_id);
+      return { deleted:new ChatRepository(store).deleteSession(p.session_id) };
+    },
     'workflow.list': () => tasks.workflows.versions(),
     'workflow.propose': (p,c) => evolution.propose(p.definition,p.reason,[c.requestId]),
     'workflow.evaluate': async (p,c) => { const epoch = knowledge.relationship.epoch(); return evolution.evaluate(p.version_id,AbortSignal.any([c.signal,lifetime.signal]),() => epoch === knowledge.relationship.epoch()); },
@@ -214,7 +222,8 @@ export async function createCompanionServices(store: Store, settings: () => Runt
   // Ensure user edits preempt background derivation, and update running contexts after the write.
   const mutate = ['memory.save','memory.delete','preference.save','relationship.edit','relationship.resolve','relationship.forget','relationship.configure'];
   const skillMutations = ['skill.save','skill.toggle','skill.archive','skill.candidate.resolve'];
-  const preempt = new Set([...mutate,...skillMutations,'care.configure','care.update','care.preset','project.create','project.edit','project.bind','source.share','source.import_file','source.forget','source.correct','source.move',
+  const growthMutations = ['growth.save','growth.forget','session.delete'];
+  const preempt = new Set([...mutate,...skillMutations,...growthMutations,'care.configure','care.update','care.preset','project.create','project.edit','project.bind','source.share','source.import_file','source.forget','source.correct','source.move',
     'workflow.propose','workflow.evaluate','workflow.enable','workflow.disable','workflow.rollback']);
   for (const method of Object.keys(handlers) as (keyof Handlers)[]) {
     const handler = handlers[method]!;
@@ -223,9 +232,11 @@ export async function createCompanionServices(store: Store, settings: () => Runt
       const result = await (handler as (p: never,c: never) => unknown)(params,context);
       handoffs.reconcile();
       if (skillMutations.includes(method)) knowledge.relationship.invalidate();
-      if (mutate.includes(method)) {
+      if (mutate.includes(method) || growthMutations.includes(method)) {
         // A request already sent to a provider cannot be retracted by changing a local projection.
-        for (const state of tasks.activeStates()) if (state.lane === 'foreground') await tasks.cancel(state.turn_id);
+        for (const state of tasks.activeStates()) {
+          if (state.lane === 'foreground' && (mutate.includes(method) || growth.stale(state.turn_id))) await tasks.cancel(state.turn_id);
+        }
       }
       return result;
     };

@@ -5,6 +5,7 @@ import Markdown from 'react-markdown';
 import type { ChatMessage, CompanionPreferences, ConfigChangeRecord, OnboardingView, PersonaPreset, TurnState } from '../../../shared/desktop-protocol';
 import { CompanionAvatar } from './CompanionAvatar';
 import { ConfigReceiptCard } from './ConfigReceiptCard';
+import { GrowthDialog } from './GrowthDialog';
 import { active } from './TaskList';
 import { extractThinking, ThinkingBlock } from './ThinkingBlock';
 
@@ -142,6 +143,8 @@ export function Conversation({
   const following = useRef(true);
   const previousSession = useRef(sessionId);
   const [receipts, setReceipts] = useState<ConfigChangeRecord[]>([]);
+  const [reviewId, setReviewId] = useState<string>();
+  const questions = new Set(messages.filter(m => m.role === 'user' && m.content.trim()).map(m => m.id));
   const live = tasks.filter(task => active(task) || task.status === 'cancelled' || (task.status === 'failed' && Boolean(task.error))).reverse();
   const avatarSize = compact ? 'sm' : 'md';
   const greeting = friendGreeting(companionName, onboarding?.profile.persona_preset ?? 'buddy', new Date().getHours());
@@ -183,6 +186,7 @@ export function Conversation({
   useLayoutEffect(() => {
     if (previousSession.current !== sessionId) {
       previousSession.current = sessionId;
+      setReviewId(undefined);
       following.current = true;
     }
     const element = viewport.current;
@@ -201,6 +205,7 @@ export function Conversation({
       onWheel={event => { if (event.deltaY < 0) following.current = false; }}
     >
       <RememberedNotice sessionId={sessionId} />
+      {reviewId && <GrowthDialog turnId={reviewId} onClose={() => setReviewId(undefined)} />}
       {!messages.length && !live.length && (
         <div className={compact ? 'quick-empty-wrap' : 'empty'}>
           {compact ? (
@@ -239,6 +244,8 @@ export function Conversation({
       )}
 
       {messages.map(message => {
+        const turnId = !compact && message.role === 'assistant' && message.id?.endsWith('-reply')
+          ? message.id.slice(0, -6) : '';
         const parsed = message.role === 'assistant'
           ? extractThinking(message.content, message.reasoning)
           : { reasoning: '', content: message.content, isUnclosedThink: false };
@@ -256,11 +263,16 @@ export function Conversation({
               {message.id && (receiptsByReply.get(message.id) ?? []).map(record => (
                 <ConfigReceiptCard key={record.id} record={record} onReverted={handleReverted} />
               ))}
-              <time>
-                {message.created_at
-                  ? new Date(message.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-                  : ''}
-              </time>
+              <div className="message-meta">
+                <time>
+                  {message.created_at
+                    ? new Date(message.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+                    : ''}
+                </time>
+                {turnId && questions.has(turnId) && (
+                  <button type="button" className="growth-trigger" onClick={() => setReviewId(turnId)}>一起成长</button>
+                )}
+              </div>
               <DelegateReminder message={message} sessionId={sessionId} />
             </div>
           </article>

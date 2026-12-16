@@ -9,8 +9,8 @@ test('all 110 methods preserve 988 frozen Pydantic input outcomes and defaults',
     id: string; method: Method; input: unknown; accepted: boolean; result?: unknown }[];
   assert.equal(new Set(samples.map(sample => sample.method)).size, 110);
   assert.deepEqual(Object.keys(requestSchemas).filter(method => !samples.some(sample => sample.method === method)),
-    ['profile.onboarding.get','profile.onboarding.save','companion.import_avatar','briefing.preferences.get','briefing.preferences.configure','briefing.preferences.reset','usage.today','config.pricing.get','config.pricing.set','config.locks.get','config.locks.set','evolve.get','evolve.configure','evolve.apply','evolve.rollback','evolve.discard','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','knowledge.archive','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','plugin.mcp.list','plugin.mcp.save','plugin.mcp.delete','plugin.mcp.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept','companion.chatter','butler.daily_narrative','session.update','session.delete']);
-  assert.equal(Object.keys(requestSchemas).length, 159);
+    ['profile.onboarding.get','profile.onboarding.save','growth.get','growth.save','growth.list','growth.forget','companion.import_avatar','briefing.preferences.get','briefing.preferences.configure','briefing.preferences.reset','usage.today','config.pricing.get','config.pricing.set','config.locks.get','config.locks.set','evolve.get','evolve.configure','evolve.apply','evolve.rollback','evolve.discard','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','knowledge.archive','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','plugin.mcp.list','plugin.mcp.save','plugin.mcp.delete','plugin.mcp.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept','companion.chatter','butler.daily_narrative','session.update','session.delete']);
+  assert.equal(Object.keys(requestSchemas).length, 163);
   assert.deepEqual(Object.keys(responseSchemas).sort(), Object.keys(requestSchemas).sort());
   assert.equal(samples.length, 988);
   for (const sample of samples) {
@@ -20,6 +20,17 @@ test('all 110 methods preserve 988 frozen Pydantic input outcomes and defaults',
   }
 });
 
+test('growth accepts only bounded user feedback, never supplied scope, decision, timestamp or source text', () => {
+  const review = {turn_id:'turn',revision:0,topic:'海报',outcome:'independent'};
+  assert.deepEqual(requestSchemas['growth.save'].parse(review),{...review,note:''});
+  for (const invalid of [{turn_id:''},{revision:-1},{revision:1.2},{topic:'  '},{topic:'字'.repeat(33)},
+    {topic:'海\n报'},{outcome:'other'},{project_id:'project'},{approach:'review'},{occurred_at:'2020-01-01'},
+    {source:'forged'},{note:'树'.repeat(161)},{note:'line\nline'}]) {
+    assert.ok(!requestSchemas['growth.save'].safeParse({...review,...invalid}).success);
+  }
+  assert.ok(!requestSchemas['growth.forget'].safeParse({turn_id:'turn',revision:0}).success);
+  assert.ok(!requestSchemas['growth.list'].safeParse({limit:51}).success);
+});
 test('explicit handoff accepts only a bounded notice and optional session identity', () => {
   const parse = requestSchemas['companionship.accept'];
   assert.deepEqual(parse.parse({ notice_id: 'shown' }), { notice_id: 'shown', session_id: '' });

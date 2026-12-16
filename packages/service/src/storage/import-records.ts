@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { lstat } from 'node:fs/promises';
 import * as contract from '@lobuddy/contracts';
+import { mentionsTopic, privateGrowthText, topicKey, validGrowthTopic } from '@lobuddy/domain';
 import { Store, StorageError } from './database.js';
 import { atomicPrivateWrite, readPrivate } from './files.js';
 import { parseStoredJson } from './json.js';
@@ -30,6 +31,7 @@ export function validateStoredJson(db: DatabaseSync): void {
   if (tables.has('companion_handoff')) for (const row of db.prepare('SELECT * FROM companion_handoff').iterate()) {
     if (!contract.CompanionHandoffSchema.safeParse(row).success) throw new StorageError('资料记录校验失败：companion_handoff');
   }
+  if (tables.has('growth_review')) validateReviews(db);
   for (const [table, fields] of Object.entries(JSON_COLUMNS)) {
     if (!tables.has(table)) continue;
     for (const row of db.prepare(`SELECT * FROM "${table}"`).iterate()) {
@@ -45,6 +47,31 @@ export function validateStoredJson(db: DatabaseSync): void {
         }
       }
     }
+  }
+}
+
+function validateReviews(db: DatabaseSync): void {
+  const rows = db.prepare(`SELECT r.*,q.session_id AS session,q.content AS question,a.content AS answer,s.state_json
+    FROM growth_review r LEFT JOIN chat_message q ON q.id=r.turn_id AND q.role='user'
+    LEFT JOIN chat_message a ON a.id=r.reply_id AND a.session_id=q.session_id AND a.role='assistant'
+    LEFT JOIN service_turn s ON s.turn_id=r.turn_id`);
+  for (const {reply_id,topic_key,session,question,answer,state_json,...row} of rows.iterate()) {
+    const invalid = new StorageError('资料记录校验失败：growth_review');
+    if (reply_id !== `${row.turn_id}-reply` || typeof question !== 'string' || typeof answer !== 'string') throw invalid;
+    if (topic_key === '') {
+      // A forgotten entry retains its version only until the underlying chat is deleted.
+      if (!contract.GrowthForgetSchema.safeParse({turn_id:row.turn_id,revision:row.revision}).success ||
+        [row.topic,row.outcome,row.note,row.project_id,row.occurred_at].some(value => value !== '')) throw invalid;
+      continue;
+    }
+    const review = contract.GrowthReviewSchema.safeParse(row);
+    if (!review.success || typeof state_json !== 'string') throw invalid;
+    const turn = contract.TurnStateSchema.safeParse(parseStoredJson(state_json));
+    const { topic,note,turn_id,project_id } = review.data;
+    if (!turn.success || turn.data.turn_id !== turn_id || turn.data.session_id !== session || turn.data.project_id !== project_id ||
+      turn.data.lane !== 'foreground' || turn.data.delegation_id || turn.data.status !== 'completed' ||
+      turn.data.input_text !== question || turn.data.output_text !== answer || privateGrowthText(topic) || privateGrowthText(note) ||
+      topic_key !== topicKey(topic) || !validGrowthTopic(topic_key) || !mentionsTopic(topicKey(question),topic_key)) throw invalid;
   }
 }
 const RECOVERY_REASON = '从旧版导入，需核对已有执行结果；未自动重放。';

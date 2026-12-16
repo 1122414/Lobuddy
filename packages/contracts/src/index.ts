@@ -17,4 +17,5 @@ export * from './jev.js';
 export * from './configure.js';
 export * from './butler.js';
 export * from './profile.js';
+export * from './growth-review.js';
 export * from './evolve.js';

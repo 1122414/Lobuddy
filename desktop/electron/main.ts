@@ -144,6 +144,7 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('business:request', (event, method: keyof ParametersByMethod, params: unknown, id: string) => {
     const surface = windows.trusted(event);
+    if (typeof method === 'string' && method.startsWith('growth.') && surface !== 'manage') throw Error('Only the main window owns growth reviews');
     if (['voice.start', 'voice.mute', 'voice.frame', 'voice.poll'].includes(method) && surface !== 'quick') throw Error('Only quick chat owns voice');
     if (method === 'voice.stop') mediaOwners.delete(event.sender.id);
     if (['notification.next', 'notification.displayed'].includes(method)) {

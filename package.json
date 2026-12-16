@@ -22,6 +22,7 @@
     "package:mac": "npm run build:packages && npm run --workspace @lobuddy/runtime-qualification build && npm run --workspace @lobuddy/dsh-bridge build && npm run --workspace lobuddy-desktop package",
     "verify:package": "node scripts/ts/verify-package.mjs",
     "test:desktop": "node desktop/tests/desktop-smoke.cjs",
+    "test:growth": "node desktop/tests/growth-smoke.cjs",
     "health": "node scripts/ts/health.mjs",
     "start": "npm run --workspace lobuddy-desktop start",
     "test:soak": "node desktop/tests/runtime-soak.cjs",

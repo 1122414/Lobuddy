@@ -20,6 +20,8 @@ Verified with `a growing preference history` in `packages/service/src/knowledge.
 
 ## Signals and mechanism
 
+The transport boundary also matters. `bridge/dsh/src/transport.ts` checks UTF-16 string length. A fixture with many non-BMP characters passed a code-point budget but failed the transport bound. Track both limits when fitting complete records in `packages/service/src/knowledge/service.ts`. Reserve the image OCR suffix appended by `packages/service/src/tasks/coordinator.ts` on image turns. Verified in the growing preference history case in `packages/service/src/knowledge.test.ts`.
+
 A removed memory remains in a Markdown file, or a disabled skill cannot be enabled again. Inspect the empty-result branch and the actual content authority. Returning early for an empty projection preserves stale facts; deleting the sole skill file discards the only recoverable source. SQLite `INSERT OR REPLACE` also deletes/reinserts rows and can cascade away lifecycle evidence.
 
 ## Diagnosis and handling

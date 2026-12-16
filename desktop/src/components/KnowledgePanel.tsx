@@ -16,6 +16,7 @@ import { errorText, request } from '../api';
 import { Icon } from './Icon';
 import { DEFAULT_PAGE_SIZE, PaginationBar, usePagination } from './Pagination';
 import { RelationshipPanel } from './RelationshipPanel';
+import { GrowthDialog } from './GrowthDialog';
 import { SkillVersions } from './SkillVersions';
 import { TopicPanel } from './TopicPanel';
 import { Actions, Chip, Disclosure, Empty, Field, Meta } from './ui';
@@ -211,6 +212,7 @@ export function KnowledgePanel({
   }, [onboarding?.profile.updated_at]);
 
   const isMemory = page === 'memory';
+  const [showGrowth, setShowGrowth] = useState(false);
   const editProfile = memory?.source === 'onboarding' && onEditOnboarding;
 
   useEffect(() => {
@@ -360,6 +362,7 @@ export function KnowledgePanel({
   if (isMemory) {
     return (
       <section className="dossier-canvas" aria-label="关于我与记忆档案">
+        {showGrowth && <GrowthDialog onClose={() => setShowGrowth(false)} />}
         {!memory && error && <p className="error" role="alert">{error}</p>}
         {!memory && notice && <p className="notice-banner" role="status">{notice}</p>}
 
@@ -409,6 +412,9 @@ export function KnowledgePanel({
                 <span>有效记忆 <strong>{memories.length}</strong> 条</span>
                 <span>资料归档 <strong>{pillarCounts.archive}</strong> 条</span>
                 {progress && <span>协作记录 <strong>{progress.completed_tasks}</strong> 次</span>}
+                <button className="growth-trigger" type="button" onClick={() => setShowGrowth(true)}>
+                  <Icon name="history" size={14} />一起成长的记录
+                </button>
               </div>
             </div>
 

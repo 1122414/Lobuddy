@@ -1,5 +1,6 @@
-import { MemoryItemSchema, ConversationSummarySchema, localTimestamp, type MemoryItem, type ConversationSummary } from '@lobuddy/contracts';
-import { sanitizeMemory, SECRETS, stableIdentity } from '@lobuddy/domain';
+import { MemoryItemSchema, ConversationSummarySchema, GrowthReviewSchema, localTimestamp,
+  type MemoryItem, type ConversationSummary, type GrowthReview } from '@lobuddy/contracts';
+import { sanitizeMemory, SECRETS, stableIdentity, privateGrowthText, topicKey, validGrowthTopic } from '@lobuddy/domain';
 import { MemoryRepository } from '../storage/memory.js';
 import { randomUUID } from 'node:crypto';
 
@@ -24,6 +25,31 @@ export class MemoryWriteGateway {
   saveProfile(cards: MemoryItem[], remove: string[], record: () => void): void {
     this.repository.saveBatch(cards.map(item => this.manual(item)),record,remove);
     this.onChange?.(); this.refresh();
+  }
+  // Reviews are not general-purpose memories. Keep private notes out of FTS and workspace projections.
+  saveGrowth(input: GrowthReview): void {
+    const value = GrowthReviewSchema.parse(input);
+    const key = topicKey(value.topic);
+    if (!validGrowthTopic(key) || privateGrowthText(value.topic) || privateGrowthText(value.note)) {
+      throw new Error('复盘包含无效话题或敏感信息');
+    }
+    const { turn_id,revision,project_id,occurred_at,topic,outcome,note } = value;
+    const result = this.repository.store.run(`INSERT INTO growth_review
+      (turn_id,reply_id,revision,project_id,occurred_at,topic,topic_key,outcome,note)
+      VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(turn_id) DO UPDATE SET revision=excluded.revision,
+      project_id=excluded.project_id,occurred_at=excluded.occurred_at,
+      topic=excluded.topic, topic_key=excluded.topic_key, outcome=excluded.outcome, note=excluded.note
+      WHERE growth_review.revision=excluded.revision-1`,
+      turn_id,`${turn_id}-reply`,revision,project_id,occurred_at,topic,key,outcome,note);
+    if (!result.changes) throw Error('复盘已经更新，请重新打开');
+  }
+  forgetGrowth(turnId: string, revision: number): boolean {
+    // Retain only the source link and version so a stale open editor cannot silently recreate a note.
+    return this.repository.store.run(`UPDATE growth_review SET revision=revision+1,project_id='',occurred_at='',topic='',topic_key='',outcome='',note=''
+      WHERE turn_id=? AND revision=? AND topic_key<>''`,turnId,revision).changes > 0;
+  }
+  retireGrowthSource(id: string): void {
+    this.repository.store.run('DELETE FROM growth_review WHERE turn_id=? OR reply_id=?',id,id);
   }
   saveKnowledgeArchive(input: {
     id: string;

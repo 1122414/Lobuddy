@@ -1,5 +1,11 @@
 # Preserve recovery boundaries during native upgrades
 
+## Storage v9 and isolated package checks (2026-12-16)
+
+When adding a migration, also check `ImportMarkerSchema` in `packages/contracts/src/storage.ts` and repeat the import. The initial v9 backup could be created but the second import rejected its v9 marker. Keep earlier migration SQL byte-identical. The v8 upgrade case in `packages/service/src/storage.test.ts` checks the snapshot and prior fingerprints. The import validator checks turn provenance and empty forgotten records in addition to table shape.
+
+Launching a relocated unsigned build with synthetic credentials timed out in the macOS Keychain authorization path. A separate Chromium profile alone did not isolate this operation. For the two synthetic tests only, use [Electron's mock Keychain test switch](https://releases.electronjs.org/pr/53790) and supply disposable values for all secret fields so legacy account lookup is never needed. Verified in `desktop/tests/package-migration-smoke.cjs` and `desktop/tests/growth-smoke.cjs`. This does not qualify production Keychain access or a real provider.
+
 ## Keep the test owner reachable (2026-12-16)
 
 When the first assertion of `SQLite execution ownership` in `packages/service/src/storage.test.ts` intermittently admits a second owner, check whether the child still references its lease. A live timer kept the process running while the unreachable SQLite connection could be collected. On arm64 Node 24.16.0, 2 of 12 ordinary probes and 12 of 12 forced-GC probes acquired a second lease. Retaining the lease in the child's SIGTERM handler prevented all 24 acquisitions. The original SIGKILL, recovery and symlink assertions then passed in 12 consecutive isolated runs. Production `Store` already retains its lease.

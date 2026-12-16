@@ -23,6 +23,7 @@ const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex
     const bundled = join(target, 'Contents/Resources/app');
     report.bundle_manifest_sha256 = hash(join(bundled, 'assets/bundle-manifest.json'));
     const { LEGACY_SCHEMA_SQL } = await import(pathToFileURL(join(bundled, 'packages/service/dist/storage/schema.js')).href);
+    const { STORAGE_VERSION, SECRET_FIELDS } = await import(pathToFileURL(join(bundled, 'packages/service/dist/index.js')).href);
     const { restoreBackup, verifyBackup } = await import(pathToFileURL(join(bundled, 'packages/service/dist/storage/backup.js')).href);
     const profile = join(temporary, 'profile'), legacy = join(profile, 'service');
     mkdirSync(join(legacy, 'workspace'), { recursive: true });
@@ -39,10 +40,9 @@ const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex
     const originalHash = hash(original);
     const launch = async () => {
       app = await electron.launch({ executablePath: join(target, 'Contents/MacOS/Lobuddy'),
-        args: [`--user-data-dir=${profile}`], cwd: temporary, timeout: 30000,
-        env: { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, PATH: '/usr/bin:/bin',
-          LLM_API_KEY: 'synthetic-unused', LLM_MULTIMODAL_API_KEY: 'synthetic-unused',
-          FISH_API_KEY: 'synthetic-unused', TYPESAFE_API_KEY: 'synthetic-unused' } });
+        args: [`--user-data-dir=${profile}`, '--use-mock-keychain'], cwd: temporary, timeout: 30000,
+        env: { HOME: temporary, TMPDIR: process.env.TMPDIR, PATH: '/usr/bin:/bin',
+          ...Object.fromEntries(SECRET_FIELDS.map(key => [key.toUpperCase(),'synthetic-unused'])) } });
       const page = await app.firstWindow();
       await page.getByText('服务已连接', { exact: true }).waitFor();
       report.checkpoint = 'isolated_profile';
@@ -65,7 +65,8 @@ const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex
     assert.equal(readdirSync(backupRoot).length, 1);
     const migrated = new DatabaseSync(join(profile, 'typescript/data/lobuddy.db'), { readOnly: true });
     try {
-      assert.equal(migrated.prepare('PRAGMA user_version').get().user_version, 3);
+      assert.equal(migrated.prepare('PRAGMA user_version').get().user_version, STORAGE_VERSION);
+      assert.equal(migrated.prepare('SELECT COUNT(*) n FROM growth_review').get().n, 0);
       assert.equal(migrated.prepare('SELECT COUNT(*) n FROM chat_message WHERE id=?').get('message-migration').n, 1);
       assert.equal(migrated.prepare('SELECT pet_id FROM chat_session WHERE id=?').get('session-migration').pet_id, 'pet-migration');
     } finally { migrated.close(); }

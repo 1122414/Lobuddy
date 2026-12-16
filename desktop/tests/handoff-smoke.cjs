@@ -38,7 +38,10 @@ const { waitFor } = require('./wait-for.cjs');
     store.close();
     // Exercise the actual Electron v3 → current opening path, with an untouched v3 snapshot retained.
     const old = new DatabaseSync(join(data,'lobuddy.db'));
-    old.exec("DROP TABLE companion_care; DROP TABLE companion_delivery; DROP TABLE companion_care_request; DELETE FROM ts_migration WHERE id='003-continuous-care'; DROP TABLE companion_context_use; DROP TABLE companion_handoff; DELETE FROM ts_migration WHERE id='002-companion-handoff'; PRAGMA user_version=3"); old.close();
+    old.exec(`DROP TABLE growth_review; DROP TABLE message_reasoning; DROP TABLE briefing_card; DROP TABLE watchlist_item;
+      DROP TABLE config_change_log; DROP TABLE companion_care; DROP TABLE companion_delivery; DROP TABLE companion_care_request;
+      DROP TABLE companion_context_use; DROP TABLE companion_handoff;
+      DELETE FROM ts_migration WHERE id<>'001-ts-storage'; PRAGMA user_version=3`); old.close();
     const env = { ...process.env, LOBUDDY_DATA_DIR: data, LOBUDDY_WORKSPACE: workspace };
     const launch = () => electron.launch({ args: isolatedDesktopArgs(root), env });
     app = await launch(); let page = await app.firstWindow(); page.setDefaultTimeout(25000);

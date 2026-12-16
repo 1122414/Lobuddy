@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-16. [Shared reviews and live corrections](patterns/task-reward-traits.md#changing-a-response-to-a-shared-experience-2026-12-16) covers chronology, scoped cancellation and verified model inputs. [Storage v9 and isolated package checks](patterns/native-upgrade-boundaries.md#storage-v9-and-isolated-package-checks-2026-12-16) documents import markers and test-only Keychain isolation. [Prompt transport bounds](patterns/authoritative-knowledge-projections.md#signals-and-mechanism) covers UTF-16 and image turns. Real conversation quality remains unmeasured.
+
 - 2026-12-16. [SQLite lease owner lifetime](patterns/native-upgrade-boundaries.md#keep-the-test-owner-reachable-2026-12-16) explains a test-only intermittent second acquisition and the repeated isolated verification.
 
 - 2026-12-16. [Task rewards and personality](patterns/task-reward-traits.md) records identical trait scores after different Chinese-language histories, a language control and the diligence ceiling. Verified in domain and ledger probes at `72c4687`. Conversational behavior remains unmeasured.

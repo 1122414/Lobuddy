@@ -223,6 +223,21 @@ test('a growing preference history leaves room for a matching episode and comple
     assert.match(crowded,/银杉门/);
     assert.doesNotMatch(crowded,/太长的技能|很长的项目/);
     assert.ok([...crowded].length <= 32000);
+    f.settings.memory_prompt_budget_chars = 32000;
+    f.settings.memory_prompt_budget_percent = 1;
+    for (let i = 0; i < 6; i++) {
+      f.knowledge.gateway.saveManual(MemoryItemSchema.parse({ id:'long-' + i,memory_type:i < 2 ? 'user_profile' : 'episodic_memory',
+        title:i < 2 ? '相处 · 表达方式' : '星桥',content:'🌲'.repeat(1900) }));
+    }
+    const wire = f.knowledge.context({ ...f.state,input_text:'星桥' });
+    assert.match(wire,/银杉门/);
+    assert.ok(wire.length <= 32000, 'DSH checks UTF-16 units, not code points');
+    f.knowledge.dialogueContext = () => '安'.repeat(6400);
+    f.knowledge.growthContext = () => '先给一条关键线索';
+    const imageTurn = f.knowledge.context({...f.state,input_text:'星桥',image_id:'a'.repeat(64)});
+    assert.ok(imageTurn.length + 2200 <= 32000);
+    assert.match(imageTurn,/银杉门/);
+    assert.match(imageTurn,/先给一条关键线索/);
     f.settings.memory_prompt_budget_percent = 0;
     assert.doesNotMatch(f.knowledge.context({ ...f.state, input_text: '星桥' }),/银杉门/);
   } finally { await f.close(); }

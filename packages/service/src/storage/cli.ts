@@ -1,12 +1,12 @@
 import { createBackup, verifyBackup, importBackup, restoreBackup } from './backup.js';
-import { Store, StorageError } from './database.js';
+import { Store, StorageError, STORAGE_VERSION } from './database.js';
 import { resolve, join } from 'node:path';
 const [command, ...args] = process.argv.slice(2);
 try {
   let result: unknown;
   if (command === 'init' && args.length === 1) {
     const store = new Store(join(resolve(args[0]!), 'lobuddy.db'), { create: true });
-    store.close(); result = { created: true, storage_version: 3 };
+    store.close(); result = { created: true, storage_version: STORAGE_VERSION };
   } else if (command === 'backup' && args.length === 3) {
     const manifest = await createBackup(args[0]!, args[1]!, args[2]!);
     result = { identity: manifest.identity, files: Object.keys(manifest.files).length };

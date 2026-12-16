@@ -28,6 +28,7 @@ export class KnowledgeService {
   readonly skills: SkillManager;
   projectContext: (state: TurnState) => string = () => '';
   dialogueContext: (state: TurnState) => string = () => '';
+  growthContext: (state: TurnState) => string = () => '';
   skillContext: (state: TurnState) => string = () => '';
   skillRead?: (id: string, state: TurnState) => string;
   constructor(readonly store: Store, readonly settings: () => RuntimeSettings) {
@@ -38,6 +39,7 @@ export class KnowledgeService {
     const skills = this.skills = new SkillManager(store,paths.workspace_path,paths.data_dir);
     skills.recover(); this.skillContext = state => skills.context(state); this.skillRead = (id,state) => skills.read(id,state);
     this.relationship.onForget = sources => {
+      for (const source of sources) this.gateway.retireGrowthSource(source);
       skills.forget(sources);
       for (const source of sources) for (const row of store.connection.prepare('SELECT id FROM memory_item WHERE source_message_id IN (?,?)').all(source,`${source}-reply`)) {
         this.gateway.delete(String(row.id));
@@ -213,14 +215,14 @@ export class KnowledgeService {
     const header = '## Lobuddy Memory Context\n\n';
     const recallHeading = '### Relevant Past Memory\n\n';
     const chosen = new Set<string>();
-    const fit = (values: { id: string; content: string }[], budget: number, limit: number) => {
+    const fit = (values: { id: string; content: string }[], budget: number, wireRoom = budget) => {
       const lines: string[] = [];
       for (const { id,content } of values) {
         if (chosen.has(id)) continue;
-        const size = [...content].length + Number(lines.length > 0);
-        if (size > budget) continue;
-        lines.push(content); chosen.add(id); budget -= size;
-        if (lines.length === limit) break;
+        const separator = Number(lines.length > 0);
+        const size = [...content].length + separator, units = content.length + separator;
+        if (size > budget || units > wireRoom) continue;
+        lines.push(content); chosen.add(id); budget -= size; wireRoom -= units;
       }
       return lines.join('\n');
     };
@@ -229,18 +231,21 @@ export class KnowledgeService {
       ? fit(this.repo.recall(state.input_text,state.session_id,Math.min(settings.memory_max_episodic_results,1000))
         .filter(item => this.relevant(item,state.session_id))
         .map(item => ({id:item.id,content:`- [${item.memory_type}] ${item.content}`})),
-        Math.min(episodeBudget,8000) - recallHeading.length,1000) : '';
+        episodeBudget - recallHeading.length,8000 - recallHeading.length) : '';
     const recallBlock = recalled ? recallHeading + recalled : '';
     const userItems = this.repo.userContext(state.session_id);
     const manual = userItems.filter(item => item.title.startsWith('相处 ·') && this.relevant(item,state.session_id));
-    const explicit = fit(manual,4000,1000);
-    const relations = fit(this.relationship.forContext(state.session_id),6000,500);
+    const explicit = fit(manual,4000);
+    const relations = fit(this.relationship.forContext(state.session_id),6000);
     const preferences = [explicit,relations].filter(Boolean).join('\n');
     const prefix = preferences ? `\n当前相处记忆（以明确的新偏好为准，允许用户更改）：\n${preferences}\n` : '';
-    const fixed = guidance + prefix;
-    let room = 32000 - [...(fixed + header + recallBlock)].length;
+    const fixed = guidance + prefix + this.growthContext(state);
+    // The DSH transport checks JS string length, including both UTF-16 units of an astral character.
+    // Image turns append the OCR text (at most 2,000 units) and its untrusted-data label after this step.
+    const wireLimit = state.image_id ? 29800 : 32000;
+    let room = wireLimit - (fixed + header + recallBlock).length;
     const admit = (value: string): boolean => {
-      const size = [...value].length;
+      const size = value.length;
       if (size > room) return false;
       room -= size;
       return true;
@@ -258,7 +263,7 @@ export class KnowledgeService {
           this.relevant(item,state.session_id) && !(type === 'user_profile' && item.title.startsWith('相处 ·')))
         .slice(0,count).sort((a,b) => b.priority - a.priority)
         .map(item => ({id: item.id,content: type === 'project_memory' ? `- [${item.scope}] ${item.content}` : `- ${item.content}`}));
-      const lines = fit(values,Math.min(budget,room - heading.length - 2),count);
+      const lines = fit(values,budget,room - heading.length - 2);
       if (lines) addSection(heading + lines);
     };
     hot('user_profile','User Profile',settings.memory_hot_user_profile_tokens * 4,20);
