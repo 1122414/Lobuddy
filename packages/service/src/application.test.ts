@@ -65,6 +65,105 @@ async function fixture() {
     restart: async () => { await service.close(); engine = new ConversationEngine(); options.storage.create = false; service = await createApplicationService(options,() => {},() => engine); },
     close: async () => { await service.close(); await rm(root,{ recursive: true,force: true }); } };
 }
+test('editing and forgetting onboarding cards retires the original profile across engine and service restarts', async () => {
+  const f = await fixture();
+  try {
+    const original = { user_bio: '研究松塔甲', user_focus: ['冰川计划'], persona_note: '用青杏比喻',
+      persona_preset: 'calm', schedule_rhythm: 'night_owl', checkin_rhythm: 'quiet', short_casual_chat: false };
+    await f.call('profile.onboarding.save',original);
+    const session = await f.call('session.create',{ title: '画像验证' });
+    const next = async () => {
+      await f.turn(session.id,'你好');
+      return String(f.engine().turns.at(-1)!.context);
+    };
+    const before = await next();
+    assert.match(before,/研究松塔甲/);
+    const priorEngine = f.engine().turns.at(-1)!.sessionId;
+    const cards = await f.call('memory.list',{query:'初始画像'});
+    const about = cards.find(item => item.title === '初始画像 · 关于我')!;
+    const style = cards.find(item => item.title === '初始画像 · 相处风格')!;
+    await f.call('memory.save',{ memory_id: about.id,memory_type: about.memory_type,title: about.title,content: '研究沙丘乙' });
+    const after = await next();
+    assert.notEqual(f.engine().turns.at(-1)!.sessionId,priorEngine);
+    assert.doesNotMatch(after,/研究松塔甲|冰川计划/);
+    assert.match(after,/用青杏比喻/);
+    assert.equal(after.split('研究沙丘乙').length,2);
+    await f.restart();
+    assert.doesNotMatch(await next(),/研究松塔甲|冰川计划/);
+    assert.equal((await f.call('profile.onboarding.get')).profile.user_bio,'研究沙丘乙');
+    assert.ok((await f.call('memory.delete',{ memory_id:style.id })).deleted);
+    const withoutStyle = await next();
+    assert.doesNotMatch(withoutStyle,/用青杏比喻|冷静老友/);
+    assert.match(withoutStyle,/研究沙丘乙/);
+    assert.ok((await f.call('memory.delete',{ memory_id:about.id })).deleted);
+    await f.restart();
+    const profile = (await f.call('profile.onboarding.get')).profile;
+    assert.equal(profile.user_bio,''); assert.deepEqual(profile.user_focus,[]);
+    assert.equal(profile.persona_note,''); assert.equal(profile.persona_preset,'buddy');
+    assert.equal(profile.checkin_rhythm,'quiet'); assert.ok(profile.completed);
+    assert.doesNotMatch(await next(),/研究松塔甲|研究沙丘乙|冰川计划|用青杏比喻/);
+    assert.equal((await f.call('memory.list',{query:'初始画像'})).length,0);
+    await f.call('profile.onboarding.save',original);
+    await f.call('memory.delete',{ memory_id:about.id });
+    await f.restart();
+    const afterDirectDelete = await next();
+    assert.doesNotMatch(afterDirectDelete,/研究松塔甲|冰川计划/);
+    assert.match(afterDirectDelete,/用青杏比喻/);
+  } finally { await f.close(); }
+});
+test('profile edits are atomic and distinguish generated cards from same-title and oversized manual notes', async () => {
+  const f = await fixture();
+  try {
+    const input = { user_bio:'旧近况',user_focus:['旧方向'],persona_note:'留白' };
+    await f.call('profile.onboarding.save',input);
+    const title = '初始画像 · 关于我', memory_type = 'user_profile';
+    const [about] = await f.call('memory.list',{query:title});
+    assert.equal(about?.source,'onboarding');
+    const copy = await f.call('memory.save',{title,memory_type,content:'同名笔记'});
+    assert.equal((await f.call('memory.list',{query:'同名笔记'}))[0]?.source,'manual');
+    await f.call('memory.delete',{memory_id:copy.id});
+    const profile = (await f.call('profile.onboarding.get')).profile;
+    assert.equal(profile.user_bio,input.user_bio);
+    const db = f.service().store.connection;
+    db.exec(`CREATE TEMP TRIGGER reject_profile BEFORE UPDATE OF value ON app_settings
+      WHEN NEW.key='companion_profile' BEGIN SELECT RAISE(ABORT,'synthetic profile failure'); END`);
+    const update = { memory_id:about!.id,memory_type,title,content:'新近况' };
+    await assert.rejects(f.call('memory.save',update),/synthetic profile failure/);
+    await assert.rejects(f.call('memory.delete',{memory_id:about!.id}),/synthetic profile failure/);
+    await assert.rejects(f.call('profile.onboarding.save',{user_bio:'另一近况'}),/synthetic profile failure/);
+    db.exec('DROP TRIGGER reject_profile');
+    assert.deepEqual((await f.call('profile.onboarding.get')).profile,profile);
+    assert.deepEqual((await f.call('memory.list',{query:title})),[about]);
+    const longNote = '🌲'.repeat(301);
+    await f.call('memory.save',{ ...update,content:longNote });
+    await f.restart();
+    assert.equal((await f.call('profile.onboarding.get')).profile.user_bio,'');
+    await f.call('profile.onboarding.save',{persona_note:'安静'});
+    const [note] = await f.call('memory.list',{query:title});
+    assert.equal(note?.source,'manual');
+    assert.equal(note?.content,longNote);
+  } finally { await f.close(); }
+});
+test('startup retires stale fields left by older card edits and deletions once', async () => {
+  const f = await fixture();
+  try {
+    await f.call('profile.onboarding.save',{user_bio:'雾松',persona_note:'慢速',persona_preset:'calm'});
+    const cards = await f.call('memory.list',{query:'初始画像'});
+    const gateway = f.service().scheduler.companion.care.knowledge.gateway;
+    // Older clients wrote only the memory side, leaving independent settings unchanged.
+    gateway.delete(cards.find(card => card.memory_type === 'user_profile')!.id);
+    gateway.saveManual({...cards.find(card => card.memory_type === 'system_profile')!,content:'轻快'});
+    await f.restart();
+    const repaired = (await f.call('profile.onboarding.get')).profile;
+    assert.equal(repaired.user_bio,''); assert.equal(repaired.persona_note,'轻快');
+    assert.equal(repaired.persona_preset,'buddy');
+    await f.restart();
+    assert.deepEqual((await f.call('profile.onboarding.get')).profile,repaired);
+    await f.turn((await f.call('session.create',{title:'升级'})).id,'你好');
+    const prompt = String(f.engine().turns.at(-1)!.context);
+    assert.doesNotMatch(prompt,/雾松|慢速|冷静老友/); assert.match(prompt,/轻快/);
+  } finally { await f.close(); }
+});
 test('application feeds explicit preferences into the first turn, corrects across sessions and forgets across restart', async () => {
   const f = await fixture();
   try {

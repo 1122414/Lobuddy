@@ -175,10 +175,14 @@ export class RelationshipService {
   blockSource(id: string): void {
     this.invalidate(); this.store.transaction(() => this.barrier(id)); this.onForget?.(new Set([id]));
   }
+  forContext(sessionId: string): RelationView[] {
+    const rows = this.store.connection.prepare(`SELECT * FROM relationship WHERE status='active'
+      AND (scope='global' OR session_id=?)
+      ORDER BY key IN ('nickname','reply_length','questions','listening') DESC, updated_at DESC, rowid DESC LIMIT 500`).all(sessionId);
+    return rows.map(row => this.decode(row)).filter(v => this.sources(v.source_ids).length === new Set(v.source_ids).size);
+  }
   context(sessionId: string): string {
-    return codepointSlice(this.list().filter(v => v.status === 'active' && (v.scope === 'global' || v.session_id === sessionId) &&
-      this.sources(v.source_ids).length === new Set(v.source_ids).size)
-      .map(v => v.content).join('\n'), 6000);
+    return codepointSlice(this.forContext(sessionId).map(v => v.content).join('\n'),6000);
   }
   async analyze(sessionId: string, call: (prompt: string) => Promise<string>): Promise<Record<string, string | number>> {
     if (!this.enabled) return { skipped: 'relationship_disabled' };

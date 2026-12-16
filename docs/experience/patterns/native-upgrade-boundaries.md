@@ -1,5 +1,9 @@
 # Preserve recovery boundaries during native upgrades
 
+## Keep the test owner reachable (2026-12-16)
+
+When the first assertion of `SQLite execution ownership` in `packages/service/src/storage.test.ts` intermittently admits a second owner, check whether the child still references its lease. A live timer kept the process running while the unreachable SQLite connection could be collected. On arm64 Node 24.16.0, 2 of 12 ordinary probes and 12 of 12 forced-GC probes acquired a second lease. Retaining the lease in the child's SIGTERM handler prevented all 24 acquisitions. The original SIGKILL, recovery and symlink assertions then passed in 12 consecutive isolated runs. Production `Store` already retains its lease.
+
 ## Additive TS storage upgrades and sealed snapshots (2026-10-28 A2)
 
 The v3→v4 handoff migration preserves the original migration SHA and still requires every frozen v3 column. It takes a private SQLite snapshot before a transactional additive migration; failure leaves version 3 and its old records. Legacy v0–2 remains a separate-directory import. A database snapshot is not a complete runtime rollback archive: engine files, workspace and credentials require the existing full backup path.

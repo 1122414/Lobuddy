@@ -187,7 +187,11 @@ test('SQLite execution ownership excludes another process and is released by pro
   const directory = await mkdtemp(join(tmpdir(), 'lobuddy-lease-'));
   let child: ReturnType<typeof spawn> | undefined;
   try {
-    const code = `import {ExecutionLease} from ${JSON.stringify(new URL('./storage/database.js', import.meta.url).href)}; const lease=new ExecutionLease(process.argv[1]); process.stdout.write('ready\\n'); setInterval(()=>{},1000);`;
+    // Keep the owner reachable until process death, just as Store does. A bare timer lets GC close SQLite.
+    const code = `import {ExecutionLease} from ${JSON.stringify(new URL('./storage/database.js', import.meta.url).href)};
+      const lease=new ExecutionLease(process.argv[1]);
+      process.once('SIGTERM',()=>{lease.close();process.exit(0)});
+      process.stdout.write('ready\\n'); setInterval(()=>{},1000);`;
     child = spawn(process.execPath, ['--input-type=module', '-e', code, directory], { stdio: ['ignore', 'pipe', 'pipe'] });
     await once(child.stdout!, 'data'); assert.throws(() => new ExecutionLease(directory), /独占/);
     const exit = once(child, 'exit'); child.kill('SIGKILL'); await exit;

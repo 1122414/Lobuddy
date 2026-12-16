@@ -13,6 +13,13 @@ export class MemoryRepository {
     const row = this.store.connection.prepare('SELECT * FROM memory_item WHERE id=?').get(id);
     return row ? MemoryItemSchema.parse(row) : undefined;
   }
+  userContext(sessionId: string): MemoryItem[] {
+    // Relationship projections have their own budget. Exclude them before the query limit.
+    return this.store.connection.prepare(`SELECT * FROM memory_item WHERE memory_type='user_profile'
+      AND status='active' AND source<>'relationship' AND scope IN ('global',?)
+      ORDER BY title LIKE '相处 ·%' DESC, priority DESC, updated_at DESC, rowid DESC LIMIT 1000`)
+      .all(sessionId).map(row => MemoryItemSchema.parse(row));
+  }
   list(type?: MemoryType, status?: MemoryStatus, scope?: string, limit = 1000): MemoryItem[] {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000) throw new Error('记忆查询数量无效');
     return this.store.connection.prepare(`SELECT * FROM memory_item
@@ -23,30 +30,35 @@ export class MemoryRepository {
   save(input: MemoryItem): MemoryItem {
     return this.saveBatch([input])[0]!;
   }
-  saveBatch(inputs: MemoryItem[], record: () => void = () => {}): MemoryItem[] {
+  saveBatch(inputs: MemoryItem[], record: () => void = () => {}, remove: string[] = []): MemoryItem[] {
     const items = inputs.map(input => MemoryItemSchema.parse(input));
     this.store.transaction(() => {
       for (const m of items) {
-      this.removeIndex(m.id);
-      this.store.run(`INSERT INTO memory_item(id,memory_type,scope,title,content,source,source_session_id,
-        source_message_id,confidence,importance,priority,status,expires_at,last_used_at,created_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
-        memory_type=excluded.memory_type,scope=excluded.scope,title=excluded.title,content=excluded.content,
-        source=excluded.source,source_session_id=excluded.source_session_id,source_message_id=excluded.source_message_id,
-        confidence=excluded.confidence,importance=excluded.importance,priority=excluded.priority,status=excluded.status,
-        expires_at=excluded.expires_at,last_used_at=excluded.last_used_at,updated_at=excluded.updated_at`,
-        m.id,m.memory_type,m.scope,m.title,m.content,m.source,m.source_session_id,m.source_message_id,
-        m.confidence,m.importance,m.priority,m.status,m.expires_at,m.last_used_at,m.created_at,m.updated_at);
-      this.store.run('INSERT INTO memory_item_fts(rowid,title,content) SELECT rowid,title,content FROM memory_item WHERE id=?',m.id);
+        this.removeIndex(m.id);
+        this.store.run(`INSERT INTO memory_item(id,memory_type,scope,title,content,source,source_session_id,
+          source_message_id,confidence,importance,priority,status,expires_at,last_used_at,created_at,updated_at)
+          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+          memory_type=excluded.memory_type,scope=excluded.scope,title=excluded.title,content=excluded.content,
+          source=excluded.source,source_session_id=excluded.source_session_id,source_message_id=excluded.source_message_id,
+          confidence=excluded.confidence,importance=excluded.importance,priority=excluded.priority,status=excluded.status,
+          expires_at=excluded.expires_at,last_used_at=excluded.last_used_at,updated_at=excluded.updated_at`,
+          m.id,m.memory_type,m.scope,m.title,m.content,m.source,m.source_session_id,m.source_message_id,
+          m.confidence,m.importance,m.priority,m.status,m.expires_at,m.last_used_at,m.created_at,m.updated_at);
+        this.store.run('INSERT INTO memory_item_fts(rowid,title,content) SELECT rowid,title,content FROM memory_item WHERE id=?',m.id);
       }
+      for (const id of remove) this.deleteRow(id);
       record();
     });
     return items.map(item => this.get(item.id)!);
   }
-  delete(id: string): boolean {
+  private deleteRow(id: string): boolean {
+    this.removeIndex(id);
+    return this.store.run('DELETE FROM memory_item WHERE id=?', id).changes > 0;
+  }
+  delete(id: string, record?: () => void): boolean {
     return this.store.transaction(() => {
-      this.removeIndex(id);
-      const removed = this.store.run('DELETE FROM memory_item WHERE id=?', id).changes > 0;
+      const removed = this.deleteRow(id);
+      if (removed) record?.();
       return removed;
     });
   }

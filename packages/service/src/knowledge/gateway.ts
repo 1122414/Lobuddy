@@ -11,10 +11,19 @@ export class MemoryWriteGateway {
       content: sanitizeMemory(input.content), updated_at: localTimestamp() }));
     this.onChange?.(); this.refresh(); return value;
   }
-  saveManual(input: MemoryItem): MemoryItem {
+  private manual(input: MemoryItem): MemoryItem {
     const content = sanitizeMemory(input.content);
     if (!content || [...content].length > 2000) throw new Error('记忆内容长度无效');
-    return this.save({ ...input, content, source: 'manual', confidence: 1, priority: 100 });
+    return MemoryItemSchema.parse({ ...input, title: sanitizeMemory(input.title), content, source: 'manual',
+      confidence: 1, priority: 100, updated_at: localTimestamp() });
+  }
+  saveManual(input: MemoryItem, record?: () => void): MemoryItem {
+    const [value] = this.repository.saveBatch([this.manual(input)],record);
+    this.onChange?.(); this.refresh(); return value!;
+  }
+  saveProfile(cards: MemoryItem[], remove: string[], record: () => void): void {
+    this.repository.saveBatch(cards.map(item => this.manual(item)),record,remove);
+    this.onChange?.(); this.refresh();
   }
   saveKnowledgeArchive(input: {
     id: string;
@@ -50,7 +59,9 @@ export class MemoryWriteGateway {
     }
     return this.save({ ...input, source: 'relationship' });
   }
-  delete(id: string): boolean { const result = this.repository.delete(id); this.onChange?.(); this.refresh(); return result; }
+  delete(id: string, record?: () => void): boolean {
+    const result = this.repository.delete(id,record); this.onChange?.(); this.refresh(); return result;
+  }
   saveSummary(input: ConversationSummary): ConversationSummary {
     return this.repository.saveSummary(ConversationSummarySchema.parse({ ...input, content: sanitizeMemory(input.content) }));
   }

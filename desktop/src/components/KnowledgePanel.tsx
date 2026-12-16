@@ -54,6 +54,7 @@ const kindColor: Record<MemoryType, string> = {
 
 const sourceName = (source?: string) => ({
   manual: '你亲自记录',
+  onboarding: '初始画像',
   knowledge_archive: '资料知识库',
   app_event: '应用内共同经历',
   bootstrap: '初始设定',
@@ -207,9 +208,10 @@ export function KnowledgePanel({
       })
       .catch(err => { if (alive) setError(errorText(err)); });
     return () => { alive = false; };
-  }, []);
+  }, [onboarding?.profile.updated_at]);
 
   const isMemory = page === 'memory';
+  const editProfile = memory?.source === 'onboarding' && onEditOnboarding;
 
   useEffect(() => {
     if (!memory && !skill && !candidate) return;
@@ -627,6 +629,12 @@ export function KnowledgePanel({
                   key={memory.id || 'new'}
                   onSubmit={e => {
                     e.preventDefault();
+                    if (editProfile) {
+                      setMemory(null);
+                      setRemoving(false);
+                      editProfile();
+                      return;
+                    }
                     void runAction(async () => {
                       const saved = await request('memory.save', {
                         memory_id: memory.id || null,
@@ -638,19 +646,21 @@ export function KnowledgePanel({
                     });
                   }}
                 >
-                  <div className="fields">
-                    <Field label="分类">
-                      <select value={memory.memory_type} onChange={e => setMemory({ ...memory, memory_type: e.target.value as MemoryType })}>
-                        {MEMORY_ORDER.map(id => <option key={id} value={id}>{kinds[id]}</option>)}
-                      </select>
+                  {editProfile ? <p>{memory.content}</p> : <>
+                    <div className="fields">
+                      <Field label="分类">
+                        <select value={memory.memory_type} onChange={e => setMemory({ ...memory, memory_type: e.target.value as MemoryType })}>
+                          {MEMORY_ORDER.map(id => <option key={id} value={id}>{kinds[id]}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="标题">
+                        <input maxLength={100} value={memory.title || ''} onChange={e => setMemory({ ...memory, title: e.target.value })} />
+                      </Field>
+                    </div>
+                    <Field label="记忆内容">
+                      <textarea required maxLength={2000} rows={7} value={memory.content} onChange={e => setMemory({ ...memory, content: e.target.value })} />
                     </Field>
-                    <Field label="标题">
-                      <input maxLength={100} value={memory.title || ''} onChange={e => setMemory({ ...memory, title: e.target.value })} />
-                    </Field>
-                  </div>
-                  <Field label="记忆内容">
-                    <textarea required maxLength={2000} rows={7} value={memory.content} onChange={e => setMemory({ ...memory, content: e.target.value })} />
-                  </Field>
+                  </>}
                   {memory.id && (
                     <Disclosure summary="查看来源信息">
                       <dl className="kv">
@@ -661,14 +671,17 @@ export function KnowledgePanel({
                     </Disclosure>
                   )}
                   <Actions align="between">
-                    <button className="primary small" disabled={busy} type="submit">保存记忆</button>
+                    <button className="primary small" disabled={busy} type="submit">{editProfile ? '编辑初始画像' : '保存记忆'}</button>
                     {memory.id && (
                       <button type="button" disabled={busy} className="danger-btn small" onClick={() => setRemoving(true)}>遗忘记忆</button>
                     )}
                   </Actions>
                   {removing && (
                     <div className="inline-confirm" role="alert">
-                      <p>删除这条长期记忆？原始聊天记录仍会保留。</p>
+                      <p>{editProfile ? (memory.memory_type === 'user_profile'
+                        ? '同时清空初始画像里的近况和关注方向，并恢复默认作息？'
+                        : '同时清空补充风格，并恢复默认相处气质和闲聊长度？')
+                        : '删除这条长期记忆？原始聊天记录仍会保留。'}</p>
                       <button
                         type="button"
                         className="danger-btn small"

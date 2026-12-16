@@ -197,6 +197,36 @@ test('manual expression correction supersedes automatic preferences and deleted 
     assert.equal(restarted.repo.get(experiences[0]!.id),undefined); assert.doesNotMatch(restarted.context(other),/一起完成/);
   } finally { await f.close(); }
 });
+test('a growing preference history leaves room for a matching episode and complete guidance', async () => {
+  const f = await fixture();
+  try {
+    const episode = f.knowledge.archiveKnowledge({ title: '星桥',summary: '星桥的入口是银杉门' });
+    let last = '';
+    for (let i = 0; i < 42; i++) {
+      const id = `practice-${i}`;
+      last = `我喜欢练习第${i}题` + '🌲'.repeat(770);
+      f.chat.saveMessage(ChatMessageSchema.parse({ id,session_id: 's',role: 'user',content: last }));
+      assert.equal(f.knowledge.relationship.admit({ kind: 'preference',key: id,source_ids: [id],quote: last,content: last },'s')?.status,'active');
+    }
+    f.knowledge.savePreference({kind:'boundary',content:'不要主动提起露营'});
+    assert.equal(f.knowledge.repo.recall('星桥','s')[0]?.id,episode.memory.id);
+    const prompt = f.knowledge.context({ ...f.state, input_text: '星桥' });
+    assert.ok([...prompt].length <= 32000);
+    assert.match(prompt,/银杉门/);
+    assert.match(prompt,/不要主动提起露营/);
+    assert.match(prompt,/lobuddy_memory_propose/);
+    assert.equal(prompt.split(last).length,2);
+    assert.equal(prompt.split('不要主动提起露营').length,2);
+    f.knowledge.skillContext = () => '太长的技能' + '长'.repeat(32000);
+    f.knowledge.projectContext = () => '很长的项目' + '长'.repeat(32000);
+    const crowded = f.knowledge.context({ ...f.state, input_text: '星桥' });
+    assert.match(crowded,/银杉门/);
+    assert.doesNotMatch(crowded,/太长的技能|很长的项目/);
+    assert.ok([...crowded].length <= 32000);
+    f.settings.memory_prompt_budget_percent = 0;
+    assert.doesNotMatch(f.knowledge.context({ ...f.state, input_text: '星桥' }),/银杉门/);
+  } finally { await f.close(); }
+});
 test('context ranks hot memories by priority, excludes expired records and keeps irrelevant skill bodies out', async () => {
   const f = await fixture();
   try {

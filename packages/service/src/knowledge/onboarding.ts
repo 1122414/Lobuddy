@@ -6,6 +6,7 @@ import {
   localTimestamp,
   trimUserText,
   type CompanionProfile,
+  type MemoryItem,
   type OnboardingSave,
   type OnboardingView,
   type PersonaPreset,
@@ -18,6 +19,7 @@ import type { WatchlistService } from '../butler/watchlist.js';
 import { Store } from '../storage/database.js';
 import { PetRepository } from '../storage/pet.js';
 import { Preferences } from '../storage/preferences.js';
+import type { MemoryRepository } from '../storage/memory.js';
 import type { KnowledgeService } from './service.js';
 
 const PROFILE_KEY = 'companion_profile';
@@ -46,6 +48,61 @@ export function readCompanionProfile(store: Store): CompanionProfile {
   const raw = new Preferences(store).json(PROFILE_KEY);
   const parsed = CompanionProfileSchema.safeParse(raw);
   return parsed.success ? parsed.data : CompanionProfileSchema.parse({});
+}
+
+function personaText(profile: CompanionProfile): string {
+  const parts = [`朋友底色：${PERSONA_LABELS[profile.persona_preset]}`];
+  if (profile.persona_note) parts.push(`补充风格：${profile.persona_note}`);
+  if (profile.short_casual_chat) parts.push('闲聊默认短句口语，不套模板清单');
+  return parts.join('；');
+}
+
+function aboutText(profile: CompanionProfile): string {
+  const parts: string[] = [];
+  if (profile.user_focus.length) parts.push(`近期在忙/关注：${profile.user_focus.join('、')}`);
+  if (profile.user_bio) parts.push(`近况：${profile.user_bio}`);
+  if (parts.length) parts.push(`作息：${SCHEDULE_LABELS[profile.schedule_rhythm]}`);
+  return parts.join('；');
+}
+
+export function isProfileCard(item: MemoryItem, profile: CompanionProfile): boolean {
+  if (item.id === USER_PROFILE_MEMORY_ID) return item.content === aboutText(profile) || item.content === profile.user_bio;
+  if (item.id === PERSONA_MEMORY_ID) return item.content === personaText(profile) || item.content === profile.persona_note;
+  return false;
+}
+
+// Generic card edits replace the whole description. Never try to parse user prose as settings.
+// When the replacement exceeds the wizard's field size it remains a regular full-length memory.
+export function profileCardChange(store: Store, id: string, content = ''): (() => void) | undefined {
+  if (id !== PERSONA_MEMORY_ID && id !== USER_PROFILE_MEMORY_ID) return;
+  const profile = readCompanionProfile(store);
+  const text = sanitizeMemory(content);
+  const next = CompanionProfileSchema.parse({ ...profile, updated_at: localTimestamp(),
+    ...(id === USER_PROFILE_MEMORY_ID
+      ? { user_focus: [], user_bio: [...text].length <= 300 ? text : '', schedule_rhythm: content ? profile.schedule_rhythm : 'regular' }
+      : { persona_note: [...text].length <= 200 ? text : '', persona_preset: 'buddy', short_casual_chat: true }),
+  });
+  return () => new Preferences(store).set(PROFILE_KEY,JSON.stringify(next));
+}
+
+// Old versions edited the card without retiring the independently stored prompt fields.
+export function reconcileProfileCards(store: Store, repo: MemoryRepository, invalidate: () => void): void {
+  if (!new Preferences(store).get(PROFILE_KEY)) return;
+  const profile = readCompanionProfile(store);
+  const changed = [USER_PROFILE_MEMORY_ID,PERSONA_MEMORY_ID].filter(id => {
+    const card = repo.get(id);
+    if (card?.status === 'active' && isProfileCard(card,profile)) return false;
+    return id === USER_PROFILE_MEMORY_ID ? !!aboutText(profile)
+      : !!profile.persona_note || profile.persona_preset !== 'buddy' || !profile.short_casual_chat;
+  });
+  if (!changed.length) return;
+  invalidate();
+  store.transaction(() => {
+    for (const id of changed) {
+      const card = repo.get(id);
+      profileCardChange(store,id,card?.status === 'active' ? card.content : '')?.();
+    }
+  });
 }
 
 export function buildFriendPersonaPrompt(profile: CompanionProfile, petName: string): string {
@@ -143,37 +200,20 @@ export class OnboardingService {
       short_casual_chat: input.short_casual_chat,
       updated_at: localTimestamp(),
     });
-    this.preferences.set(PROFILE_KEY, JSON.stringify(nextProfile));
-
-    // Sync transparent, user-editable & forgettable memories via MemoryWriteGateway.
-    const personaParts = [`朋友底色：${PERSONA_LABELS[nextProfile.persona_preset]}`];
-    if (nextProfile.persona_note) personaParts.push(`补充风格：${nextProfile.persona_note}`);
-    if (nextProfile.short_casual_chat) personaParts.push('闲聊默认短句口语，不套模板清单');
-    this.deps.knowledge.gateway.saveManual(MemoryItemSchema.parse({
-      ...(this.deps.knowledge.repo.get(PERSONA_MEMORY_ID) ?? { id: PERSONA_MEMORY_ID, memory_type: 'system_profile' }),
-      memory_type: 'system_profile',
-      title: '初始画像 · 相处风格',
-      content: personaParts.join('；'),
-      status: 'active',
-      priority: 92,
-    }));
-
-    const userParts: string[] = [];
-    if (nextProfile.user_focus.length > 0) userParts.push(`近期在忙/关注：${nextProfile.user_focus.join('、')}`);
-    if (nextProfile.user_bio) userParts.push(`近况：${nextProfile.user_bio}`);
-    userParts.push(`作息：${SCHEDULE_LABELS[nextProfile.schedule_rhythm]}`);
-    if (nextProfile.user_focus.length > 0 || nextProfile.user_bio) {
-      this.deps.knowledge.gateway.saveManual(MemoryItemSchema.parse({
-        ...(this.deps.knowledge.repo.get(USER_PROFILE_MEMORY_ID) ?? { id: USER_PROFILE_MEMORY_ID, memory_type: 'user_profile' }),
-        memory_type: 'user_profile',
-        title: '初始画像 · 关于我',
-        content: userParts.join('；'),
-        status: 'active',
-        priority: 91,
-      }));
-    } else if (this.deps.knowledge.repo.get(USER_PROFILE_MEMORY_ID)) {
-      this.deps.knowledge.gateway.delete(USER_PROFILE_MEMORY_ID);
+    const { knowledge } = this.deps;
+    const cards: MemoryItem[] = [], remove: string[] = [];
+    for (const [id,type,title,format] of [
+      [PERSONA_MEMORY_ID,'system_profile','初始画像 · 相处风格',personaText],
+      [USER_PROFILE_MEMORY_ID,'user_profile','初始画像 · 关于我',aboutText],
+    ] as const) {
+      const old = knowledge.repo.get(id), content = format(nextProfile);
+      // Editing an unrelated wizard field must not overwrite a detached long card.
+      if (old && !isProfileCard(old,existing) && content === format(existing)) continue;
+      if (content) cards.push(MemoryItemSchema.parse({ ...old,id,memory_type: type,title,content,status: 'active' }));
+      else if (old) remove.push(id);
     }
+    knowledge.relationship.invalidate(true);
+    knowledge.gateway.saveProfile(cards,remove,() => this.preferences.set(PROFILE_KEY,JSON.stringify(nextProfile)));
 
     // Apply proactive cadence without clobbering user's DND toggle.
     const cadence = nextProfile.checkin_rhythm === 'quiet'
@@ -217,7 +257,6 @@ export class OnboardingService {
       }
     }
 
-    this.deps.knowledge.relationship.invalidate(true);
     this.deps.onChanged?.('profile.onboarding');
 
     if (addedWatches > 0) {
