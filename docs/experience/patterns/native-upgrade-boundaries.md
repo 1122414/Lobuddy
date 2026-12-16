@@ -2,6 +2,8 @@
 
 ## Storage v9 and isolated package checks (2026-12-16)
 
+The management window can connect before the pet is observable at its final URL. `desktop/electron/windows.ts` navigates each window independently. One native growth check failed at a one-shot pet lookup. Waiting separately for each exact URL and DOM readiness in `desktop/tests/growth-smoke.cjs` passed four consecutive development runs and a relocated preview. Keep the rejected pet request assertion. Main-window readiness alone does not test that boundary.
+
 When adding a migration, also check `ImportMarkerSchema` in `packages/contracts/src/storage.ts` and repeat the import. The initial v9 backup could be created but the second import rejected its v9 marker. Keep earlier migration SQL byte-identical. The v8 upgrade case in `packages/service/src/storage.test.ts` checks the snapshot and prior fingerprints. The import validator checks turn provenance and empty forgotten records in addition to table shape.
 
 Launching a relocated unsigned build with synthetic credentials timed out in the macOS Keychain authorization path. A separate Chromium profile alone did not isolate this operation. For the two synthetic tests only, use [Electron's mock Keychain test switch](https://releases.electronjs.org/pr/53790) and supply disposable values for all secret fields so legacy account lookup is never needed. Verified in `desktop/tests/package-migration-smoke.cjs` and `desktop/tests/growth-smoke.cjs`. This does not qualify production Keychain access or a real provider.

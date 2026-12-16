@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-16. [Earlier experience with the same recent outcome](patterns/task-reward-traits.md#earlier-experience-with-the-same-recent-outcome-2026-12-16) compares two synthetic five-year histories, corrects and revokes the evidence, and checks the linked dates in native Electron. [Independent window readiness](patterns/native-upgrade-boundaries.md#storage-v9-and-isolated-package-checks-2026-12-16) records the launch race in the native test.
+
 - 2026-12-16. [Shared reviews and live corrections](patterns/task-reward-traits.md#changing-a-response-to-a-shared-experience-2026-12-16) covers chronology, scoped cancellation and verified model inputs. [Storage v9 and isolated package checks](patterns/native-upgrade-boundaries.md#storage-v9-and-isolated-package-checks-2026-12-16) documents import markers and test-only Keychain isolation. [Prompt transport bounds](patterns/authoritative-knowledge-projections.md#signals-and-mechanism) covers UTF-16 and image turns. Real conversation quality remains unmeasured.
 
 - 2026-12-16. [SQLite lease owner lifetime](patterns/native-upgrade-boundaries.md#keep-the-test-owner-reachable-2026-12-16) explains a test-only intermittent second acquisition and the repeated isolated verification.

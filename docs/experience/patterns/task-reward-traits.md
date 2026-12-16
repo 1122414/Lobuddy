@@ -1,5 +1,13 @@
 # Task rewards and personality
 
+## Earlier experience with the same recent outcome (2026-12-16)
+
+Hold the topic, question and last two outcomes constant. At `f1576f1`, replacing three earlier years of useful counterpoints with three years of useful hints produced byte-identical growth guidance. To distinguish the amount of help from the manner of helping, the latest outcomes still control the amount. Within the same project and topic, three matching positive outcomes among the latest five reviewed dates can inform the manner. Use the last review per date. These thresholds are product choices open to evaluation.
+
+Derive the habit on demand from the source versions. Never copy the user's notes or evidence dates into the prompt. In `packages/service/src/application.test.ts`, `growth keeps a distinct way of helping` now retains the self-check decision in both histories and changes the method. Verified across backup, repeat import, restart, and revocation of a contributing 2021 review during a live turn. The 50-same-day control and later changes are in `packages/service/src/knowledge.test.ts`. `desktop/tests/growth-smoke.cjs` verifies that a date opens the original review and forgetting it removes only the unsupported habit. These fixtures test rules and model input. They cannot establish years of actual benefit or model adherence.
+
+Design reference: the [Generative Agents paper](https://arxiv.org/abs/2304.03442) separates stored experiences from reflections used for future behavior. Here the reflection is a bounded local calculation over explicitly reported outcomes. No extra model invocation or external memory service is required.
+
 ## Changing a response to a shared experience (2026-12-16)
 
 Test the same future request with the same last outcome. In `packages/service/src/application.test.ts`, two reports of independent success on one topic yield a self-check suggestion. Correcting the earlier report to success with a hint changes the next suggestion to a single clue. No change to the reward calculation is involved. `packages/domain/src/growth-review.ts` owns this rule. The timeline in `packages/service/src/knowledge/growth.ts` recomputes each transition from the original turn chronology, so backfilling a report must not make it current.

@@ -19,9 +19,19 @@ export const GrowthReviewSchema = GrowthSaveSchema.extend({
   revision:revision.positive(), occurred_at:dateTimeString(), project_id:unicodeString({ max:128 }),
 });
 export type GrowthReview = z.infer<typeof GrowthReviewSchema>;
+export const GrowthHabitSchema = z.strictObject({
+  outcome:GrowthOutcomeSchema.exclude(['stuck']),
+  description:field(1,100),
+  days_considered:z.number().int().min(3).max(5),
+  sources:z.array(GrowthReferenceSchema.extend({day:z.iso.date(),revision:revision.positive()})).min(3).max(5),
+}).refine(value => value.sources.length <= value.days_considered &&
+  new Set(value.sources.map(s => s.turn_id)).size === value.sources.length &&
+  value.sources.every((row,i,sources) => i === 0 || row.day < sources[i - 1]!.day));
+export type GrowthHabit = z.infer<typeof GrowthHabitSchema>;
 export const GrowthEntrySchema = GrowthReviewSchema.extend({
   project_name:unicodeString({ max:200 }), approach:GrowthApproachSchema,
   previous_approach:GrowthApproachSchema.nullable(), latest:z.boolean(),
+  habit:GrowthHabitSchema.nullable(),
 });
 export type GrowthEntry = z.infer<typeof GrowthEntrySchema>;
 export const GrowthEditorSchema = z.strictObject({

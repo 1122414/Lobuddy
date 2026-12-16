@@ -1,6 +1,6 @@
 import { GrowthReviewSchema, GrowthOutcomeSchema, type GrowthReview, type GrowthEditor,
   type GrowthSave, type GrowthSaveResult, type GrowthEntry, type GrowthPage, type TurnState } from '@lobuddy/contracts';
-import { codepointSlice, growthApproach, growthGuidance, mentionsTopic, privateGrowthText, topicKey, useGrowthDefault, validGrowthTopic } from '@lobuddy/domain';
+import { codepointSlice, growthApproach, growthGuidance, growthHabit, mentionsTopic, privateGrowthText, topicKey, useGrowthDefault, validGrowthTopic } from '@lobuddy/domain';
 import type { CompanionDialogue } from '../companion/dialogue.js';
 import type { TurnRepository } from '../storage/turns.js';
 import type { Handlers } from '../rpc-server.js';
@@ -10,6 +10,8 @@ const FIELDS = 'r.turn_id,r.revision,r.project_id,r.occurred_at,r.topic,r.outcom
 const VISIBLE = `r.topic_key<>'' AND NOT EXISTS
   (SELECT 1 FROM relationship_barrier b WHERE b.source_id IN (r.turn_id,r.reply_id))`;
 const NEWEST = 'ORDER BY r.occurred_at DESC, r.turn_id DESC';
+const Signal = GrowthReviewSchema.pick({turn_id:true,revision:true,outcome:true,occurred_at:true});
+const SIGNAL_FIELDS = 'r.turn_id,r.revision,r.outcome,r.occurred_at';
 
 export class GrowthService {
   private readonly inUse = new Map<string, { turnId: string; revision: number }[]>();
@@ -99,9 +101,24 @@ export class GrowthService {
     const [previous,earlier] = this.db.prepare(`SELECT r.outcome ${from}
       AND (r.occurred_at,r.turn_id)<(?,?) ${NEWEST} LIMIT 2`).all(project_id,key,occurred_at,turn_id)
       .map(row => GrowthOutcomeSchema.parse(row.outcome));
-    return { ...review, project_name:this.projectName(project_id), latest:latest?.turn_id === turn_id,
+    const current = latest?.turn_id === turn_id;
+    return { ...review, project_name:this.projectName(project_id), latest:current,
+      habit:current ? this.habit(project_id,key,review) : null,
       approach:growthApproach(outcome,previous),
       previous_approach:previous ? growthApproach(previous,earlier) : null };
+  }
+
+  private habit(project: string, key: string, latest: Pick<GrowthReview,'turn_id'|'revision'|'outcome'|'occurred_at'>) {
+    // Jump between dates with the topic index, even if one day has thousands of turns.
+    const before = this.db.prepare(`SELECT ${SIGNAL_FIELDS} FROM growth_review r
+      WHERE r.project_id=? AND r.topic_key=? AND r.occurred_at<? AND ${VISIBLE} ${NEWEST} LIMIT 1`);
+    const days = [latest];
+    while (days.length < 5) {
+      const row = before.get(project,key,days.at(-1)!.occurred_at.slice(0,10));
+      if (!row) break;
+      days.push(Signal.parse(row));
+    }
+    return growthHabit(days);
   }
 
   beforeSessionDelete(sessionId: string): void {
@@ -134,14 +151,18 @@ export class GrowthService {
     if (state.project_id && this.dialogue.projects.repo.project(state.project_id).status !== 'active') return '';
     const key = this.match(state.input_text,state.project_id);
     if (!key) return '';
-    const rows = this.db.prepare(`SELECT r.turn_id,r.revision,r.outcome FROM growth_review r
-      WHERE r.project_id=? AND r.topic_key=? AND ${VISIBLE} ${NEWEST} LIMIT 2`).all(state.project_id,key);
-    const [latest,previous] = rows.map(row => GrowthOutcomeSchema.safeParse(row.outcome));
-    if (!latest?.success) return '';
-    const approach = growthApproach(latest.data,previous?.data);
-    this.inUse.set(state.turn_id,rows.slice(0,latest.data === 'independent' ? 2 : 1)
-      .map(row => ({turnId:String(row.turn_id),revision:Number(row.revision)})));
+    const [latest,previous] = this.db.prepare(`SELECT ${SIGNAL_FIELDS} FROM growth_review r
+      WHERE r.project_id=? AND r.topic_key=? AND ${VISIBLE} ${NEWEST} LIMIT 2`)
+      .all(state.project_id,key).map(row => Signal.parse(row));
+    if (!latest) return '';
+    const approach = growthApproach(latest.outcome,previous?.outcome);
+    const habit = this.habit(state.project_id,key,latest);
+    const used = new Map(habit?.sources.map(row => [row.turn_id,row.revision]));
+    used.set(latest.turn_id,latest.revision);
+    if (latest.outcome === 'independent' && previous) used.set(previous.turn_id,previous.revision);
+    this.inUse.set(state.turn_id,[...used].map(([turnId,revision]) => ({turnId,revision})));
+    const style = habit ? `在上述方式下，沿用你作为伙伴逐渐养成的习惯「${habit.description}」不要额外加任务，也不主动回顾来历。` : '';
     // Only fixed guidance crosses the model boundary. The user's private note and label stay in the local database.
-    return `\n共同成长（仅供本轮参考）：${growthGuidance[approach]}本轮明确要求和相处边界优先，不推断长期能力，不改变工具权限。\n`;
+    return `\n共同成长（仅供本轮参考）：${growthGuidance[approach]}${style}本轮明确要求和相处边界优先，不推断长期能力，不改变工具权限。\n`;
   }
 }

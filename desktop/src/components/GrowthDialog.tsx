@@ -33,7 +33,8 @@ const saveErrors = {
 };
 const paused = '学习或相处记忆已关闭。已有记录可以回看或遗忘，暂时不会影响对话。';
 
-function Experience({ entry }: { entry: GrowthEntry }) {
+function Experience({ entry, onEdit }: { entry: GrowthEntry; onEdit?: (id: string) => void }) {
+  const { habit } = entry;
   return (
     <div className="growth-experience">
       <small>{new Date(entry.occurred_at).toLocaleDateString('zh-CN')} · {entry.project_name || '普通对话'}</small>
@@ -49,6 +50,20 @@ function Experience({ entry }: { entry: GrowthEntry }) {
           </div>
         )}
         <p><strong>{entry.latest ? '下次' : '当时'}</strong>{approaches[entry.approach]}</p>
+        {habit && (
+          <div className="growth-habit">
+            <p><strong>我的变化</strong>{habit.description}</p>
+            <details>
+              <summary>我从哪几次经历里学到的？</summary>
+              <p>最近 {habit.days_considered} 个有复盘的日子里，有 {habit.sources.length} 天你说「{outcomes[habit.outcome]}」。同一天只看最后一次。</p>
+              <div>{habit.sources.map(({day,turn_id}) => onEdit ? (
+                <button key={turn_id} type="button" aria-label={`查看 ${day} 的复盘`} onClick={() => onEdit(turn_id)}>
+                  <time dateTime={day}>{day.replaceAll('-', '/')}</time>
+                </button>
+              ) : <time key={day} dateTime={day}>{day.replaceAll('-', '/')}</time>)}</div>
+            </details>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -81,11 +96,11 @@ function GrowthHistory({ offset, onOffset, onEdit }: {
         <p className="growth-empty">聊完一件事，在回复时间旁点「一起成长」。以后再提起同一个话题，我会参考你亲自记录的经历。</p>
       ) : (
         <>
-          <p className="growth-help">按原对话的时间排列。每个话题以最近的反馈为准，你当下的要求始终优先。</p>
+          <p className="growth-help">按原对话时间排列。最近的反馈决定我帮到哪一步，多次有用的做法会慢慢成为习惯。你当下的要求优先。</p>
           <ol className="growth-history">
             {page.entries.map(entry => (
               <li key={entry.turn_id}>
-                <Experience entry={entry} />
+                <Experience entry={entry} onEdit={onEdit} />
                 <button type="button" className="quiet-link" onClick={() => onEdit(entry.turn_id)}>查看与修改</button>
               </li>
             ))}
@@ -214,6 +229,7 @@ function ReviewForm({ turnId, fromHistory, onHistory, onClose }: {
 export function GrowthDialog({ turnId, onClose }: { turnId?: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [editing, setEditing] = useState(turnId);
+  const [fromHistory, setFromHistory] = useState(!turnId);
   const [offset, setOffset] = useState(0);
   useEffect(() => {
     const node = dialog.current!;
@@ -229,7 +245,8 @@ export function GrowthDialog({ turnId, onClose }: { turnId?: string; onClose: ()
         <button type="button" className="growth-close" aria-label="关闭成长记录" onClick={onClose}><Icon name="close" size={17} /></button>
       </header>
       {editing ? (
-        <ReviewForm key={editing} turnId={editing} fromHistory={!turnId} onHistory={() => setEditing(undefined)} onClose={onClose} />
+        <ReviewForm key={editing} turnId={editing} fromHistory={fromHistory}
+          onHistory={() => { setFromHistory(true); setEditing(undefined); }} onClose={onClose} />
       ) : (
         <GrowthHistory offset={offset} onOffset={setOffset} onEdit={setEditing} />
       )}

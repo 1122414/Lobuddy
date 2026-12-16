@@ -1163,6 +1163,19 @@ main {
 .growth-experience .growth-note { color: var(--muted); font-size: 13px; }
 .growth-adjustment { background: var(--bg-subtle); padding: 10px 12px; border-radius: 10px; }
 .growth-adjustment p { margin: 0; }
+.growth-habit { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.growth-habit details { margin-top: 7px; font-size: 12px; color: var(--muted); }
+.growth-habit summary { color: var(--accent); cursor: pointer; }
+.growth-habit details p { margin: 6px 0; }
+.growth-habit details div { display: flex; flex-wrap: wrap; gap: 4px 14px; font-variant-numeric: tabular-nums; }
+.growth-habit details button {
+  font: inherit;
+  color: var(--accent);
+  background: transparent;
+  padding: 4px 0;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .growth-transition {
   display: flex;
   align-items: center;

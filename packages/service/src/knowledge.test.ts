@@ -3,12 +3,32 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, readFile, writeFile, readdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MemoryItemSchema, ChatSessionSchema, ChatMessageSchema, TurnStateSchema, ConversationSummarySchema, MemoryArgumentsSchema } from '@lobuddy/contracts';
+import { MemoryItemSchema, ChatSessionSchema, ChatMessageSchema, TurnStateSchema, ConversationSummarySchema, MemoryArgumentsSchema, type GrowthOutcome } from '@lobuddy/contracts';
+import { growthHabit } from '@lobuddy/domain';
 import { Store } from './storage/database.js';
 import { ChatRepository } from './storage/chat.js';
 import { KnowledgeService } from './knowledge/service.js';
 import { runtimeSettings } from './config/settings.js';
 import { Approvals } from './tasks/approvals.js';
+
+test('growth habits require different days, move with new feedback and yield to listening or difficulty', () => {
+  const day = (year: number, outcome: GrowthOutcome) =>
+    ({turn_id:`turn-${year}-${outcome}`,revision:1,occurred_at:year + '-01-01T10:00:00',outcome});
+  const older = [2022,2021,2020].map(year => day(year,'challenged'));
+  assert.equal(growthHabit(Array.from({length:50},() => day(2022,'challenged'))),null);
+  assert.equal(growthHabit([day(2022,'hinted'),...older]),null);
+  assert.equal(growthHabit([day(2023,'stuck'),...older]),null);
+  assert.equal(growthHabit([day(2023,'heard'),...older]),null);
+  const newer = [day(2024,'hinted'),day(2023,'independent')];
+  assert.equal(growthHabit([...newer,...older])?.outcome,'challenged');
+  assert.equal(growthHabit([day(2025,'delivered'),...newer,...older]),null);
+  for (const outcome of ['heard','hinted','independent','delivered','challenged'] as const) {
+    const habit = growthHabit([...[2025,2024,2023].map(year => day(year,outcome)),...older]);
+    assert.equal(habit?.outcome,outcome);
+    assert.equal(habit.days_considered,5);
+    assert.ok(habit.description);
+  }
+});
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'lobuddy-knowledge-')), data = join(root, 'data'), workspace = join(root, 'workspace');

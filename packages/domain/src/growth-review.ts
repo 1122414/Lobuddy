@@ -1,4 +1,4 @@
-import type { GrowthApproach, GrowthOutcome } from '@lobuddy/contracts';
+import type { GrowthApproach, GrowthHabit, GrowthOutcome, GrowthReview } from '@lobuddy/contracts';
 import { casefold, sanitizeMemory, SECRETS } from './memory.js';
 
 export function topicKey(value: string): string {
@@ -42,6 +42,37 @@ export function growthApproach(latest: GrowthOutcome, previous?: GrowthOutcome):
     case 'heard': return 'listen';
     case 'challenged': return 'counterpoint';
   }
+}
+
+const habits: Record<GrowthHabit['outcome'],string> = {
+  hinted: '我习惯把要点收成一句线索，说到你能接着想就停。',
+  independent: '我会先想一个你自己能用的判断标准，把最后的判断留给你。',
+  delivered: '我习惯把抽象的建议写成一个能直接用的小例子。',
+  heard: '我习惯先接住你最在意的那句话，不急着往下问。',
+  challenged: '我会多找一个反例，看看眼前的想法在哪儿可能不成立。',
+};
+
+// Newest first. Only the final report on each date counts. A habit describes the
+// companion's manner, while the latest experience decides how much help to give.
+type Signal = Pick<GrowthReview,'turn_id'|'revision'|'occurred_at'|'outcome'>;
+export function growthHabit(reviews: readonly Signal[]): GrowthHabit | null {
+  const latest = reviews[0]?.outcome;
+  if (!latest || latest === 'stuck') return null;
+  const days = new Map<string,Signal>();
+  for (const row of reviews) {
+    const date = row.occurred_at.slice(0,10);
+    if (!days.has(date)) days.set(date,row);
+    if (days.size === 5) break;
+  }
+  for (const outcome of new Set([...days.values()].map(row => row.outcome))) {
+    if (outcome === 'stuck' || (latest === 'heard' && outcome !== 'heard')) continue;
+    const sources = [...days].filter(([,row]) => row.outcome === outcome)
+      .map(([day,{turn_id,revision}]) => ({day,turn_id,revision}));
+    if (sources.length >= 3) {
+      return { outcome, description:habits[outcome], days_considered:days.size, sources };
+    }
+  }
+  return null;
 }
 
 export const growthGuidance: Record<GrowthApproach,string> = {

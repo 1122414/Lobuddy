@@ -4,7 +4,24 @@ const assert = require('node:assert/strict');
 const { mkdtempSync, mkdirSync, cpSync, rmSync, symlinkSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
+const { setTimeout: delay } = require('node:timers/promises');
 const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
+
+// Each BrowserWindow navigates independently. The management page can be
+// connected while Playwright still sees about:blank for the pet.
+async function surface(app, name) {
+  const url = 'lobuddy://app/index.html' + (name === 'manage' ? '' : '?surface=' + name);
+  const until = Date.now() + 12000;
+  while (Date.now() < until) {
+    const page = app.windows().find(window => window.url() === url);
+    if (page) {
+      await page.waitForLoadState('domcontentloaded', { timeout:12000 });
+      return page;
+    }
+    await delay(50);
+  }
+  throw Error(name + ' surface did not load');
+}
 
 (async () => {
   const root = mkdtempSync(join(tmpdir(), 'lobuddy-growth-native-'));
@@ -33,19 +50,27 @@ const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
     prefs.set('companion_policy', JSON.stringify({ enabled:false }));
     const session = 'studio';
     chat.saveSession(ChatSessionSchema.parse({ id:session, title:'海报练习' }));
-    const ids = [];
-    for (const [i, text] of ['海报排版怎么开始？', '再聊聊海报排版，我有一版新稿。'].entries()) {
+    const ids = [], archive = [];
+    const examples = [
+      ['2022-05-03','海报排版要用网格吗？','试试倾斜构图，看看网格是不是限制了视线。'],
+      ['2023-08-17','海报排版要放大标题吗？','把标题缩小一次，看看画面里谁先被注意。'],
+      ['2024-11-08','海报排版里居中好吗？','试着让一张图偏到边缘，看看视线如何移动。'],
+      ['2025-10-21','海报排版怎么开始？','先选一条对齐线，把标题和正文排上去看看。'],
+      ['2026-12-16','再聊聊海报排版，我有一版新稿。','可以先看标题和正文的左边缘，再看留白。'],
+    ];
+    for (const [i, [date,text,reply]] of examples.entries()) {
       const { state } = turns.submit('poster-' + i, TurnSendSchema.parse({ session_id:session, text }));
       state.status = 'completed';
-      state.output_text = i ? '可以先看标题和正文的左边缘，再看留白。' : '先选一条对齐线，把标题和正文排上去看看。';
+      state.output_text = reply;
       turns.save(state);
       turns.saveReply(state);
       store.run('UPDATE chat_message SET created_at=? WHERE id IN (?,?)',
-        i ? '2026-12-16T14:30:00' : '2025-10-21T09:20:00',state.turn_id,state.turn_id + '-reply');
-      ids.push(state.turn_id);
+        date + 'T14:30:00',state.turn_id,state.turn_id + '-reply');
+      (i < 3 ? archive : ids).push(state.turn_id);
     }
     store.close();
-    const env = { PATH:process.env.PATH, HOME:root, TMPDIR:tmpdir(), LOBUDDY_DATA_DIR:data, LOBUDDY_WORKSPACE:workspace };
+    const env = { PATH:process.env.PATH, HOME:root, TMPDIR:tmpdir(), LOBUDDY_DATA_DIR:data,
+      LOBUDDY_WORKSPACE:workspace, LOBUDDY_DISABLE_UPDATE_CHECK:'1' };
     for (const key of SECRET_FIELDS) env[key.toUpperCase()] = 'isolated-no-provider';
     const launch = async () => {
       const options = packaged
@@ -53,7 +78,7 @@ const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
         : { args:isolatedDesktopArgs(root, appPath) };
       // An unsigned test build must not ask to create an item in the user's login keychain.
       app = await electron.launch({ ...options, args:[...options.args, '--use-mock-keychain'], env, timeout:30000 });
-      const page = await app.firstWindow();
+      const page = await surface(app,'manage');
       page.setDefaultTimeout(12000);
       await page.getByText('服务已连接', { exact:true }).waitFor();
       await page.getByRole('button', { name:'一起成长', exact:true }).last().waitFor();
@@ -79,8 +104,7 @@ const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
       }), 'dialog stays inside the main window without horizontal overflow');
     };
     assert.equal((await call('service.health')).model_configured, false);
-    const pet = app.windows().find(w => w.url().includes('surface=pet'));
-    assert.ok(pet);
+    const pet = await surface(app,'pet');
     await assert.rejects(pet.evaluate(() => window.lobuddy.request('growth.list', {}, crypto.randomUUID())), /main window/);
     await snapshot('chat');
     const main = await app.browserWindow(page);
@@ -88,7 +112,7 @@ const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
     await page.waitForFunction(() => innerWidth <= 900 && innerHeight <= 620);
     stage = 'review';
     for (const [index, note] of ['我先定了对齐线。','这次我自己找到了留白的节奏。'].entries()) {
-      await button('一起成长').nth(index).click();
+      await button('一起成长').nth(archive.length + index).click();
       const topic = page.getByLabel('下次聊到什么话题时用得上？');
       assert.equal(await topic.inputValue(), index ? '海报排版' : '');
       if (!index) await topic.fill('无关话题');
@@ -121,6 +145,30 @@ const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
     await checkBounds();
     await snapshot('history');
     assert.equal(await button('查看与修改').count(), 2);
+    stage = 'habit';
+    await button('关闭成长记录').click();
+    for (const turn_id of archive) {
+      assert.ok((await call('growth.save',{turn_id,revision:0,topic:'海报排版',outcome:'challenged'})).ok);
+    }
+    await button('一起成长的记录').click();
+    await dialog().getByText(/我会多找一个反例/).waitFor();
+    await dialog().getByText('我从哪几次经历里学到的？').click();
+    await dialog().getByText(/有 3 天你说/).waitFor();
+    assert.deepEqual(await dialog().locator('details time').allTextContents(),['2024/11/08','2023/08/17','2022/05/03']);
+    await checkBounds();
+    await snapshot('habit');
+    await button('查看 2022-05-03 的复盘').click();
+    await dialog().getByText('海报排版要用网格吗？').waitFor();
+    assert.ok(await page.getByLabel('不同的观点帮到了我').isChecked());
+    await button('遗忘这次').click();
+    await button('确认遗忘').click();
+    await button('回看记录').click();
+    await dialog().getByText(/连续两次自己解决了/).waitFor();
+    assert.equal(await dialog().getByText(/我会多找一个反例/).count(),0);
+    await button('关闭成长记录').click();
+    for (const turn_id of archive.slice(1)) assert.ok((await call('growth.forget',{turn_id,revision:1})).forgotten);
+    await button('一起成长的记录').click();
+    await dialog().getByText('这次我自己找到了留白的节奏。').waitFor();
     stage = 'correct';
     await button('查看与修改').last().click();
     await page.getByLabel('一点提示就够了').check();
@@ -139,7 +187,7 @@ const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
     await dialog().getByText(/已遗忘这次复盘/).waitFor();
     await button('完成').click();
     assert.equal((await call('growth.list')).entries.length, 1);
-    assert.equal((await call('session.history', {session_id:session})).length, 4);
+    assert.equal((await call('session.history', {session_id:session})).length, examples.length * 2);
     stage = 'linked profile';
     await call('profile.onboarding.save', {user_bio:'准备做第三张海报', user_focus:['展览'], persona_note:'温和'});
     const about = page.getByRole('heading', { name:'初始画像 · 关于我', exact:true });
@@ -155,7 +203,7 @@ const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
     const profile = (await call('profile.onboarding.get')).profile;
     assert.equal(profile.user_bio,'');
     assert.equal(profile.persona_note,'温和');
-    console.log('PASS native growth: surface, compact layout, validation, two reviews, restart, timeline, correction, cancel, forget and linked profile');
+    console.log('PASS native growth: surface, compact layout, validation, five years of reviews, restart, habit evidence, correction, cancel, forget and linked profile');
   } catch (error) {
     console.error('Native growth stopped at', stage, error.name, String(error.message).split('\n').slice(0,4).join('\n'));
     process.exitCode = 1;

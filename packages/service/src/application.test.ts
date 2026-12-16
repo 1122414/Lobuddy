@@ -257,6 +257,57 @@ test('growth keeps the chronology of backfilled years through a verified backup,
     assert.equal((await f.call('growth.list')).entries.length,2);
   } finally { await f.close(); }
 });
+test('growth keeps a distinct way of helping after the same last two outcomes and withdraws it with its sources', async () => {
+  const f = await fixture();
+  try {
+    const source = (await f.call('session.create',{title:'过去的练习'})).id;
+    const session = (await f.call('session.create',{title:'新练习'})).id;
+    const question = '我们再看看海报排版？', topic = '海报排版', ids: string[] = [];
+    const ask = async (text = question) => {
+      await f.turn(session,text);
+      const context = String(f.engine().turns.at(-1)!.context);
+      assert.doesNotMatch(context,/只给自己的批注|2021-05-01/);
+      return context.split('\n').find(line => line.startsWith('共同成长（')) ?? '';
+    };
+    const review = async (index: number, outcome: string, revision: number) => {
+      assert.ok((await f.call('growth.save',{turn_id:ids[index],topic,outcome,revision,note:'只给自己的批注'})).ok);
+    };
+    for (const year of [2021,2022,2023,2024,2025]) {
+      const {turn_id} = await f.turn(source,question);
+      f.service().store.run('UPDATE chat_message SET created_at=? WHERE id=?',year + '-05-01T13:14:15',turn_id);
+      ids.push(turn_id);
+    }
+    for (const index of [4,3,1,2,0]) await review(index,index < 3 ? 'challenged' : 'independent',0);
+    const first = await ask();
+    assert.match(first,/自检方法/);
+    for (const index of [0,1,2]) await review(index,'hinted',1);
+    const second = await ask();
+    assert.match(second,/自检方法/);
+    assert.notEqual(first,second,'earlier feedback on three different dates should still change the manner of help');
+    assert.match(first,/反例/);
+    assert.match(second,/一句线索/);
+    const history = (await f.call('growth.list')).entries;
+    assert.deepEqual(history[0]?.habit?.sources,[2,1,0].map(i =>
+      ({day:`${2021+i}-05-01`,turn_id:ids[i],revision:2})));
+    assert.ok(history.slice(1).every(row => row.habit === null));
+    assert.equal(await ask('海报排版这次帮我写完整方案'),'');
+    await f.restart(true);
+    assert.equal(await ask(),second);
+    f.engine().hold = true;
+    const held = await f.call('turn.send',{session_id:session,text:question});
+    for (let i=0; i<300 && f.engine().turns.at(-1)?.turnId !== held.turn_id; i++) await delay(5);
+    assert.equal(f.engine().turns.at(-1)?.turnId,held.turn_id);
+    assert.match(String(f.engine().turns.at(-1)?.context),/一句线索/);
+    assert.ok((await f.call('growth.forget',{ turn_id:ids[0],revision:2 })).forgotten);
+    assert.equal(f.service().tasks.turns.get(held.turn_id).status,'cancelled');
+    assert.equal(f.engine().cancellations,1);
+    f.engine().hold = false;
+    assert.equal((await f.call('growth.list')).entries[0]?.habit,null);
+    const after = await ask();
+    assert.match(after,/自检方法/);
+    assert.doesNotMatch(after,/反例|一句线索/);
+  } finally { await f.close(); }
+});
 test('growth backup rejects a forged project, a mismatched reply and a note behind a forgotten revision', async () => {
   const f = await fixture();
   try {
