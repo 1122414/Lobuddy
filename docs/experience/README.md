@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-16. [Task rewards and personality](patterns/task-reward-traits.md) records identical trait scores after different Chinese-language histories, a language control and the diligence ceiling. Verified in domain and ledger probes at `72c4687`. Conversational behavior remains unmeasured.
+
 - 2026-12-16. Isolated service and application probes at `b1824d5` reproduced [stale onboarding fields after card deletion and retrieved facts lost during prompt assembly](patterns/authoritative-knowledge-projections.md#profile-cards-and-their-source-2026-12-16). Repairs remain open. [Desktop reminder feedback](patterns/proactive-conversation-continuity.md#desktop-pause-offers-2026-12-16) records the separate dismissal and cooldown behavior across eight simulated days.
 
 - 2026-11-02 S3 (gate open): [proactive continuity](patterns/proactive-conversation-continuity.md) separates trusted display receipts, navigation and linked responses, including failure rollback and 48-hour rescheduling. [Continuous care admission](patterns/continuous-care-admission.md) adds delayed-analysis source clocks and legacy timestamp limits. Mixed-tree root checks passed 334 tests; zero-model native delivery passed, while real-model quality/continuity remain blocked by the persisted daily evaluation budget.
