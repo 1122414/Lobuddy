@@ -475,3 +475,33 @@ test('chat session update supports rename, pin, group, archive and cascading del
     assert.equal(chat.deleteSession('s1'), false);
   } finally { store.close(); await rm(root, { recursive: true, force: true }); }
 });
+
+test('courtyard keeps a bounded set over eleven calendar years, including duplicate days and backward clock changes',async t=>{
+  const { MemoryRepository } = await import('./storage/memory.js');
+  const { MemoryWriteGateway } = await import('./knowledge/gateway.js');
+  const { validateStoredJson } = await import('./storage/import-records.js');
+  const { KeepsakeSchema } = await import('@lobuddy/contracts');
+  const root = await mkdtemp(join(tmpdir(),'lobuddy-courtyard-'));
+  const db = new Store(join(root,'data/lobuddy.db'),{create:true});
+  try {
+    const gateway = new MemoryWriteGateway(new MemoryRepository(db));
+    t.mock.timers.enable({apis:['Date'],now:new Date(2020,0,1,12)});
+    const {piece,detail,with:origin} = KeepsakeSchema.shape;
+    for (let year=2020;year<=2030;year++) {
+      t.mock.timers.setTime(new Date(year,1,year%4===0 ? 29 : 28,12).valueOf());
+      for (const p of piece.options) for (const d of detail.options) for (const source of origin.options) {
+        const item = {piece:p,detail:d,with:source};
+        const next = gateway.courtyard({op:'keep',item},true);
+        assert.equal(next.items[0]?.days,year-2019);
+        assert.deepEqual(gateway.courtyard({op:'keep',item},true),next);
+      }
+    }
+    const journal = gateway.courtyard({op:'read'},true);
+    assert.equal(journal.items.length,32);
+    assert.ok(journal.items.every(s=>s.days===11 && s.first==='2020-02-29' && s.latest==='2030-02-28'));
+    assert.ok(Buffer.byteLength(JSON.stringify(journal))<5000);
+    t.mock.timers.setTime(new Date(2027,0,1,12).valueOf());
+    assert.deepEqual(gateway.courtyard({op:'keep',item:{piece:'kite',detail:'star',with:'neighbor'}},true),journal);
+    validateStoredJson(db.connection);
+  } finally { db.close(); await rm(root,{recursive:true,force:true}); }
+});

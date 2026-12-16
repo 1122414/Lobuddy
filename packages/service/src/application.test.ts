@@ -771,7 +771,7 @@ test('startup retires stale fields left by older card edits and deletions once',
 test('application feeds explicit preferences into the first turn, corrects across sessions and forgets across restart', async () => {
   const f = await fixture();
   try {
-    assert.equal(Object.keys(requestSchemas).length,164);
+    assert.equal(Object.keys(requestSchemas).length,165);
     // The one secret-bearing action is owned by Electron, never the business worker.
     assert.deepEqual(Object.keys(f.service().handlers).sort(),Object.keys(requestSchemas).filter(method => method !== 'credential.configure').sort());
     const one = await f.call('session.create',{ title: 'one' }), two = await f.call('session.create',{ title: 'two' });
@@ -1175,5 +1175,37 @@ test('companion character grows across topics and dates and changes its own choi
     await f.call('relationship.configure',{enabled:false});
     assert.equal(await portrait(),null);
     assert.doesNotMatch(await ask(),/伙伴自己的偏好/);
+  } finally { await f.close(); }
+});
+
+test('courtyard lasts across years without identifying visitors or changing model context and can be forgotten while disabled', async () => {
+  const f = await fixture();
+  try {
+    const item = {piece:'boat',detail:'star',with:'visitor'};
+    const keep = () => f.call('courtyard.album',{op:'keep',item});
+    assert.deepEqual(await f.call('courtyard.album',{op:'read'}),{learning:true,items:[]});
+    const today = await keep();
+    assert.equal(today.items[0]?.days,1);
+    assert.deepEqual(await keep(),today);
+    const write = (value: unknown) => f.service().store.run("UPDATE app_settings SET value=? WHERE key='courtyard.album'",JSON.stringify(value));
+    write([{...item,first:'2021-12-31',latest:'2021-12-31',days:1}]);
+    const later = await keep();
+    assert.deepEqual(later.items,[{...today.items[0],first:'2021-12-31',days:2}]);
+    await f.restart(true);
+    assert.deepEqual(await f.call('courtyard.album',{op:'read'}),later);
+    const session = await f.call('session.create',{title:'打个招呼'});
+    await f.turn(session.id,'你好呀');
+    assert.doesNotMatch(String(f.engine().turns.at(-1)?.context),/courtyard|2021-12-31/);
+    await f.call('relationship.configure',{enabled:false});
+    assert.deepEqual(await f.call('courtyard.album',{op:'forget',item}),{learning:false,items:[]});
+    assert.deepEqual(await keep(),{learning:false,items:[]});
+    await f.call('relationship.configure',{enabled:true});
+    await f.call('learning.configure',{...(await f.call('learning.get')).policy,enabled:false});
+    assert.deepEqual(await keep(),{learning:false,items:[]});
+    await f.restart();
+    assert.deepEqual(await f.call('courtyard.album',{op:'read'}),{learning:false,items:[]});
+    write([{...today.items[0],chat:'unexpected'}]);
+    assert.throws(() => validateStoredJson(f.service().store.connection),/小院收藏/);
+    await assert.rejects(keep);
   } finally { await f.close(); }
 });

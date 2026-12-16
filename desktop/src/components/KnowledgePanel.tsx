@@ -147,7 +147,7 @@ function buildSparklinePaths(hourlySeconds: number[], hourlyKeystrokes: number[]
   return { line: d, area, peak, peakLabel, hasRealData };
 }
 
-export type Page = 'briefing' | 'daily-report' | 'projects' | 'notifications' | 'delegations' | 'chat' | 'tasks' | 'memory' | 'skills' | 'history' | 'progress' | 'settings' | 'focus' | 'appearance' | 'companionship';
+export type Page = 'briefing' | 'daily-report' | 'projects' | 'notifications' | 'delegations' | 'chat' | 'tasks' | 'memory' | 'skills' | 'history' | 'progress' | 'settings' | 'focus' | 'appearance' | 'companionship' | 'courtyard';
 
 export function KnowledgePanel({
   page,

@@ -142,8 +142,12 @@ app.whenReady().then(async () => {
     }
     return granted;
   });
+  ipcMain.handle('courtyard:command', (event,command:unknown)=>windows.courtyardCommand(event,command));
   ipcMain.handle('business:request', (event, method: keyof ParametersByMethod, params: unknown, id: string) => {
     const surface = windows.trusted(event);
+    if (method === 'courtyard.album') throw Error('请从小院查看收藏');
+    if (method === 'turn.send' && params && typeof params === 'object' && 'text' in params &&
+      typeof params.text === 'string' && /LBY1\.[A-Za-z0-9_-]{51}/.test(params.text)) throw Error('请到小院使用邀请码');
     if (typeof method === 'string' && method.startsWith('growth.') && surface !== 'manage') throw Error('Only the main window owns growth reviews');
     if (['voice.start', 'voice.mute', 'voice.frame', 'voice.poll'].includes(method) && surface !== 'quick') throw Error('Only quick chat owns voice');
     if (method === 'voice.stop') mediaOwners.delete(event.sender.id);

@@ -23,6 +23,7 @@
     "verify:package": "node scripts/ts/verify-package.mjs",
     "test:desktop": "node desktop/tests/desktop-smoke.cjs",
     "test:growth": "node desktop/tests/growth-smoke.cjs",
+    "test:courtyard": "node desktop/tests/courtyard-smoke.cjs",
     "health": "node scripts/ts/health.mjs",
     "start": "npm run --workspace lobuddy-desktop start",
     "test:soak": "node desktop/tests/runtime-soak.cjs",

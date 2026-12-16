@@ -50,7 +50,7 @@ let iconFile='electron.icns';
     iconFile='Lobuddy.icns';
     for(const unused of ['default_app.asar','electron.icns'])rmSync(join(staging,'Contents/Resources',unused),{force:true});
   }catch(error){console.warn('Skipping default .icns generation:',error instanceof Error?error.message:error);}
-  for(const [key,value] of Object.entries({NSMicrophoneUsageDescription:'开启语音陪伴时在本机识别你的声音，结束后释放麦克风。',CFBundleName:'Lobuddy',CFBundleDisplayName:'Lobuddy',CFBundleIdentifier:'app.lobuddy.desktop',CFBundleExecutable:'Lobuddy',CFBundleIconFile:iconFile,CFBundleShortVersionString:version,CFBundleVersion:version,LSMinimumSystemVersion:'14.0'}))execFileSync('/usr/bin/plutil',['-replace',key,'-string',value,plist]);
+  for(const [key,value] of Object.entries({NSLocalNetworkUsageDescription:'在你邀请或加入小院时，连接同一局域网内的伙伴，仅交流小院动作。',NSMicrophoneUsageDescription:'开启语音陪伴时在本机识别你的声音，结束后释放麦克风。',CFBundleName:'Lobuddy',CFBundleDisplayName:'Lobuddy',CFBundleIdentifier:'app.lobuddy.desktop',CFBundleExecutable:'Lobuddy',CFBundleIconFile:iconFile,CFBundleShortVersionString:version,CFBundleVersion:version,LSMinimumSystemVersion:'14.0'}))execFileSync('/usr/bin/plutil',['-replace',key,'-string',value,plist]);
   renameSync(join(staging,'Contents/MacOS/Electron'),join(staging,'Contents/MacOS/Lobuddy'));
   // Verification must succeed before this build replaces Lobuddy.app.
   execFileSync(process.execPath,[join(root,'scripts/ts/verify-package.mjs'),staging,'--write-manifest'],{stdio:'inherit',cwd:root});

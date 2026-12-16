@@ -1,8 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetDockState, PetPresenceState, PetRoamState, PetTypingState, RestReminderEvent } from '../../shared/desktop-api';
+import type { CourtyardView } from '../../shared/courtyard';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
 const api: DesktopAPI = {
+  courtyard: command=>ipcRenderer.invoke('courtyard:command',command),
+  onCourtyard: listener=>{
+    const handler = (_event:Electron.IpcRendererEvent, view:CourtyardView)=>listener(view);
+    ipcRenderer.on('courtyard:changed',handler);
+    return ()=>{ ipcRenderer.removeListener('courtyard:changed',handler); };
+  },
   onVoiceStop: listener => { ipcRenderer.on('voice:stop', listener); return () => { ipcRenderer.removeListener('voice:stop', listener); }; },
   onPetPresence: listener => {
     const handler = (_event: Electron.IpcRendererEvent, state: PetPresenceState) => listener(state);

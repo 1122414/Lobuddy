@@ -1,3 +1,4 @@
+import { AlbumSchema } from './courtyard.js';
 import { z } from "zod";
 import * as models from "./models.js";
 import type { Method } from "./requests.js";
@@ -32,6 +33,7 @@ export const responseSchemas = {
   "growth.save": GrowthSaveResultSchema,
   "growth.list": GrowthPageSchema,
   "growth.forget": z.strictObject({ forgotten: z.boolean() }),
+  "courtyard.album": AlbumSchema,
   "companion.import_avatar": models.CompanionPreferencesSchema,
   "briefing.preferences.get": BriefingPreferencesSchema,
   "briefing.preferences.configure": BriefingPreferencesSchema,

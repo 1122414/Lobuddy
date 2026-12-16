@@ -35,7 +35,7 @@ export function isNaturalPauseWindow({ isTyping, kpm, idleSeconds, focusing, dra
 
 const sensitiveApp = /1password|onepassword|keychain|bitwarden|keepass|lastpass|dashlane|enpass|proton.?pass|钥匙串|密码|password|银行|bank|terminal|iterm|warp|ghostty|alacritty|wezterm|kitty|终端|系[统統](?:设[置定]|設[置定]|偏好)|system[ ._-]?(?:settings|preferences)|securityagent|authengine|roboform/i;
 export function isSensitiveClipboardText(text: string): boolean {
-  return /sk-|gh[pousr]_|github_pat_|xox[a-z]-|Bearer\s+|-----BEGIN [^-\n]*PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|\b(?:eyJ[A-Za-z0-9_-]*|[A-Za-z0-9_-]{12,})\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}|(?<!\d)(?:\d[ -]?){15,18}\d(?!\d)|(?:pass(?:word|wd|phrase)|pwd|secret|token|api[_ -]?key|密码|密钥|口令)["']?\s*[:=：]\s*\S/i.test(text);
+  return /LBY1\.[A-Za-z0-9_-]{51}|sk-|gh[pousr]_|github_pat_|xox[a-z]-|Bearer\s+|-----BEGIN [^-\n]*PRIVATE KEY-----|(?:AKIA|ASIA)[A-Z0-9]{16}|\b(?:eyJ[A-Za-z0-9_-]*|[A-Za-z0-9_-]{12,})\.[A-Za-z0-9_-]{2,}\.[A-Za-z0-9_-]{2,}|(?<!\d)(?:\d[ -]?){15,18}\d(?!\d)|(?:pass(?:word|wd|phrase)|pwd|secret|token|api[_ -]?key|密码|密钥|口令)["']?\s*[:=：]\s*\S/i.test(text);
 }
 export function classifyClipboardCandidate({ text, hasImage, frontApp }: { text?: string; hasImage?: boolean; frontApp?: string }): 'image' | 'text' | null {
   if (sensitiveApp.test(frontApp ?? '') || (text && isSensitiveClipboardText(text))) return null;

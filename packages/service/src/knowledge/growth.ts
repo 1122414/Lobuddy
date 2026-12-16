@@ -37,6 +37,7 @@ export class GrowthService {
 
   handlers(): Handlers {
     return {
+      'courtyard.album': p => this.relationship.gateway.courtyard(p,this.enabled),
       'growth.character': p => this.portrait(p.session_id),
       'growth.get': p => this.editor(p.turn_id),
       'growth.save': p => this.save(p),

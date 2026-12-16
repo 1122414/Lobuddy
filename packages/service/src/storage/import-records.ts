@@ -32,6 +32,13 @@ export function validateStoredJson(db: DatabaseSync): void {
   if (tables.has('companion_handoff')) for (const row of db.prepare('SELECT * FROM companion_handoff').iterate()) {
     if (!contract.CompanionHandoffSchema.safeParse(row).success) throw new StorageError('资料记录校验失败：companion_handoff');
   }
+  if (tables.has('app_settings')) {
+    const album = db.prepare("SELECT value FROM app_settings WHERE key='courtyard.album'").get();
+    if (album) {
+      try { contract.StampsSchema.parse(parseStoredJson(String(album.value))); }
+      catch { throw new StorageError('小院收藏校验失败'); }
+    }
+  }
   if (tables.has('growth_review')) validateReviews(db);
   for (const [table, fields] of Object.entries(JSON_COLUMNS)) {
     if (!tables.has(table)) continue;

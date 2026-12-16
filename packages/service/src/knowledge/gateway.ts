@@ -1,6 +1,7 @@
-import { MemoryItemSchema, ConversationSummarySchema, GrowthReviewSchema, GrowthReferenceSchema, ObservedOutcomeSchema, localTimestamp,
+import { StampsSchema, AlbumRequestSchema, type AlbumRequest, type Album, MemoryItemSchema, ConversationSummarySchema, GrowthReviewSchema, GrowthReferenceSchema, ObservedOutcomeSchema, localTimestamp,
   type MemoryItem, type ConversationSummary, type GrowthReview } from '@lobuddy/contracts';
 import { sanitizeMemory, SECRETS, stableIdentity, privateGrowthText, topicKey, validGrowthTopic } from '@lobuddy/domain';
+import { Preferences } from '../storage/preferences.js';
 import { MemoryRepository } from '../storage/memory.js';
 import { randomUUID } from 'node:crypto';
 
@@ -25,6 +26,24 @@ export class MemoryWriteGateway {
   saveProfile(cards: MemoryItem[], remove: string[], record: () => void): void {
     this.repository.saveBatch(cards.map(item => this.manual(item)),record,remove);
     this.onChange?.(); this.refresh();
+  }
+  // Per-device souvenirs have no conversation, project, peer identity, FTS or engine association.
+  courtyard(request: AlbumRequest, learning: boolean): Album {
+    const change = AlbumRequestSchema.parse(request);
+    const settings = new Preferences(this.repository.store);
+    const key = 'courtyard.album';
+    const read = () => settings.get(key) === undefined ? [] : StampsSchema.parse(settings.json(key));
+    if (change.op === 'read' || change.op === 'keep' && !learning) return {learning,items:read()};
+    return this.repository.store.transaction(() => {
+      const items = read(), item = change.item;
+      const index = items.findIndex(s => s.piece === item.piece && s.detail === item.detail && s.with === item.with);
+      const previous = items[index], day = localTimestamp().slice(0,10);
+      if (change.op === 'forget' ? !previous : previous && previous.latest >= day) return {learning,items};
+      if (previous) items.splice(index,1);
+      if (change.op === 'keep') items.unshift({...item,first:previous?.first ?? day,latest:day,days:(previous?.days ?? 0)+1});
+      settings.set(key,JSON.stringify(StampsSchema.parse(items)));
+      return {learning,items};
+    });
   }
   // Reviews are not general-purpose memories. Keep private notes out of FTS and workspace projections.
   saveGrowth(input: GrowthReview, anchorId?: string, originId?: string): void {

@@ -9,8 +9,8 @@ test('all 110 methods preserve 988 frozen Pydantic input outcomes and defaults',
     id: string; method: Method; input: unknown; accepted: boolean; result?: unknown }[];
   assert.equal(new Set(samples.map(sample => sample.method)).size, 110);
   assert.deepEqual(Object.keys(requestSchemas).filter(method => !samples.some(sample => sample.method === method)),
-    ['profile.onboarding.get','profile.onboarding.save','growth.character','growth.get','growth.save','growth.list','growth.forget','companion.import_avatar','briefing.preferences.get','briefing.preferences.configure','briefing.preferences.reset','usage.today','config.pricing.get','config.pricing.set','config.locks.get','config.locks.set','evolve.get','evolve.configure','evolve.apply','evolve.rollback','evolve.discard','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','knowledge.archive','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','plugin.mcp.list','plugin.mcp.save','plugin.mcp.delete','plugin.mcp.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept','companion.chatter','butler.daily_narrative','session.update','session.delete']);
-  assert.equal(Object.keys(requestSchemas).length, 164);
+    ['profile.onboarding.get','profile.onboarding.save','growth.character','growth.get','growth.save','growth.list','growth.forget','courtyard.album','companion.import_avatar','briefing.preferences.get','briefing.preferences.configure','briefing.preferences.reset','usage.today','config.pricing.get','config.pricing.set','config.locks.get','config.locks.set','evolve.get','evolve.configure','evolve.apply','evolve.rollback','evolve.discard','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','knowledge.archive','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','plugin.mcp.list','plugin.mcp.save','plugin.mcp.delete','plugin.mcp.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept','companion.chatter','butler.daily_narrative','session.update','session.delete']);
+  assert.equal(Object.keys(requestSchemas).length, 165);
   assert.deepEqual(Object.keys(responseSchemas).sort(), Object.keys(requestSchemas).sort());
   assert.equal(samples.length, 988);
   for (const sample of samples) {
@@ -114,4 +114,15 @@ test('chat-to-configure schema rejects Tier 3 secrets, security bypasses and out
   ]) {
     assert.equal(ConfigureArgumentsSchema.safeParse(bad).success, false, JSON.stringify(bad));
   }
+});
+
+test('courtyard only accepts finite keepsakes and a bounded, deduplicated local album', () => {
+  const item = {piece:'boat',detail:'sun',with:'visitor'};
+  const stamp = {...item,first:'2022-02-08',latest:'2026-02-08',days:2};
+  const keep = (v:unknown) => requestSchemas['courtyard.album'].safeParse({op:'keep', item:v}).success;
+  const valid = (...items:unknown[]) => responseSchemas['courtyard.album'].safeParse({learning:true,items}).success;
+  assert.ok(keep(item) && valid(stamp));
+  for (const bad of [stamp, {...item,nickname:'hi'}, {...item,piece:'other'}, {...item,detail:'link'}]) assert.equal(keep(bad),false);
+  assert.equal(valid(stamp,stamp),false);
+  for (const bad of [{latest:'2026-02-30'},{days:7000},{first:'2027-01-01'},{message:'hi'}]) assert.equal(valid({...stamp,...bad}),false);
 });

@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-16. [Courtyard participation](patterns/courtyard-participation.md) separates visiting, contributing and saving. Includes invitation lifetime, interrupted scenes, a moving delete target and simulated multi-year storage. Repeated loopback and native verification, no cross-machine qualification.
+
 - 2026-12-16. [Opt-in work rhythm](patterns/proactive-conversation-continuity.md#opt-in-work-rhythm-2026-12-16) covers a click resetting idle time, work draft revalidation, quiet windows and revocation in repeated isolated native runs.
 
 - 2026-12-16. [Two residents using one model](patterns/typed-advisory-decisions.md#two-residents-using-one-model-2026-12-16) covers separate memories, shared reservations, revocation, the effect of a friend's offer in both directions and a loopback DSH failure check. A single live direct turn also returned a valid reply. No upstream billing test.

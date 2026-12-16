@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import type { CompanionPreferences } from '../../shared/desktop-protocol';
 import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, WindowAction, WindowStatus } from '../../shared/desktop-api';
 import { clampWindow, chatBounds, resolvePetEdgeDock, type Rect } from './geometry';
+import { Courtyard } from './courtyard';
 import { CompanionPresenceService } from './companion-presence';
 import { macPasteboardObservation, readClipboardSample } from './presence-clipboard';
 import { DailyJournalService } from './daily-journal';
@@ -40,6 +41,7 @@ export class Windows {
   private readonly roam: PetRoamController;
   private readonly typing: TypingTracker;
   readonly presence: CompanionPresenceService;
+  private readonly courtyard: Courtyard;
   private readonly journal: DailyJournalService;
   private atlasHint?: PetAtlasHint;
   private iconSignature = '';
@@ -48,6 +50,16 @@ export class Windows {
   onCheckUpdates?: () => void;
   constructor(private service: ServiceClient, private bundle: string, data: string, workspace?: string) {
     this.data = data;
+    this.courtyard = new Courtyard({
+      album:request=>service.request('courtyard.album',request,crypto.randomUUID()),
+      character:()=>service.request('growth.character',{},crypto.randomUUID()),
+      copy:code=>clipboard.writeText(code),
+      changed:view=>{
+        const manage = this.windows.get('manage');
+        if (manage && !manage.isDestroyed() && !manage.webContents.isDestroyed() && manage.webContents.getURL()===windowURL('manage'))
+          manage.webContents.send('courtyard:changed',view);
+      },
+    });
     this.stateFile = join(data, 'window-state.json');
     this.typing = new TypingTracker({
       dataDir: data,
@@ -217,6 +229,11 @@ export class Windows {
     }
     throw Error('Untrusted sender');
   }
+  async courtyardCommand(event:Electron.IpcMainInvokeEvent,command:unknown) {
+    if (this.trusted(event)!=='manage' || this.interruptions.size || !this.senderWindow(event).isVisible()) throw Error('请从主窗口进入小院');
+    try { return await this.courtyard.command(command); }
+    catch { throw Error('暂时无法完成小院操作'); }
+  }
   isQuick(contents: Electron.WebContents) { return !!this.windows.get('quick')?.isVisible() && this.windows.get('quick')?.webContents === contents && contents.getURL() === windowURL('quick'); }
   senderWindow(event: Electron.IpcMainInvokeEvent): BrowserWindow { return this.windows.get(this.trusted(event))!; }
   broadcast(channel: string, value: unknown) {
@@ -251,6 +268,13 @@ export class Windows {
     window.webContents.on('will-navigate', event => event.preventDefault());
     const endVoice = () => { if (surface === 'quick') { owned.webContents.send('voice:stop'); void this.service.request('voice.stop', {}, crypto.randomUUID()).catch(() => undefined); } };
     const endDelivery = () => { if (pet) void this.service.request('companionship.visibility',{visible:false},crypto.randomUUID()).catch(() => undefined); };
+    if (manage) {
+      const leave = ()=>this.courtyard.stop();
+      window.on('hide',leave);
+      window.on('closed',leave);
+      window.webContents.on('render-process-gone',leave);
+      window.webContents.on('did-start-navigation',leave);
+    }
     window.on('hide',endDelivery);
     window.on('closed',endDelivery);
     window.webContents.on('render-process-gone', () => { if (pet) this.petAcceptsOffers = false; endDelivery(); });
@@ -354,7 +378,7 @@ export class Windows {
   }
   status(): WindowStatus { return { shortcuts: this.shortcuts, petVisible: this.windows.get('pet')?.isVisible() ?? false }; }
   interrupt(reason:'sleep'|'lock',active:boolean) {
-    if (active) this.interruptions.add(reason); else this.interruptions.delete(reason);
+    if (active) { this.interruptions.add(reason); this.courtyard.stop(); } else this.interruptions.delete(reason);
     this.presence.interrupt();
   }
   async refreshRhythmPolicy() {
@@ -538,5 +562,5 @@ export class Windows {
     this.presence.start();
     this.timer = setInterval(() => { void this.refresh(); }, 1000);
   }
-  stop() { this.presence.stop(); this.journal.stop(); this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
+  stop() { this.courtyard.stop(); this.presence.stop(); this.journal.stop(); this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
 }

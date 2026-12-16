@@ -1,3 +1,4 @@
+import type { CourtyardCommand, CourtyardView } from './courtyard';
 import type { ResultsByMethod } from '@lobuddy/contracts' with { 'resolution-mode': 'import' };
 import type { SourceShare, SourceView, CompanionPreferences, ImageInfo, ParametersByMethod, ServiceEvent } from './desktop-protocol';
 export type { ResultsByMethod };
@@ -202,6 +203,8 @@ export interface ComputerUseSnapshot {
   hardBlockedApps: string[];
 }
 export interface DesktopAPI {
+  courtyard(command:CourtyardCommand): Promise<CourtyardView>;
+  onCourtyard(listener:(view:CourtyardView)=>void):()=>void;
   onVoiceStop(listener: () => void): () => void;
   onPetPresence(listener: (state: PetPresenceState) => void): () => void;
   petPresenceAvailability(available: boolean): Promise<void>;

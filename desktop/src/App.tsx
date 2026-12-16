@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { House } from 'lucide-react';
 import { useCompanion } from './companion';
 import { ApprovalDialog } from './components/ApprovalDialog';
 import { BriefingInboxPanel } from './components/BriefingInboxPanel';
@@ -18,6 +19,8 @@ import { active } from './components/TaskList';
 import { useDesktop } from './useDesktop';
 import { useEngagement } from './useEngagement';
 
+const Courtyard = lazy(()=>import('./components/Courtyard'));
+
 const SUB_TABS: Partial<Record<SpaceId, Array<{ id: Page; label: string }>>> = {
   briefing: [
     { id: 'daily-report', label: '今日简报' },
@@ -32,6 +35,7 @@ const SUB_TABS: Partial<Record<SpaceId, Array<{ id: Page; label: string }>>> = {
     { id: 'appearance', label: '外观' },
     { id: 'focus', label: '专注' },
     { id: 'companionship', label: '陪伴' },
+    { id: 'courtyard', label: '小院' },
   ],
 };
 
@@ -54,6 +58,8 @@ export function App() {
   const [deskProject,setDeskProject] = useState('');
   const companion = useCompanion();
   const [page, setPage] = useState<Page>('chat');
+  const [visiting,setVisiting] = useState(false);
+  useEffect(()=>window.lobuddy?.onCourtyard?.(view=>setVisiting(view.role!=='home')),[]);
   const [editingOnboarding, setEditingOnboarding] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditInitialTab, setAuditInitialTab] = useState<'growth' | 'history'>('growth');
@@ -157,6 +163,8 @@ export function App() {
           </div>
 
           <div className="page-header-meta">
+            {visiting && page!=='courtyard' && <button type="button" className="topbar-util-btn yard-return"
+              title="回到小院" aria-label="回到小院" onClick={()=>setPage('courtyard')}><House size={16}/></button>}
             {space === 'chat' && state.needsModel && (
               <button type="button" className="topbar-util-btn" onClick={() => setPage('settings')}
                 title="配置模型和密钥后重启">
@@ -243,6 +251,10 @@ export function App() {
               projectSlot={<ProjectSelector inline onBind={setDeskProject} sessionId={state.selected} connected={state.connected} />}
             />
           </div>
+        ) : page === 'courtyard' ? (
+          <Suspense fallback={null}>
+            <Courtyard name={companion.name} preferences={companion.preferences}/>
+          </Suspense>
         ) : page === 'companionship' ? (
           <CompanionshipPanel sessionId={state.selected} />
         ) : page === 'focus' ? (
