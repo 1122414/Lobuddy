@@ -72,9 +72,9 @@ export function App() {
     const consumePendingPage = () => {
       try {
         const next = localStorage.getItem('lobuddy-open-page');
-        if (next === 'daily-report') {
+        if (next === 'daily-report' || next === 'settings') {
           localStorage.removeItem('lobuddy-open-page');
-          setPage('daily-report');
+          setPage(next);
         }
       } catch {
         // Ignore storage errors in restricted environments.
@@ -156,6 +156,12 @@ export function App() {
           </div>
 
           <div className="page-header-meta">
+            {space === 'chat' && state.needsModel && (
+              <button type="button" className="topbar-util-btn" onClick={() => setPage('settings')}
+                title="配置模型和密钥后重启">
+                <Icon name="settings" size={14} />配置模型
+              </button>
+            )}
             {companion.focus.state === 'focusing' && (
               <button type="button" className="focus-pill" onClick={() => setPage('focus')}>
                 专注中 · {String(Math.floor(companion.focus.seconds_remaining / 60)).padStart(2, '0')}:

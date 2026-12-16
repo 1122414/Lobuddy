@@ -160,7 +160,7 @@ export function Composer({
       {imageError && <p className="error" role="alert">{imageError}</p>}
       <textarea
         aria-label="消息"
-        placeholder={compact ? '说点什么，或直接 Cmd+V 粘贴截图…（Esc 收起）' : '随口聊聊、Cmd+V 粘贴截图，或者把想办的事丢给我…'}
+        placeholder="说点什么…"
         value={text}
         maxLength={4000}
         onPaste={handlePaste}
@@ -177,6 +177,7 @@ export function Composer({
           <button
             type="button"
             aria-label="添加图片"
+            title="添加图片，也可按 Cmd+V 粘贴"
             disabled={disabled || sending || imageLoading}
             onClick={() => {
               setImageError('');

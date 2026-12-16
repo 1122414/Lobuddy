@@ -1,5 +1,37 @@
 # Task rewards and personality
 
+## Learning without a review form (2026-12-16)
+
+At `5ca5c9a`, an ordinary conversation could finish without changing the way Lobuddy would help on the next turn. The user had to open a review and describe an impact. The acceptance test now sends ordinary messages and checks the next model input without calling `growth.save`. Existing reports remain readable. The form and date editor mentioned in earlier entries are historical.
+
+Observe only completed foreground work in the allowed scope. A verified task needs its own checked receipt. A new draft, alternatives, a failed attempt or a request for brevity can guide how to help. None establishes satisfaction, ability or a change in the user. The latest eligible observation shapes the response. Repeated observations on three of five distinct dates can add a habit. Current instructions take precedence. Deleting evidence recomputes the habit.
+
+Keep the action decision in `packages/domain/src/growth-observation.ts`. If an eligible message lacks a clear subject, an already budgeted relationship analysis may return a literal span from that same message. Never schedule another call to fill the gap. A bare image caption can borrow a visual subject only from the directly preceding eligible exchange within 30 minutes. Store the two references and no image content, OCR or copied private note. See [storage v10](native-upgrade-boundaries.md#storage-v10-and-adjacent-sources-2026-12-16).
+
+The [Voyager implementation](https://github.com/MineDojo/Voyager) uses execution feedback for iteration. The useful part here is checking observable outcomes. The existing local task receipts and memory gateway cover this need without adding a separate agent or model dependency.
+
+### Changed
+
+| ID / priority | Problem and evidence | Prior behavior | Change | Expected behavior | Risks | Status |
+|---|---|---|---|---|---|---|
+| A1 / P1 | Ordinary work left no guidance in the application fixture | A manual rating was required | Use actions, adjacent context and checked task receipts | Later help adapts silently | Conservative matching can miss indirect references | Fixed |
+| A2 / P1 | Synthetic everyday chat, image captions and empty evidence triggered false entries during development | “我做了个梦” counted as a draft. Standalone images shared a topic. Empty receipts passed | Require relevant work cues, narrow image context and check source or copy metadata | Skip unsupported observations | Broader cues would risk learning from unrelated conversation | Fixed for tested cases |
+| A3 / P1 | In the first application probe, a new failure retained old draft advice | Earlier habits could conflict with the latest request | Yield to current work and explicit instructions. Retire foreground engine mappings on pause | A retry interrupts a prior style. Later help respects the pause | The new foreground session loses transient engine history | Fixed |
+| U1 / P1 | Repeated prompts and an overlapping setup warning were visible in chat | Each reply offered an editor, each message showed a time | Remove grading and automatic growth prompts. Collapse history and duplicate minutes. Move setup to both headers | Chat stays readable. History, setup and forgetting stay accessible | Old note editing is no longer surfaced | Fixed |
+| S1 / P1 | A follow-up uses two exchanges and a task may have a separate receipt | The v9 record could link only one pair | Add nullable sources, revocation and import checks | Protect existing notes and remove unsupported guidance | Older binaries cannot open v10 | Fixed |
+
+### Verified
+
+| ID | Task | Expected before | Expected after | Observed evidence | Status |
+|---|---|---|---|---|---|
+| A1 | `application.test.ts` automatic growth cases including three synthetic years and repeat import | Observed empty history without a review | Guidance appears and follows revocation | Three dates contributed. Forgetting one removed the habit. A mock analysis accepted only the original span at one reserved call | Passed |
+| A2 | `knowledge.test.ts` ordinary work and receipts, plus `application.test.ts` visual draft | Observed two unrelated image rows and accepted empty evidence in intermediate code | Zero generic image rows, no unsupported success | Zero unrelated entries, one attached poster follow-up, fabricated receipts rejected | Passed |
+| A3 | `application.test.ts` current problem, short answer, detail override and pause | Observed stale draft guidance in intermediate code | Suppress the conflicting guidance and retain independent background sessions | Retry, brief, explicit detail and subsequent default were distinct. Pause changed the foreground engine only | Passed |
+| U1 | `npm run test:growth` in development and the relocated preview | Observed the old rating control and overlapping setup warning | No review prompt or setup overlay in either window | Five timestamps for ten messages. Setup opened from both windows. Checked work created a record without a dialog. Forgetting retained the conversation | Passed |
+| S1 | `storage.test.ts` v9, `application.test.ts` forged and revoked sources, packaged legacy migration | Predicted stale derived records without the extra links | One snapshot, preserved note and no orphan guidance | Original v9 note and fingerprints retained. Both anchor messages independently revoked guidance. Packaged v2 restore passed | Passed |
+
+The root `npm run check` run passed 449 tests. A separate one-off lookup probe populated 36,520 synthetic records at ten per day, split among 252 topics. For 25 local calls to `GrowthService.context` per query, the matching median was 3.58 ms and the unrelated median was 1.61 ms. These are single-machine lookup timings. They do not measure model latency, long-term human benefit or adherence by a live provider.
+
 ## Earlier experience with the same recent outcome (2026-12-16)
 
 Hold the topic, question and last two outcomes constant. At `f1576f1`, replacing three earlier years of useful counterpoints with three years of useful hints produced byte-identical growth guidance. To distinguish the amount of help from the manner of helping, the latest outcomes still control the amount. Within the same project and topic, three matching positive outcomes among the latest five reviewed dates can inform the manner. Use the last review per date. These thresholds are product choices open to evaluation.

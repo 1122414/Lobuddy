@@ -44,15 +44,65 @@ async function versionThree() {
   const store = new Store(path, { create: true });
   assert.equal(store.connection.prepare("SELECT sha256 FROM ts_migration WHERE id='001-ts-storage'").get()!.sha256,
     'd5aba2f67736c8f6cb3c1f997f7b2ec947130fa4a1aefda01b3d1e5b2f899469', 'original TS migration fingerprint');
-  store.connection.exec("DROP TABLE growth_review; DROP TABLE message_reasoning; DELETE FROM ts_migration WHERE id IN ('006-message-reasoning','007-growth-review'); DROP TABLE briefing_card; DROP TABLE watchlist_item; DELETE FROM ts_migration WHERE id='005-butler-brain'; DROP TABLE config_change_log; DELETE FROM ts_migration WHERE id='004-config-change-log'; DROP TABLE companion_care; DROP TABLE companion_delivery; DROP TABLE companion_care_request; DELETE FROM ts_migration WHERE id='003-continuous-care'; DROP TABLE companion_context_use; DROP TABLE companion_handoff; DELETE FROM ts_migration WHERE id='002-companion-handoff'; PRAGMA user_version=3;");
+  store.connection.exec("DROP TABLE growth_review; DROP TABLE message_reasoning; DELETE FROM ts_migration WHERE id IN ('006-message-reasoning','007-growth-review','008-growth-sources'); DROP TABLE briefing_card; DROP TABLE watchlist_item; DELETE FROM ts_migration WHERE id='005-butler-brain'; DROP TABLE config_change_log; DELETE FROM ts_migration WHERE id='004-config-change-log'; DROP TABLE companion_care; DROP TABLE companion_delivery; DROP TABLE companion_care_request; DELETE FROM ts_migration WHERE id='003-continuous-care'; DROP TABLE companion_context_use; DROP TABLE companion_handoff; DELETE FROM ts_migration WHERE id='002-companion-handoff'; PRAGMA user_version=3;");
   store.run("INSERT INTO chat_session VALUES('retained','default','保留历史','2026-10-01T12:00:00','2026-10-01T12:00:00')");
   store.close(); return { root, path };
 }
+test('v9 retains private notes, their revisions and the original snapshot when adding observation sources', async () => {
+  const { ChatSessionSchema, TurnSendSchema } = await import('@lobuddy/contracts');
+  const { ChatRepository } = await import('./storage/chat.js');
+  const { TurnRepository } = await import('./storage/turns.js');
+  const { MemoryRepository } = await import('./storage/memory.js');
+  const { MemoryWriteGateway } = await import('./knowledge/gateway.js');
+  const { validateStoredJson } = await import('./storage/import-records.js');
+  const root = await mkdtemp(join(tmpdir(),'lobuddy-v9-growth-')), path = join(root,'data/lobuddy.db');
+  try {
+    const old = new Store(path,{create:true});
+    const chat = new ChatRepository(old), turns = new TurnRepository(old);
+    chat.saveSession(ChatSessionSchema.parse({id:'poster'}));
+    const { state } = turns.submit('original',TurnSendSchema.parse({session_id:'poster',text:'海报排版怎么做？'}));
+    state.status = 'completed';
+    state.output_text = '试试留白。';
+    turns.save(state);
+    turns.saveReply(state);
+    const gateway = new MemoryWriteGateway(new MemoryRepository(old),() => {});
+    const occurred_at = String(old.connection.prepare('SELECT created_at FROM chat_message WHERE id=?').get(state.turn_id)!.created_at);
+    const review = {turn_id:state.turn_id,revision:1,project_id:'',occurred_at,topic:'海报排版',outcome:'hinted' as const,note:'原笔记'};
+    gateway.saveGrowth(review);
+    gateway.saveGrowth({...review,revision:2,note:'更正过的私密笔记'});
+    old.connection.exec(`DROP INDEX growth_review_anchor; DROP INDEX growth_review_anchor_reply;
+      ALTER TABLE growth_review DROP COLUMN anchor_reply; ALTER TABLE growth_review DROP COLUMN anchor_id;
+      DELETE FROM ts_migration WHERE id='008-growth-sources'; PRAGMA user_version=9`);
+    const original = old.connection.prepare('SELECT * FROM growth_review').get();
+    const hashes = 'SELECT id,sha256 FROM ts_migration ORDER BY id';
+    const fingerprints = old.connection.prepare(hashes).all();
+    assert.equal(inspectDatabase(old.connection).version,9);
+    validateStoredJson(old.connection);
+    old.close();
+    const current = new Store(path);
+    try {
+      validateStoredJson(current.connection);
+      assert.equal(inspectDatabase(current.connection).version,STORAGE_VERSION);
+      assert.deepEqual(current.connection.prepare(hashes).all().slice(0,fingerprints.length),fingerprints);
+      assert.deepEqual(current.connection.prepare('SELECT * FROM growth_review').all().map(row => ({...row})),
+        [{...original,revision:2,note:'更正过的私密笔记',anchor_id:null,anchor_reply:null}]);
+    } finally { current.close(); }
+    new Store(path).close();
+    const snapshots = (await readdir(dirname(path))).filter(name => name.startsWith(`pre-v${STORAGE_VERSION}-`));
+    assert.equal(snapshots.length,1);
+    const backup = new DatabaseSync(join(dirname(path),snapshots[0]!),{readOnly:true});
+    try {
+      assert.equal(inspectDatabase(backup).version,9);
+      assert.deepEqual(backup.prepare('SELECT * FROM growth_review').get(),original);
+      validateStoredJson(backup);
+    } finally { backup.close(); }
+  } finally { await rm(root,{recursive:true,force:true}); }
+});
 test('v8 profiles upgrade with their own snapshot, without manufacturing reviews or changing messages', async () => {
   const root = await mkdtemp(join(tmpdir(),'lobuddy-v8-growth-')), path = join(root,'data/lobuddy.db');
   try {
     const old = new Store(path,{create:true});
-    old.connection.exec("DROP TABLE growth_review; DELETE FROM ts_migration WHERE id='007-growth-review'; PRAGMA user_version=8");
+    old.connection.exec("DROP TABLE growth_review; DELETE FROM ts_migration WHERE id IN ('007-growth-review','008-growth-sources'); PRAGMA user_version=8");
     old.run("INSERT INTO chat_session VALUES('old','default','原会话','2025-01-01T00:00:00','2025-01-01T00:00:00')");
     old.run("INSERT INTO chat_message VALUES('m','old','assistant','原答复',NULL,'2025-01-01T00:00:00')");
     old.run("INSERT INTO message_reasoning VALUES('m','早期记录')");
@@ -60,13 +110,13 @@ test('v8 profiles upgrade with their own snapshot, without manufacturing reviews
     old.close();
     const current = new Store(path);
     try {
-      assert.equal(inspectDatabase(current.connection).version,9);
-      assert.deepEqual(current.connection.prepare("SELECT * FROM ts_migration WHERE id<>'007-growth-review' ORDER BY id").all(),before);
+      assert.equal(inspectDatabase(current.connection).version,STORAGE_VERSION);
+      assert.deepEqual(current.connection.prepare("SELECT * FROM ts_migration WHERE id NOT IN ('007-growth-review','008-growth-sources') ORDER BY id").all(),before);
       assert.equal(current.connection.prepare('SELECT count(*) n FROM growth_review').get()!.n,0);
       assert.equal(current.connection.prepare('SELECT reasoning FROM message_reasoning').get()!.reasoning,'早期记录');
     } finally { current.close(); }
     new Store(path).close();
-    const snapshots = (await readdir(dirname(path))).filter(name => name.startsWith('pre-v9-'));
+    const snapshots = (await readdir(dirname(path))).filter(name => name.startsWith(`pre-v${STORAGE_VERSION}-`));
     assert.equal(snapshots.length,1);
     const backup = new DatabaseSync(join(dirname(path),snapshots[0]!),{readOnly:true});
     try { assert.equal(inspectDatabase(backup).version,8); }
@@ -156,7 +206,7 @@ test('old IDs, source data, fingerprints, budgets and backups survive an idempot
       assert.equal(JSON.parse(String(store.connection.prepare('SELECT body FROM delegation_revision').get()!.body)).status, 'waiting_user');
       assert.equal(store.connection.prepare('SELECT content FROM skill_record').get()!.content, '# retained');
       assert.ok(String(store.connection.prepare('SELECT path FROM skill_record').get()!.path).startsWith(target));
-      assert.equal(store.connection.prepare('SELECT count(*) n FROM ts_migration').get()!.n, 7);
+      assert.equal(store.connection.prepare('SELECT count(*) n FROM ts_migration').get()!.n, 8);
     } finally { store.close(); }
     await restoreBackup(snapshot, join(f.root, 'restored'));
     assert.equal(await hashFile(join(f.root, 'restored/data/lobuddy.db')), await hashFile(join(snapshot, 'data/lobuddy.db')));

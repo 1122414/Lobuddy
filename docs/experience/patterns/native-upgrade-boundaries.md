@@ -1,5 +1,13 @@
 # Preserve recovery boundaries during native upgrades
 
+## Storage v10 and adjacent sources (2026-12-16)
+
+A follow-up like “这样呢？” can depend on both the current exchange and its predecessor. A single pair of message references leaves the learned behavior behind when the earlier exchange is removed. Migration `008-growth-sources` adds nullable links to both preceding messages, with cascade deletion and indexes. Both the read filter and the write gateway honor barriers on all four messages. Backup import checks completion, session, project, adjacency, elapsed time, original subject and the evidence behind checked tasks. A forgotten row keeps its revision and drops its contents and optional links.
+
+In `packages/service/src/storage.test.ts`, `v9 retains private notes` reopens a synthetic v9 store twice, verifies its original migration fingerprints and checks a revision-two note in the live store and the single v9 snapshot. For versions 3 through 9 use a fresh `pre-v10-*.sqlite` snapshot alongside the database. A full rollback still needs the matching application and complete backup. Keep old SQL unchanged and update the expected migration count in fixtures that reconstruct an earlier schema.
+
+Verified on macOS arm64 with synthetic data. In `desktop/tests/package-migration-smoke.cjs` a relocated v10 package preserved the v2 source, session and message on restart, created one backup, and restored v2 from the checked backup. The v9 upgrade was tested in the storage suite. No personal library was opened.
+
 ## Storage v9 and isolated package checks (2026-12-16)
 
 The management window can connect before the pet is observable at its final URL. `desktop/electron/windows.ts` navigates each window independently. One native growth check failed at a one-shot pet lookup. Waiting separately for each exact URL and DOM readiness in `desktop/tests/growth-smoke.cjs` passed four consecutive development runs and a relocated preview. Keep the rejected pet request assertion. Main-window readiness alone does not test that boundary.

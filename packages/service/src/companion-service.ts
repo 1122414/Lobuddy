@@ -66,6 +66,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
   knowledge.projectContext = state => projects.context(state);
   knowledge.dialogueContext = state => handoffs.context(state) + dialogue.context(state);
   knowledge.relationship.onInvalidate = () => {
+    growth.resetObservation();
     dialogue.clear();
     // New runs receive fresh engine sessions; history remains an audit record, not context authority.
     store.run('DELETE FROM engine_session');
@@ -77,7 +78,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     if (!knowledge.relationship.enabled) return { skipped: 'relationship_disabled' };
     const message = knowledge.relationship.sources([source])[0];
     if (!message) return { skipped: 'forgotten_source' };
-    return knowledge.relationship.analyze(message.session_id,prompt => analyze(prompt,signal));
+    return knowledge.relationship.analyze(message.session_id,prompt => analyze(prompt,signal),growth.topicRequest(source));
   } });
   learning.handlers.set('companion_topic',{ ...INVITATION_BUDGET,releaseUnusedCalls: true,run: async (source,signal) => {
     analysisSignal = signal; try { return await dialogue.prepare(source); } finally { analysisSignal = undefined; }
@@ -142,17 +143,18 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     discovery.activity();
     if (learning.policy.enabled) knowledge.relationship.immediate(state.session_id,state.turn_id,state.input_text);
     companionship.respond(state.input_text); dialogue.respond(state);
+    growth.begin(state);
     delivery.respond(state);
     const instruction = proactiveInstruction(state.input_text);
     if (instruction !== undefined) companionship.configure({ ...companionship.policy,enabled: instruction });
   };
   const settled = (state: TurnState) => {
-    growth.settled(state.turn_id);
+    const outcome = tasks.ledger.outcomes.get(state.turn_id);
+    growth.settled(state,outcome);
     if (state.status === 'completed') {
       if (knowledge.relationship.enabled) learning.enqueue('relationship',state.turn_id);
       companionship.trigger({ event: 'conversation_finished' });
     }
-    const outcome = tasks.ledger.outcomes.get(state.turn_id);
     if (['verified','failed'].includes(outcome.verdict) || /^(?:以后|下次)(?:整理|归纳)/u.test(state.input_text)) {
       learning.enqueue('skill_evidence',state.turn_id);
       if (outcome.verdict === 'verified') learning.enqueue('workflow_proposal',state.turn_id);
@@ -193,7 +195,16 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     'workflow.enable': p => { tasks.workflows.enable(p.version_id); return { changed: true }; },
     'workflow.disable': p => { tasks.workflows.disable(p.version_id); return { changed: true }; },
     'workflow.rollback': p => { tasks.workflows.rollback(p.version_id); return { changed: true }; },
-    'learning.get': () => learning.view(), 'learning.configure': p => learning.configure(p),
+    'learning.get': () => learning.view(), 'learning.configure': async p => {
+      const pausing = learning.policy.enabled && !p.enabled;
+      const result = await learning.configure(p);
+      if (pausing) {
+        growth.resetObservation();
+        // Only foreground sessions can have seen an observation.
+        store.run("DELETE FROM engine_session WHERE lane='foreground'");
+      }
+      return result;
+    },
     'dialogue.get': p => ({ state: dialogue.state(p.session_id) ?? null, boundaries: dialogue.boundaries() }),
     'dialogue.boundary.remove': p => { dialogue.release(p.boundary_id); return { changed: true }; },
     'companionship.source': p => ({ label: dialogue.label(p.source_id),reason: '来自你明确保存的相处记录；不是读取屏幕或其他应用' }),

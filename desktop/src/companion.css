@@ -517,6 +517,13 @@
   -webkit-app-region: no-drag;
 }
 
+.quick-header-actions button.model-setup {
+  width: auto;
+  padding: 0 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .quick-header-actions button {
   width: 28px;
   height: 28px;

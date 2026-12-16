@@ -338,11 +338,11 @@ export function KnowledgePanel({
       parts.push(`近期主要关注 ${onboarding.profile.user_focus.slice(0, 4).join('、')}`);
     }
     if (onboarding?.profile.completed) {
-      parts.push(`偏好「${PERSONA_NAMES[onboarding.profile.persona_preset]}」的相处氛围，${SCHEDULE_NAMES[onboarding.profile.schedule_rhythm]}，${CHECKIN_NAMES[onboarding.profile.checkin_rhythm]}`);
+      parts.push([PERSONA_NAMES[onboarding.profile.persona_preset], SCHEDULE_NAMES[onboarding.profile.schedule_rhythm],
+        CHECKIN_NAMES[onboarding.profile.checkin_rhythm]].join(' · '));
     }
-    if (parts.length) return `${parts.join('；')}。随着日常对话与陪伴，她会越来越懂你的节奏。`;
-    return `${companionName} 正在慢慢认识你。你可以点右上角「编辑画像」写下几句近况，或者直接在聊天里聊起你最近在忙的事。`;
-  }, [onboarding, companionName]);
+    return parts.join(' · ');
+  }, [onboarding]);
 
   const pillarSummaries = useMemo(() => {
     const findSample = (f: PillarFilter, fallback: string) => {
@@ -390,7 +390,6 @@ export function KnowledgePanel({
                       <h1>她眼中的你</h1>
                       {progress && <span className="dossier-pill">Lv. {progress.pet.level}</span>}
                     </div>
-                    <p className="dossier-sub">由长期对话与陪伴沉淀，随时可以修正或遗忘</p>
                   </div>
                 </div>
                 <div className="dossier-head-actions">
@@ -406,14 +405,14 @@ export function KnowledgePanel({
                 </div>
               </div>
 
-              <p className="dossier-portrait-text">{portraitText}</p>
+              {portraitText && <p className="dossier-portrait-text">{portraitText}</p>}
 
               <div className="dossier-bond-strip">
                 <span>有效记忆 <strong>{memories.length}</strong> 条</span>
                 <span>资料归档 <strong>{pillarCounts.archive}</strong> 条</span>
                 {progress && <span>协作记录 <strong>{progress.completed_tasks}</strong> 次</span>}
                 <button className="growth-trigger" type="button" onClick={() => setShowGrowth(true)}>
-                  <Icon name="history" size={14} />一起成长的记录
+                  <Icon name="history" size={14} />相处记录
                 </button>
               </div>
             </div>

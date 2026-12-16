@@ -1,9 +1,15 @@
 import { z } from 'zod';
 import { dateTimeString, trimUserText, unicodeString } from './values.js';
 
-export const GrowthOutcomeSchema = z.enum(['stuck','hinted','independent','delivered','heard','challenged']);
+// Old reviews retain their original meaning. Observations are evidence of an action,
+// never a claim that the user learned something or was satisfied.
+const ReportedOutcome = z.enum(['stuck','hinted','independent','delivered','heard','challenged']);
+export const ObservedOutcomeSchema = z.enum(['draft','retry','alternatives','verified','brief']);
+export type ObservedOutcome = z.infer<typeof ObservedOutcomeSchema>;
+export const GrowthOutcomeSchema = z.enum([...ReportedOutcome.options,...ObservedOutcomeSchema.options]);
 export type GrowthOutcome = z.infer<typeof GrowthOutcomeSchema>;
-export const GrowthApproachSchema = z.enum(['guide','hint','review','deliver','listen','counterpoint']);
+export const GrowthApproachSchema = z.enum(['guide','hint','review','deliver','listen','counterpoint',
+  'inspect','diagnose','compare','report','concise']);
 export type GrowthApproach = z.infer<typeof GrowthApproachSchema>;
 
 const revision = z.number().int().safe().nonnegative();
@@ -12,15 +18,15 @@ const field = (min: number, max: number) => unicodeString({min,max})
 export const GrowthReferenceSchema = z.strictObject({ turn_id: field(1,128) });
 export const GrowthForgetSchema = GrowthReferenceSchema.extend({ revision: revision.positive() });
 export const GrowthSaveSchema = GrowthReferenceSchema.extend({
-  revision, topic:field(2,32), outcome:GrowthOutcomeSchema, note:field(0,160).default(''),
+  revision, topic:field(2,32), outcome:ReportedOutcome, note:field(0,160).default(''),
 });
 export type GrowthSave = z.infer<typeof GrowthSaveSchema>;
 export const GrowthReviewSchema = GrowthSaveSchema.extend({
-  revision:revision.positive(), occurred_at:dateTimeString(), project_id:unicodeString({ max:128 }),
+  revision:revision.positive(), outcome:GrowthOutcomeSchema, occurred_at:dateTimeString(), project_id:unicodeString({ max:128 }),
 });
 export type GrowthReview = z.infer<typeof GrowthReviewSchema>;
 export const GrowthHabitSchema = z.strictObject({
-  outcome:GrowthOutcomeSchema.exclude(['stuck']),
+  outcome:GrowthOutcomeSchema.exclude(['stuck','retry']),
   description:field(1,100),
   days_considered:z.number().int().min(3).max(5),
   sources:z.array(GrowthReferenceSchema.extend({day:z.iso.date(),revision:revision.positive()})).min(3).max(5),

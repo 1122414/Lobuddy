@@ -1,6 +1,15 @@
 import { ChatMessageSchema, ChatSessionSchema, SessionUpdateSchema, localTimestamp, type ChatMessage, type ChatSession, type SessionUpdate } from '@lobuddy/contracts';
 import { Store } from './database.js';
 import { RpcFault } from '../fault.js';
+import type { DatabaseSync } from 'node:sqlite';
+
+export function followsReply(db: DatabaseSync, turnId: string, previous: string): boolean {
+  return Boolean(db.prepare(`SELECT 1 FROM chat_message a JOIN chat_message q ON q.session_id=a.session_id
+    WHERE a.id=? AND a.role='assistant' AND q.id=? AND q.role='user' AND a.rowid<q.rowid
+      AND (julianday(q.created_at)-julianday(a.created_at))*86400 BETWEEN 0 AND 1800
+      AND NOT EXISTS (SELECT 1 FROM chat_message m WHERE m.session_id=q.session_id AND m.rowid>a.rowid AND m.rowid<q.rowid)`)
+    .get(previous+'-reply',turnId));
+}
 const ORGANIZER_KEY = 'session_organizer';
 type SessionMeta = { group?: string; archived?: boolean; pinned?: boolean };
 const bounded = (value: number, max: number) => {

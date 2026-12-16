@@ -1686,6 +1686,12 @@ export function QuickChat() {
           </div>
         </div>
         <div className="quick-header-actions">
+          {tab === 'chat' && state.needsModel && (
+            <button type="button" className="model-setup" title="配置模型和密钥后重启" onClick={() => {
+              try { localStorage.setItem('lobuddy-open-page', 'settings'); } catch { /* Management still has a settings button. */ }
+              void window.lobuddy?.windowAction('manage');
+            }}>配置模型</button>
+          )}
           <button type="button" aria-label="展开管理窗口" onClick={() => { void window.lobuddy?.windowAction('manage'); }}>
             <Icon name="expand" size={16} />
           </button>

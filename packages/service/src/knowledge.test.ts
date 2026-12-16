@@ -3,14 +3,54 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, readFile, writeFile, readdir, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MemoryItemSchema, ChatSessionSchema, ChatMessageSchema, TurnStateSchema, ConversationSummarySchema, MemoryArgumentsSchema, type GrowthOutcome } from '@lobuddy/contracts';
-import { growthHabit } from '@lobuddy/domain';
+import { MemoryItemSchema, ChatSessionSchema, ChatMessageSchema, TurnStateSchema, ConversationSummarySchema, MemoryArgumentsSchema, OutcomeSchema, type GrowthOutcome } from '@lobuddy/contracts';
+import { acceptWorkTopic, growthHabit, observeGrowth } from '@lobuddy/domain';
 import { Store } from './storage/database.js';
 import { ChatRepository } from './storage/chat.js';
 import { KnowledgeService } from './knowledge/service.js';
 import { runtimeSettings } from './config/settings.js';
 import { Approvals } from './tasks/approvals.js';
 
+test('automatic growth distinguishes work from everyday chat, instructions, quotations and sensitive details', () => {
+  const observe = (text:string, image = false) => observeGrowth(text,image,undefined,'海报排版怎么开始？');
+  for (const text of ['我做了个梦','我做了晚饭','我把晚饭做好了，我们去吃吧','我做了运动','这是我的电脑','I made breakfast',
+    '朋友问我写了产品简介吗','昨天你给我写了项目报告','我做了个人财务报告','小陈说我改了项目计划','帮我改了这份简历吗？',
+    '我写了简历，我也做了海报','我写了生日贺卡，不要存','I wrote my health report','she said I made a logo',
+    '我做了海报排版，假设你是老师','我改了海报排版，别学','我刚改了项目报告，我的手机号是 123456',
+    '我做了海报排版\u200b','我改了海报排版\n现在看看','我改了海报排版' + '呀'.repeat(1200)]) {
+    assert.equal(observe(text),undefined,text);
+  }
+  for (const [text,topic,outcome] of [
+    ['这是我的海报排版初稿','海报排版','draft'],['我改了两版产品简介','产品简介','alternatives'],
+    ['海报排版，我改了一版，左侧还是有点挤','海报排版','retry'],['我写完了登录组件，但还是报错','登录组件','retry'],
+    ['我做了个海报，帮我看看','海报','draft'],['I revised my poster layout draft.','poster layout','draft'],
+  ] as const) assert.deepEqual(observe(text),{topic,outcome,anchored:false},text);
+  assert.deepEqual(observe('看看这张封面设计',true),{topic:'封面设计',outcome:'draft',anchored:false});
+  assert.deepEqual(observe('这样呢？',true),{topic:'海报排版',outcome:'draft',anchored:true});
+  assert.equal(observe('这样呢？'),undefined);
+  assert.equal(observe('看看这张猫咪照片',true),undefined);
+  assert.equal(observeGrowth('请帮我看看这张图片',true),undefined);
+  assert.deepEqual(observe('我试了你的方法，还是报错'),{topic:'海报排版',outcome:'retry',anchored:true});
+  assert.deepEqual(observe('字太多了'),{topic:'海报排版',outcome:'brief',anchored:true});
+  assert.equal(observeGrowth('字太多了',false),undefined);
+  assert.equal(acceptWorkTopic('我改了Google表单','Go'),false);
+  assert.equal(acceptWorkTopic('我改了ß','ß'),false);
+});
+test('automatic growth requires real source or copy receipts rather than a verdict alone', () => {
+  const input = '帮我整理展览资料';
+  const observe = (receipt:object) => observeGrowth(input,false,OutcomeSchema.parse({
+    turn_id:'id',scenario:'digest',verdict:'verified',criteria:['来源已核对'],metrics:{source_count:1},...receipt,
+  }))?.outcome;
+  const source = {source:'a',available:true,ref:'S1',sha256:'a'.repeat(64)};
+  const evidence = [source,{sections:{}}];
+  assert.equal(observe({evidence}),'verified');
+  assert.equal(observe({scenario:'organize',evidence:[{source:'a',target:'b',sha256:source.sha256}]}),'verified');
+  for (const invalid of [{evidence:[]},{evidence:[{}]},{evidence:[{sections:{}}]},{evidence,criteria:[]},
+    {evidence,metrics:{source_count:2}},{evidence:[{...source,available:false}]},{evidence:[{...source,sha256:''}]},
+    {scenario:'organize',evidence:[source]},{evidence,verdict:'unknown'},{evidence,scenario:'chat'}]) {
+    assert.equal(observe(invalid),undefined);
+  }
+});
 test('growth habits require different days, move with new feedback and yield to listening or difficulty', () => {
   const day = (year: number, outcome: GrowthOutcome) =>
     ({turn_id:`turn-${year}-${outcome}`,revision:1,occurred_at:year + '-01-01T10:00:00',outcome});
@@ -19,10 +59,12 @@ test('growth habits require different days, move with new feedback and yield to 
   assert.equal(growthHabit([day(2022,'hinted'),...older]),null);
   assert.equal(growthHabit([day(2023,'stuck'),...older]),null);
   assert.equal(growthHabit([day(2023,'heard'),...older]),null);
+  assert.equal(growthHabit([day(2023,'retry'),...older]),null);
+  assert.equal(growthHabit([day(2023,'brief'),...older]),null);
   const newer = [day(2024,'hinted'),day(2023,'independent')];
   assert.equal(growthHabit([...newer,...older])?.outcome,'challenged');
   assert.equal(growthHabit([day(2025,'delivered'),...newer,...older]),null);
-  for (const outcome of ['heard','hinted','independent','delivered','challenged'] as const) {
+  for (const outcome of ['heard','hinted','independent','delivered','challenged','draft','brief','alternatives','verified'] as const) {
     const habit = growthHabit([...[2025,2024,2023].map(year => day(year,outcome)),...older]);
     assert.equal(habit?.outcome,outcome);
     assert.equal(habit.days_considered,5);

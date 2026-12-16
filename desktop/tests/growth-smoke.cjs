@@ -1,7 +1,7 @@
-// Native renderer, preload, service and SQLite. Only prepared local turns, no model or personal profile.
+// Native renderer, preload, service and SQLite. Synthetic turns and a verified local workflow, no model or personal profile.
 const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
-const { mkdtempSync, mkdirSync, cpSync, rmSync, symlinkSync } = require('node:fs');
+const { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, symlinkSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -34,7 +34,10 @@ async function surface(app, name) {
     const { ChatRepository } = await import('../../packages/service/dist/storage/chat.js');
     const { TurnRepository } = await import('../../packages/service/dist/storage/turns.js');
     const { Preferences } = await import('../../packages/service/dist/storage/preferences.js');
+    const { MemoryWriteGateway } = await import('../../packages/service/dist/knowledge/gateway.js');
+    const { MemoryRepository } = await import('../../packages/service/dist/storage/memory.js');
     mkdirSync(workspace);
+    writeFileSync(join(workspace,'source.txt'),'主题：展览\n决定：先校对文字。');
     const packaged = process.env.LOBUDDY_PACKAGE;
     const target = join(root,'Relocated growth.app');
     if (packaged) cpSync(packaged,target,{ recursive:true, verbatimSymlinks:true });
@@ -50,7 +53,7 @@ async function surface(app, name) {
     prefs.set('companion_policy', JSON.stringify({ enabled:false }));
     const session = 'studio';
     chat.saveSession(ChatSessionSchema.parse({ id:session, title:'海报练习' }));
-    const ids = [], archive = [];
+    const memory = new MemoryWriteGateway(new MemoryRepository(store),() => {});
     const examples = [
       ['2022-05-03','海报排版要用网格吗？','试试倾斜构图，看看网格是不是限制了视线。'],
       ['2023-08-17','海报排版要放大标题吗？','把标题缩小一次，看看画面里谁先被注意。'],
@@ -66,7 +69,8 @@ async function surface(app, name) {
       turns.saveReply(state);
       store.run('UPDATE chat_message SET created_at=? WHERE id IN (?,?)',
         date + 'T14:30:00',state.turn_id,state.turn_id + '-reply');
-      (i < 3 ? archive : ids).push(state.turn_id);
+      if (!i) memory.saveGrowth({ turn_id:state.turn_id,revision:1,project_id:'',occurred_at:date+'T14:30:00',
+        topic:'海报排版',outcome:'challenged',note:'旧版保留的私密笔记。' });
     }
     store.close();
     const env = { PATH:process.env.PATH, HOME:root, TMPDIR:tmpdir(), LOBUDDY_DATA_DIR:data,
@@ -81,7 +85,7 @@ async function surface(app, name) {
       const page = await surface(app,'manage');
       page.setDefaultTimeout(12000);
       await page.getByText('服务已连接', { exact:true }).waitFor();
-      await page.getByRole('button', { name:'一起成长', exact:true }).last().waitFor();
+      await page.getByRole('textbox',{ name:'消息',exact:true }).waitFor();
       return page;
     };
     stage = 'launch';
@@ -106,88 +110,98 @@ async function surface(app, name) {
     assert.equal((await call('service.health')).model_configured, false);
     const pet = await surface(app,'pet');
     await assert.rejects(pet.evaluate(() => window.lobuddy.request('growth.list', {}, crypto.randomUUID())), /main window/);
+    stage = 'quiet chat';
+    const latest = page.getByText('可以先看标题和正文的左边缘，再看留白。',{exact:true});
+    await latest.waitFor();
+    assert.equal(await page.locator('.message.assistant').count(),examples.length);
+    assert.equal(await page.locator('article.message time').count(),examples.length,'one timestamp per minute, including date changes');
+    assert.equal(await page.locator('article.message[title]').count(),examples.length * 2);
+    assert.equal(await page.locator('.message.assistant button').count(),0);
+    assert.equal(await page.getByText(/一起成长|记下这次|这次对你来说|复盘|旧版保留的私密笔记/).count(),0);
+    assert.equal(await page.locator('main > [role="alert"]').count(),0);
+    await button('配置模型').waitFor();
+    assert.equal(await page.getByRole('textbox',{name:'消息',exact:true}).getAttribute('placeholder'),'说点什么…');
     await snapshot('chat');
     const main = await app.browserWindow(page);
     await main.evaluate(window => window.setSize(900, 620));
     await page.waitForFunction(() => innerWidth <= 900 && innerHeight <= 620);
-    stage = 'review';
-    for (const [index, note] of ['我先定了对齐线。','这次我自己找到了留白的节奏。'].entries()) {
-      await button('一起成长').nth(archive.length + index).click();
-      const topic = page.getByLabel('下次聊到什么话题时用得上？');
-      assert.equal(await topic.inputValue(), index ? '海报排版' : '');
-      if (!index) await topic.fill('无关话题');
-      await page.getByLabel('我自己解决了').check();
-      await page.getByPlaceholder('比如「这次我学会了先定对齐线」').fill(note);
-      await checkBounds();
-      if (index) await snapshot('review');
-      if (!index) {
-        await button('记下这次经历').click();
-        await dialog().getByRole('alert').filter({ hasText:'从原问题中选' }).waitFor();
-        assert.equal((await call('growth.list')).entries.length, 0);
-        await topic.fill('海报排版');
-      }
-      await button('记下这次经历').click();
-      await dialog().getByText(index ? /连续两次自己解决了/ : /先给一条线索/).waitFor();
-      if (index) await snapshot('next');
-      await button('完成').click();
+    await button('新对话').click();
+    await page.getByRole('group',{name:'快捷开场'}).waitFor();
+    assert.equal(await page.locator('.empty-friend-hero p').count(),0);
+    assert.equal(await button('专注 25 分钟').getAttribute('title'),'陪我专注 25 分钟');
+    await snapshot('empty');
+    stage = 'model setup without overlay';
+    const settings = page.getByText('常用设置',{exact:true});
+    await button('配置模型').click();
+    await settings.waitFor();
+    await button('对话').click();
+    await button('唤起快速聊天').click();
+    const quick = await surface(app,'quick');
+    quick.setDefaultTimeout(10000);
+    const setup = quick.getByRole('button',{name:'配置模型',exact:true});
+    await setup.waitFor();
+    assert.equal(await quick.locator('.quick-chat > [role="alert"]').count(),0);
+    assert.equal(await quick.getByText(/一起成长|相处记录|复盘/).count(),0);
+    assert.ok(await quick.locator('.quick-chat > header').evaluate(node => node.scrollWidth <= node.clientWidth));
+    if (process.env.LOBUDDY_GROWTH_PREVIEW_DIR) {
+      await quick.screenshot({path:join(process.env.LOBUDDY_GROWTH_PREVIEW_DIR,'quick.png'),animations:'disabled',scale:'css'});
     }
+    await setup.click();
+    await settings.waitFor();
+    await quick.evaluate(() => window.lobuddy.windowAction('hide'));
+    await button('对话').click();
+    stage = 'verified work';
+    const initial = await call('growth.list');
+    assert.equal(initial.entries.length,1,'no retrospective scan of old messages');
+    const targetSession = (await call('session.list')).find(item => item.id !== session);
+    assert.ok(targetSession);
+    const sent = await call('turn.send',{session_id:targetSession.id,text:'帮我归纳展览资料',
+      workflow_id:'source-digest',workflow_input:{sources:['source.txt']}});
+    const until = Date.now()+12000;
+    let turn;
+    do {
+      turn = await call('task.get',{turn_id:sent.turn_id});
+      if (!['queued','running'].includes(turn.status)) break;
+      await delay(60);
+    } while (Date.now() < until);
+    assert.equal(turn.status,'completed');
+    assert.equal((await call('task.outcome',{turn_id:sent.turn_id})).verdict,'verified');
     const before = await call('growth.list');
-    assert.equal(before.entries[0].approach, 'review');
-    assert.deepEqual(before.entries.map(entry => entry.turn_id), [...ids].reverse());
+    assert.equal(before.entries.length,2);
+    const observed = before.entries.find(row => row.turn_id === sent.turn_id);
+    assert.equal(observed?.topic,'展览资料');
+    assert.equal(observed?.outcome,'verified');
+    assert.equal(observed?.note,'');
+    assert.equal(await dialog().count(),0);
+    assert.equal(await page.getByText(/一起成长|复盘|记下这次|相处记录/).count(),0);
     stage = 'restart';
     await app.close(); app = undefined;
     page = await launch();
-    assert.deepEqual(await call('growth.list'), before);
+    assert.deepEqual(await call('growth.list'),before);
     await button('记忆与画像').click();
-    await button('一起成长的记录').click();
-    await dialog().getByText('这次我自己找到了留白的节奏。').waitFor();
-    await dialog().getByText('让你先试，再帮你检查', {exact:true}).waitFor();
+    await button('相处记录').click();
+    await dialog().getByText('展览资料',{exact:true}).waitFor();
     await checkBounds();
+    assert.equal(await dialog().locator('input,textarea,form').count(),0);
+    assert.equal(await dialog().locator('details[open]').count(),0);
     await snapshot('history');
-    assert.equal(await button('查看与修改').count(), 2);
-    stage = 'habit';
-    await button('关闭成长记录').click();
-    for (const turn_id of archive) {
-      assert.ok((await call('growth.save',{turn_id,revision:0,topic:'海报排版',outcome:'challenged'})).ok);
-    }
-    await button('一起成长的记录').click();
-    await dialog().getByText(/我会多找一个反例/).waitFor();
-    await dialog().getByText('我从哪几次经历里学到的？').click();
-    await dialog().getByText(/有 3 天你说/).waitFor();
-    assert.deepEqual(await dialog().locator('details time').allTextContents(),['2024/11/08','2023/08/17','2022/05/03']);
-    await checkBounds();
-    await snapshot('habit');
-    await button('查看 2022-05-03 的复盘').click();
-    await dialog().getByText('海报排版要用网格吗？').waitFor();
-    assert.ok(await page.getByLabel('不同的观点帮到了我').isChecked());
-    await button('遗忘这次').click();
-    await button('确认遗忘').click();
-    await button('回看记录').click();
-    await dialog().getByText(/连续两次自己解决了/).waitFor();
-    assert.equal(await dialog().getByText(/我会多找一个反例/).count(),0);
-    await button('关闭成长记录').click();
-    for (const turn_id of archive.slice(1)) assert.ok((await call('growth.forget',{turn_id,revision:1})).forgotten);
-    await button('一起成长的记录').click();
-    await dialog().getByText('这次我自己找到了留白的节奏。').waitFor();
-    stage = 'correct';
-    await button('查看与修改').last().click();
-    await page.getByLabel('一点提示就够了').check();
-    await button('保存修改').click();
-    await dialog().getByText('这段经历已记下').waitFor();
-    await button('回看记录').click();
-    await dialog().getByText(/先给一条线索/).first().waitFor();
-    assert.equal((await call('growth.list')).entries[0].approach, 'hint');
+    const legacy = dialog().locator('details').filter({hasText:'海报排版'});
+    await legacy.locator('summary').click();
+    await legacy.getByText('旧版保留的私密笔记。').waitFor();
+    await legacy.locator('summary').click();
     stage = 'forget';
-    await button('查看与修改').first().click();
-    await button('遗忘这次').click();
+    const work = dialog().locator('details').filter({hasText:'展览资料'});
+    await work.locator('summary').click();
+    await button('忘记').click();
     await button('取消').click();
-    assert.equal((await call('growth.list')).entries.length, 2);
-    await button('遗忘这次').click();
-    await button('确认遗忘').click();
-    await dialog().getByText(/已遗忘这次复盘/).waitFor();
-    await button('完成').click();
-    assert.equal((await call('growth.list')).entries.length, 1);
-    assert.equal((await call('session.history', {session_id:session})).length, examples.length * 2);
+    assert.deepEqual(await call('growth.list'),before);
+    await button('忘记').click();
+    await button('确认忘记').click();
+    await dialog().getByText('海报排版',{exact:true}).waitFor();
+    assert.deepEqual(await call('growth.list'),initial);
+    await button('关闭相处记录').click();
+    assert.equal((await call('session.history',{session_id:targetSession.id})).length,2);
+    assert.equal((await call('session.history',{session_id:session})).length,examples.length*2);
     stage = 'linked profile';
     await call('profile.onboarding.save', {user_bio:'准备做第三张海报', user_focus:['展览'], persona_note:'温和'});
     const about = page.getByRole('heading', { name:'初始画像 · 关于我', exact:true });
@@ -203,7 +217,7 @@ async function surface(app, name) {
     const profile = (await call('profile.onboarding.get')).profile;
     assert.equal(profile.user_bio,'');
     assert.equal(profile.persona_note,'温和');
-    console.log('PASS native growth: surface, compact layout, validation, five years of reviews, restart, habit evidence, correction, cancel, forget and linked profile');
+    console.log('PASS native growth: quiet chat, compact layout, verified work without review, private history, legacy notes, restart, forget and linked profile');
   } catch (error) {
     console.error('Native growth stopped at', stage, error.name, String(error.message).split('\n').slice(0,4).join('\n'));
     process.exitCode = 1;

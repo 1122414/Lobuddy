@@ -19,4 +19,5 @@ export const RelationAnalysisSchema = z.strictObject({
   memories: z.array(RelationProposalSchema).max(5).default([]),
   summary: z.array(SummaryFactSchema).max(8).default([]),
   care: z.array(CareProposalSchema).max(3).default([]),
+  work_topic: unicodeString({ min:2,max:20 }).optional().catch(undefined),
 });

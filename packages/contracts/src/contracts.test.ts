@@ -25,7 +25,8 @@ test('growth accepts only bounded user feedback, never supplied scope, decision,
   assert.deepEqual(requestSchemas['growth.save'].parse(review),{...review,note:''});
   for (const invalid of [{turn_id:''},{revision:-1},{revision:1.2},{topic:'  '},{topic:'字'.repeat(33)},
     {topic:'海\n报'},{outcome:'other'},{project_id:'project'},{approach:'review'},{occurred_at:'2020-01-01'},
-    {source:'forged'},{habit:{}},{note:'树'.repeat(161)},{note:'line\nline'}]) {
+    {source:'forged'},{habit:{}},{note:'树'.repeat(161)},{note:'line\nline'},
+    {anchor_id:'other'},{anchor_reply:'other-reply'},...['draft','retry','verified','alternatives','brief'].map(outcome => ({outcome}))]) {
     assert.ok(!requestSchemas['growth.save'].safeParse({...review,...invalid}).success);
   }
   assert.ok(!requestSchemas['growth.forget'].safeParse({turn_id:'turn',revision:0}).success);
@@ -35,7 +36,7 @@ test('growth habit evidence must use distinct recent dates and a positive outcom
   const sources = ['2025-02-28','2024-02-29','2023-02-28'].map((day,i) => ({day,turn_id:'t'+i,revision:1}));
   const habit = {outcome:'challenged',description:'先想个反例',days_considered:3,sources};
   assert.ok(GrowthHabitSchema.safeParse(habit).success);
-  for (const invalid of [{outcome:'stuck'},{days_considered:2},{days_considered:6},
+  for (const invalid of [{outcome:'stuck'},{outcome:'retry'},{days_considered:2},{days_considered:6},
     {sources:[...sources,{day:'2022-02-28',turn_id:'t4',revision:1}]},{sources:[...sources].reverse()},
     {sources:sources.slice(1)},...[{day:'2024-02-29'},{day:'2025-02-29'},{turn_id:'t1'},{revision:0}]
       .map(fields => ({sources:[{...sources[0],...fields},...sources.slice(1)]}))]) {

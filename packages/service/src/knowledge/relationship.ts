@@ -184,7 +184,8 @@ export class RelationshipService {
   context(sessionId: string): string {
     return codepointSlice(this.forContext(sessionId).map(v => v.content).join('\n'),6000);
   }
-  async analyze(sessionId: string, call: (prompt: string) => Promise<string>): Promise<Record<string, string | number>> {
+  async analyze(sessionId: string, call: (prompt: string) => Promise<string>,
+    topic?: { id:string; accept:(value: string) => void }): Promise<Record<string, string | number>> {
     if (!this.enabled) return { skipped: 'relationship_disabled' };
     const epoch = this.epoch();
     const ids = this.store.connection.prepare('SELECT id FROM chat_message WHERE session_id=? ORDER BY created_at DESC LIMIT 12')
@@ -220,9 +221,16 @@ export class RelationshipService {
       'Previous source-backed summary (preserve important open decisions): ' + JSON.stringify(prior) +
       '\nNew messages: ' + JSON.stringify(selected.map(m => ({ id: m.id, role: m.role, text: m.content })));
     if (Buffer.byteLength(prompt) > 7000) return { skipped: 'input_limit' };
-    const raw = await call(prompt);
+    // Reuse the same selected messages and reservation. If the hint cannot fit,
+    // run the original analysis with its full source set and no extra call.
+    const hint = topic && selected.some(m => m.id === topic.id && m.role === 'user')
+      ? `Optional JSON field "work_topic": copy one exact 2-20 character work subject from user message ${JSON.stringify(topic.id)} only. Omit if vague, sensitive or ambiguous.\n`
+      : '';
+    const withHint = hint && Buffer.byteLength(hint + prompt) <= 7000;
+    const raw = await call(withHint ? hint + prompt : prompt);
     const analysis = RelationAnalysisSchema.parse(JSON.parse(trimUserText(raw).replace(/^```json/u, '').replace(/```$/u, '').trim()));
     if (epoch !== this.epoch() || !this.enabled) return { skipped: 'knowledge_changed' };
+    if (withHint && analysis.work_topic) topic?.accept(analysis.work_topic);
     const selectedIds = new Set(selected.map(m => m.id)); let saved = 0;
     this.onCare?.(analysis.care.filter(proposal => selectedIds.has(proposal.source_id)),sessionId);
     for (const proposal of analysis.memories) if (proposal.source_ids.every(id => selectedIds.has(id))) {

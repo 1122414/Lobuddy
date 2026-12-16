@@ -5,39 +5,35 @@ import Markdown from 'react-markdown';
 import type { ChatMessage, CompanionPreferences, ConfigChangeRecord, OnboardingView, PersonaPreset, TurnState } from '../../../shared/desktop-protocol';
 import { CompanionAvatar } from './CompanionAvatar';
 import { ConfigReceiptCard } from './ConfigReceiptCard';
-import { GrowthDialog } from './GrowthDialog';
 import { active } from './TaskList';
 import { extractThinking, ThinkingBlock } from './ThinkingBlock';
 
-function friendGreeting(name: string, persona: PersonaPreset, hour: number): { title: string; subtitle: string; quick: string } {
+function friendGreeting(name: string, persona: PersonaPreset, hour: number): { title: string; quick: string } {
   const period = hour < 6 ? 'late' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
   if (persona === 'banter') {
-    if (period === 'late') return { title: `${name} 还醒着呢`, subtitle: '这么晚不睡，在折腾啥呢？来吐槽两句。', quick: '这么晚还醒着，在折腾啥呢？' };
-    if (period === 'morning') return { title: `早呀，${name} 上线了`, subtitle: '今天准备先啃哪块硬骨头？丢给我一起看也行。', quick: '早呀，今天准备先忙啥？' };
-    if (period === 'afternoon') return { title: `${name} 在角落摸鱼呢`, subtitle: '写累了就来聊两句，或者把杂事直接甩给我。', quick: '写累了？来聊两句或者甩个事给我。' };
-    return { title: `忙一天了，${name} 在呢`, subtitle: '要复盘一下今天，还是随便吐槽两句？', quick: '忙一天了，要吐槽还是复盘下？' };
+    if (period === 'late') return { title: `${name} 还醒着呢`, quick: '还没睡呀？' };
+    if (period === 'morning') return { title: `早呀，${name} 上线了`, quick: '早呀，今天准备先忙啥？' };
+    if (period === 'afternoon') return { title: `${name} 在角落摸鱼呢`, quick: '忙累了？' };
+    return { title: `忙一天了，${name} 在呢`, quick: '今天怎么样？' };
   }
-  if (persona === 'calm') {
-    if (period === 'late') return { title: `${name} 在`, subtitle: '时间不早了，有事直接说，弄完早点歇着。', quick: '在。有事直接说，弄完早点歇着。' };
-    return { title: `${name} 在`, subtitle: '有事直接丢过来，或者随便聊两句。', quick: '在，说重点或者随便聊聊都行。' };
-  }
-  if (period === 'late') return { title: `夜深啦，${name} 陪着你`, subtitle: '还在忙的话随时喊我，忙完记得早点休息呀。', quick: '这么晚还在忙呀，随时喊我。' };
-  if (period === 'morning') return { title: `早上好，${name} 在呢`, subtitle: '今天想先看点关注的动态，还是直接开始忙？', quick: '早上好呀，今天想先聊点什么？' };
-  if (period === 'afternoon') return { title: `${name} 在桌角蹲着呢`, subtitle: '随口聊两句、丢个提醒，或者一起专注一会儿都行。', quick: '在呢，想聊点什么还是丢件事给我？' };
-  return { title: `晚上好，${name} 在呢`, subtitle: '今天过得怎么样？想聊聊还是让我帮你理理近期进度？', quick: '晚上好呀，今天过得怎么样？' };
+  if (persona === 'calm') return { title: `${name} 在`, quick: '我在。' };
+  if (period === 'late') return { title: `夜深啦，${name} 陪着你`, quick: '这么晚还在忙呀，随时喊我。' };
+  if (period === 'morning') return { title: `早上好，${name} 在呢`, quick: '早上好呀，今天想先聊点什么？' };
+  if (period === 'afternoon') return { title: `${name} 在桌角蹲着呢`, quick: '我在呢。' };
+  return { title: `晚上好，${name} 在呢`, quick: '晚上好呀，今天过得怎么样？' };
 }
 
-function buildStarterChips(onboarding?: OnboardingView | null): string[] {
-  const chips: string[] = [];
+function buildStarterChips(onboarding?: OnboardingView | null) {
+  const chips: { label: string; prompt: string }[] = [];
   if ((onboarding?.watchlist_count ?? 0) > 0) {
-    chips.push('看看我关注的今天有啥新动态');
+    chips.push({ label:'关注动态', prompt:'看看我关注的今天有啥新动态' });
   }
   const firstFocus = onboarding?.profile.user_focus?.[0];
   if (firstFocus) {
-    chips.push(`聊聊最近在忙的「${firstFocus}」`);
+    chips.push({ label:`聊聊${[...firstFocus].slice(0,8).join('')}${[...firstFocus].length > 8 ? '…' : ''}`, prompt:`聊聊最近在忙的「${firstFocus}」` });
   }
-  chips.push('我这周都干了些啥');
-  chips.push('陪我专注 25 分钟');
+  chips.push({ label:'本周回顾', prompt:'我这周都干了些啥' });
+  chips.push({ label:'专注 25 分钟', prompt:'陪我专注 25 分钟' });
   return chips.slice(0, 3);
 }
 
@@ -143,8 +139,6 @@ export function Conversation({
   const following = useRef(true);
   const previousSession = useRef(sessionId);
   const [receipts, setReceipts] = useState<ConfigChangeRecord[]>([]);
-  const [reviewId, setReviewId] = useState<string>();
-  const questions = new Set(messages.filter(m => m.role === 'user' && m.content.trim()).map(m => m.id));
   const live = tasks.filter(task => active(task) || task.status === 'cancelled' || (task.status === 'failed' && Boolean(task.error))).reverse();
   const avatarSize = compact ? 'sm' : 'md';
   const greeting = friendGreeting(companionName, onboarding?.profile.persona_preset ?? 'buddy', new Date().getHours());
@@ -186,7 +180,6 @@ export function Conversation({
   useLayoutEffect(() => {
     if (previousSession.current !== sessionId) {
       previousSession.current = sessionId;
-      setReviewId(undefined);
       following.current = true;
     }
     const element = viewport.current;
@@ -205,7 +198,6 @@ export function Conversation({
       onWheel={event => { if (event.deltaY < 0) following.current = false; }}
     >
       <RememberedNotice sessionId={sessionId} />
-      {reviewId && <GrowthDialog turnId={reviewId} onClose={() => setReviewId(undefined)} />}
       {!messages.length && !live.length && (
         <div className={compact ? 'quick-empty-wrap' : 'empty'}>
           {compact ? (
@@ -216,9 +208,9 @@ export function Conversation({
               </div>
               {onQuickSend && (
                 <div className="starter-chips compact" role="group" aria-label="快捷开场">
-                  {starters.map(prompt => (
-                    <button key={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
-                      {prompt}
+                  {starters.map(({ label, prompt }) => (
+                    <button key={prompt} title={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
+                      {label}
                     </button>
                   ))}
                 </div>
@@ -228,12 +220,11 @@ export function Conversation({
             <div className="empty-friend-hero">
               <CompanionAvatar preferences={companionPreferences} name={companionName} size="lg" />
               <h2>{greeting.title}</h2>
-              <p>{greeting.subtitle}</p>
               {onQuickSend && (
                 <div className="starter-chips" role="group" aria-label="快捷开场">
-                  {starters.map(prompt => (
-                    <button key={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
-                      {prompt}
+                  {starters.map(({ label, prompt }) => (
+                    <button key={prompt} title={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
+                      {label}
                     </button>
                   ))}
                 </div>
@@ -243,14 +234,16 @@ export function Conversation({
         </div>
       )}
 
-      {messages.map(message => {
-        const turnId = !compact && message.role === 'assistant' && message.id?.endsWith('-reply')
-          ? message.id.slice(0, -6) : '';
+      {messages.map((message, index) => {
+        const sent = message.created_at ? new Date(message.created_at) : undefined;
+        const previous = messages[index - 1]?.created_at;
+        const sameMinute = sent && previous &&
+          Math.floor(sent.getTime() / 60000) === Math.floor(Date.parse(previous) / 60000);
         const parsed = message.role === 'assistant'
           ? extractThinking(message.content, message.reasoning)
           : { reasoning: '', content: message.content, isUnclosedThink: false };
         return (
-          <article key={message.id} className={`message ${message.role}`}>
+          <article key={message.id} className={`message ${message.role}`} title={sent?.toLocaleString('zh-CN')}>
             {message.role !== 'user' && (
               <CompanionAvatar preferences={companionPreferences} name={companionName} size={avatarSize} />
             )}
@@ -263,16 +256,11 @@ export function Conversation({
               {message.id && (receiptsByReply.get(message.id) ?? []).map(record => (
                 <ConfigReceiptCard key={record.id} record={record} onReverted={handleReverted} />
               ))}
-              <div className="message-meta">
-                <time>
-                  {message.created_at
-                    ? new Date(message.created_at).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-                    : ''}
+              {sent && !sameMinute && (
+                <time dateTime={message.created_at}>
+                  {sent.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                 </time>
-                {turnId && questions.has(turnId) && (
-                  <button type="button" className="growth-trigger" onClick={() => setReviewId(turnId)}>一起成长</button>
-                )}
-              </div>
+              )}
               <DelegateReminder message={message} sessionId={sessionId} />
             </div>
           </article>

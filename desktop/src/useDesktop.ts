@@ -10,6 +10,7 @@ export function useDesktop() {
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [selected, setSelected] = useState(localStorage.getItem('lobuddy-session') || '');
   const [connected, setConnected] = useState(false);
+  const [modelConfigured, setModelConfigured] = useState<boolean>();
   const [error, setError] = useState('');
   const selectedRef = useRef(selected);
   const refreshRef = useRef<() => void>(() => undefined);
@@ -29,8 +30,8 @@ export function useDesktop() {
       try {
         const [newSessions, newTasks, newApprovals, health] = await Promise.all([request('session.list', {}), request('task.list', {}), request('approval.list', {}), request('service.health', {})]);
         if (!alive) return;
-        if (!health.model_configured) setError('模型尚未配置，请在设置中配置模型与凭据后重新启动应用。');
-        else setError('');
+        setModelConfigured(health.model_configured);
+        setError('');
         setConnected(true); setSessions(newSessions); setTasks(newTasks); setApprovals(newApprovals);
         if (selectedAtStart === selectedRef.current && !newSessions.some(item => item.id === selectedRef.current)) select(newSessions[0]?.id || '');
         const id = selectedRef.current;
@@ -65,7 +66,8 @@ export function useDesktop() {
     select(session.id!);
     return session.id!;
   };
-  return { sessions, tasks, messages, approvals, selected, connected, error, select, create,
+  return { sessions, tasks, messages, approvals, selected, connected, needsModel: connected && modelConfigured === false,
+    error, select, create,
     updateSession: async (session_id: string, patch: { title?: string; group?: string; archived?: boolean; pinned?: boolean }) => {
       const updated = await perform(() => request('session.update', { session_id, ...patch }));
       setSessions(current => {

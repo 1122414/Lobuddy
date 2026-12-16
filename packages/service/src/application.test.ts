@@ -15,6 +15,8 @@ import type { Handler } from './rpc-server.js';
 class ConversationEngine implements Engine {
   connected = false; closed = false; sequence = 0;
   hold = false; cancellations = 0;
+  onSend?: (id: string) => void;
+  onAnalysis?: (prompt: string) => string;
   readonly turns: Record<string, unknown>[] = [];
   readonly sessions: Record<string, unknown>[] = [];
   private pending: BridgeEvent[] = []; private wake?: () => void;
@@ -22,11 +24,15 @@ class ConversationEngine implements Engine {
   async call(method: string, params: Record<string, unknown>) {
     if (method === 'session.open') this.sessions.push(params);
     if (method === 'turn.send') {
+      this.onSend?.(String(params.turnId));
       this.turns.push(params);
       if (!this.hold) { this.emit(params,'text.final',{ text: '收到。' }); this.emit(params,'turn.completed'); }
     }
     if (method === 'turn.cancel') { this.cancellations++; return { cancelled: false }; }
-    if (method === 'analysis.run') throw Error('Idle model must not run during foreground tests');
+    if (method === 'analysis.run') {
+      if (this.onAnalysis) return { text:this.onAnalysis(String(params.prompt)) };
+      throw Error('Idle model must not run during foreground tests');
+    }
     return {};
   }
   private emit(turn: Record<string, unknown>, kind: BridgeEvent['kind'], data: BridgeEvent['data'] = {}) {
@@ -79,6 +85,250 @@ async function fixture() {
     },
     close: async () => { await service.close(); await rm(root,{ recursive: true,force: true }); } };
 }
+test('automatic growth adapts to actual work across chats without asking for a review', async () => {
+  const f = await fixture();
+  try {
+    const session = (await f.call('session.create',{title:'画室'})).id;
+    const next = (await f.call('session.create',{title:'下次'})).id;
+    const ask = async (text: string, id = next) => {
+      await f.turn(id,text);
+      return String(f.engine().turns.at(-1)!.context).split('\n').find(line => line.startsWith('共同成长（')) ?? '';
+    };
+    const question = '我们再看看海报排版？';
+    assert.equal(await ask(question),'');
+    const start = await f.turn(session,'海报排版怎么开始？');
+    assert.equal((await f.call('growth.list')).entries.length,0);
+    const draft = await f.turn(session,'我把标题挪到左上角了，这是新稿。');
+    const entries = (await f.call('growth.list')).entries;
+    assert.deepEqual(entries.map(entry => [entry.turn_id,entry.topic,entry.note]),[[draft.turn_id,'海报排版','']]);
+    assert.match(await ask(question),/已有作品/);
+    assert.equal(await ask('海报排版这次直接帮我做完'),'');
+    assert.equal(await ask('我们再看看海报用色？'),'');
+    await f.restart(true);
+    const context = await ask(question);
+    assert.match(context,/已有作品/);
+    assert.doesNotMatch(context,/左上角|新稿|画室/);
+    await f.call('session.delete',{session_id:session});
+    assert.equal((await f.call('growth.list')).entries.length,0);
+    assert.equal(await ask(question),'');
+    assert.notEqual(start.turn_id,draft.turn_id);
+  } finally { await f.close(); }
+});
+test('automatic growth can follow a visual draft without asking for a caption or learning a generic image topic', async () => {
+  const f = await fixture();
+  try {
+    const { ImageStore } = await import('./tools/images.js');
+    const { default: sharp } = await import('sharp');
+    const buffer = await sharp({create:{width:56,height:40,channels:3,background:'navy'}}).png().toBuffer();
+    const { image_id } = await new ImageStore(join(f.root,'data/images')).importBytes(buffer,'.png');
+    const session_id = (await f.call('session.create',{title:'设计'})).id;
+    const attach = async () => {
+      const { turn_id } = await f.call('turn.send',{session_id,text:'请帮我看看这张图片',image_id});
+      for (let i=0; i<800 && f.service().tasks.busy; i++) await delay(5);
+      assert.equal(f.service().tasks.turns.get(turn_id).status,'completed');
+      return turn_id;
+    };
+    await attach();
+    await f.turn(session_id,'晚饭怎么做？');
+    await attach();
+    assert.equal((await f.call('growth.list')).entries.length,0);
+    const start = await f.turn(session_id,'海报排版怎么开始？');
+    const current = await attach();
+    const {entries} = await f.call('growth.list');
+    assert.deepEqual(entries.map(row => [row.turn_id,row.topic,row.outcome,row.note]),[[current,'海报排版','draft','']]);
+    assert.ok(!JSON.stringify(entries).includes(image_id));
+    validateStoredJson(f.service().store.connection);
+    await f.turn(session_id,'聊聊海报排版');
+    const context = String(f.engine().turns.at(-1)?.context);
+    assert.match(context,/已有作品/);
+    assert.ok(!context.includes(image_id));
+    f.service().scheduler.companion.care.knowledge.relationship.blockSource(start.turn_id);
+    assert.equal((await f.call('growth.list')).entries.length,0);
+  } finally { await f.close(); }
+});
+test('automatic growth forms and releases a way of helping from three years of ordinary work', async () => {
+  const f = await fixture();
+  try {
+    const session = (await f.call('session.create',{title:'排版'})).id;
+    const ids: string[] = [];
+    const ask = async () => {
+      await f.turn(session,'海报排版还要注意什么？');
+      return String(f.engine().turns.at(-1)!.context);
+    };
+    for (const year of [2022,2023,2024]) {
+      f.engine().onSend = id => { f.service().store.run('UPDATE chat_message SET created_at=? WHERE id=?',year+'-04-01T10:00:00',id); };
+      const result = await f.turn(session,'这是我的海报排版初稿，帮我看看。');
+      ids.push(result.turn_id);
+    }
+    f.engine().onSend = undefined;
+    const before = await f.call('growth.list');
+    assert.equal(before.entries.length,3);
+    assert.deepEqual(before.entries[0]?.habit?.sources.map(row => row.turn_id),[...ids].reverse());
+    assert.match(await ask(),/值得保留/);
+    await f.restart(true);
+    assert.deepEqual(await f.call('growth.list'),before);
+    assert.match(await ask(),/值得保留/);
+    await f.call('growth.forget',{turn_id:ids[0],revision:1});
+    const next = await ask();
+    assert.match(next,/已有作品/);
+    assert.doesNotMatch(next,/值得保留/);
+    assert.equal((await f.call('growth.list')).entries.length,2);
+  } finally { await f.close(); }
+});
+test('automatic growth lets a current problem interrupt a previous style and adapts to a natural request for less text', async () => {
+  const f = await fixture();
+  try {
+    const session = (await f.call('session.create',{title:'调试'})).id;
+    const ask = async (text:string) => {
+      await f.turn(session,text);
+      return String(f.engine().turns.at(-1)!.context);
+    };
+    await ask('我改了登录组件');
+    assert.match(await ask('再看看登录组件'),/已有作品/);
+    assert.doesNotMatch(await ask('我试了登录组件，还是不行'),/已有作品/);
+    assert.match(await ask('看看登录组件'),/上次尝试/);
+    await ask('字太多了');
+    const compact = await ask('看看登录组件');
+    assert.match(compact,/只保留必要的结论/);
+    assert.match(compact,/不请用户评价/);
+    assert.doesNotMatch(await ask('这次请详细解释登录组件'),/共同成长（/);
+    assert.doesNotMatch(await ask('登录组件的细节展开讲讲'),/共同成长（/);
+    assert.match(await ask('看看登录组件'),/只保留必要的结论/);
+    const oldSession = f.engine().turns.at(-1)!.sessionId;
+    f.service().store.run("INSERT INTO engine_session VALUES(?,'background','other-engine',1)",session);
+    await f.call('learning.configure',{...(await f.call('learning.get')).policy,enabled:false});
+    assert.doesNotMatch(await ask('看看登录组件'),/共同成长（/);
+    assert.notEqual(f.engine().turns.at(-1)!.sessionId,oldSession);
+    assert.ok(f.service().tasks.turns.engineReady('other-engine'));
+  } finally { await f.close(); }
+});
+test('automatic growth uses only checked task evidence and never repeats a replayed or forgotten turn', async () => {
+  const f = await fixture();
+  try {
+    const { writeFile } = await import('node:fs/promises');
+    await writeFile(join(f.root,'workspace/source.txt'),'不可带到新对话的摘录。');
+    const session_id = (await f.call('session.create',{title:'归纳'})).id;
+    const params = {session_id,text:'帮我归纳展览资料',workflow_id:'source-digest',workflow_input:{sources:['source.txt']}};
+    const requestId = randomUUID();
+    const wait = async () => {
+      for (let i=0; i<400 && f.service().tasks.busy; i++) await delay(5);
+      assert.equal(f.service().tasks.busy,false);
+    };
+    await f.turn(session_id,params.text);
+    assert.equal((await f.call('growth.list')).entries.length,0,'a plain reply does not verify that any work happened');
+    await f.call('turn.send',{...params,workflow_input:{sources:['missing.txt']}});
+    await wait();
+    assert.equal((await f.call('growth.list')).entries.length,0);
+    const {turn_id} = await f.call('turn.send',params,requestId);
+    await wait();
+    const receipt = await f.call('task.outcome',{turn_id});
+    assert.equal(receipt.verdict,'verified');
+    assert.deepEqual((await f.call('growth.list')).entries.map(r=>[r.topic,r.outcome]),[['展览资料','verified']]);
+    const store = f.service().store;
+    validateStoredJson(store.connection);
+    for (const forgery of [{turn_id:'unrelated'},{evidence:[{}]},{verdict:'unknown'}]) {
+      store.run('UPDATE task_acceptance SET body=? WHERE turn_id=?',JSON.stringify({...receipt,...forgery}),turn_id);
+      assert.throws(() => validateStoredJson(store.connection),/growth_review/);
+    }
+    store.run('UPDATE task_acceptance SET body=? WHERE turn_id=?',JSON.stringify(receipt),turn_id);
+    await f.restart(true);
+    const other = (await f.call('session.create',{title:'后续'})).id;
+    await f.turn(other,'一起看下展览资料');
+    const context = String(f.engine().turns.at(-1)!.context);
+    assert.match(context,/先给可核对的结果/);
+    assert.doesNotMatch(context,/不可带到新对话的摘录|source\.txt/);
+    await f.call('growth.forget',{turn_id,revision:1});
+    await f.call('turn.send',params,requestId);
+    await f.restart();
+    assert.equal((await f.call('growth.list')).entries.length,0);
+  } finally { await f.close(); }
+});
+test('automatic growth ignores unsupported, temporary, sensitive and quoted statements and respects both switches', async () => {
+  const f = await fixture();
+  try {
+    const session = (await f.call('session.create',{title:'对话'})).id;
+    for (const text of ['海报排版怎么开始？','我把晚饭做好了，我们去吃吧','嗯','谢谢你','我打算做一版海报排版','例如我写了两版产品简介',
+      '朋友说我改了海报排版','她说「我改了海报排版」','不要保存，我做了海报排版','这次我做了海报排版','我写了工资报告',
+      '我改了简历和论文，帮我看看','我做了密码管理器','我写了两版客户简介，发到 person@example.test','这是我的海报排版初稿，别记']) {
+      await f.turn(session,text);
+    }
+    assert.equal((await f.call('growth.list')).entries.length,0);
+    const policy = (await f.call('learning.get')).policy;
+    await f.call('learning.configure',{...policy,enabled:false});
+    await f.turn(session,'我改了海报排版');
+    await f.turn(session,'海报排版怎么开始？');
+    await f.call('learning.configure',policy);
+    await f.turn(session,'照着改了，还是不行');
+    await f.call('relationship.configure',{enabled:false});
+    await f.turn(session,'我改了海报排版');
+    await f.call('relationship.configure',{enabled:true});
+    await f.turn(session,'先听我讲就好');
+    await f.turn(session,'这是我的海报排版初稿');
+    assert.equal((await f.call('growth.list')).entries.length,0);
+  } finally { await f.close(); }
+});
+test('automatic growth can reuse one budgeted relationship analysis for an exact subject without accepting model verdicts', async () => {
+  for (const proposed of ['中文简历','编造的主题']) {
+    const f = await fixture();
+    try {
+      const prompts: string[] = [];
+      f.engine().onAnalysis = prompt => { prompts.push(prompt); return JSON.stringify({work_topic:proposed}); };
+      await f.call('learning.configure',{ enabled:true, idle_seconds:1, daily_calls:1 });
+      const session = (await f.call('session.create',{title:'求职'})).id;
+      const text = '我又写了两个版本的中文简历，你可以帮我挑挑吗？';
+      const {turn_id} = await f.turn(session,text);
+      assert.equal((await f.call('growth.list')).entries.length,0);
+      const until = Date.now()+5500;
+      let view;
+      do {
+        await delay(50);
+        view = await f.call('learning.get');
+      } while (Date.now() < until && !view.jobs.some(j => j.kind === 'relationship' && j.status === 'completed'));
+      assert.equal(prompts.length,1);
+      assert.equal(view.usage.calls,1);
+      const [prompt] = prompts;
+      assert.ok(prompt && prompt.includes('work_topic') && prompt.includes(turn_id));
+      assert.ok(Buffer.byteLength(prompt) <= 7000);
+      assert.deepEqual((await f.call('growth.list')).entries.map(e => [e.topic,e.outcome,e.note]),
+        proposed === '中文简历' ? [['中文简历','alternatives','']] : []);
+      await f.turn(session,'再看一下中文简历');
+      assert.equal(String(f.engine().turns.at(-1)!.context).includes('影响决策的差别'),proposed === '中文简历');
+    } finally { await f.close(); }
+  }
+});
+test('automatic growth withdraws linked evidence, rejects forged anchors and cannot cross projects or idle gaps', async () => {
+  const f = await fixture();
+  try {
+    const room = (await f.call('session.create',{title:'测试'})).id;
+    const elsewhere = (await f.call('session.create',{title:'另一处'})).id;
+    const project = await f.call('project.create',{name:'复现'});
+    await f.call('project.bind',{session_id:room,project_id:project.id,revision:0});
+    const lead = '登录组件怎么排查？', retry = '照你的办法试过了，还是报错。';
+    const stale = await f.turn(room,lead);
+    f.service().store.run("UPDATE chat_message SET created_at='2020-01-01T12:00:00' WHERE id=?",stale.turn_id+'-reply');
+    await f.turn(room,retry);
+    assert.equal((await f.call('growth.list')).entries.length,0);
+    const ask = async (session: string) => {
+      await f.turn(session,'看看登录组件');
+      return String(f.engine().turns.at(-1)!.context);
+    };
+    for (const suffix of ['','-reply']) {
+      const anchor = await f.turn(room,lead);
+      await f.turn(room,retry);
+      assert.equal((await f.call('growth.list')).entries[0]?.outcome,'retry');
+      assert.doesNotMatch(await ask(elsewhere),/换条路|上次尝试/);
+      assert.match(await ask(room),/上次尝试/);
+      const store = f.service().store;
+      validateStoredJson(store.connection);
+      store.run('UPDATE growth_review SET anchor_id=?,anchor_reply=?',stale.turn_id,stale.turn_id+'-reply');
+      assert.throws(() => validateStoredJson(store.connection),/growth_review/);
+      store.run('UPDATE growth_review SET anchor_id=?,anchor_reply=?',anchor.turn_id,anchor.turn_id+'-reply');
+      f.service().scheduler.companion.care.knowledge.relationship.blockSource(anchor.turn_id+suffix);
+      assert.equal((await f.call('growth.list')).entries.length,0);
+      assert.doesNotMatch(await ask(room),/上次尝试/);
+    }
+  } finally { await f.close(); }
+});
 test('growth changes the same future request, honors one-off help, and recomputes after correcting or forgetting', async () => {
   const f = await fixture();
   try {
@@ -183,7 +433,7 @@ test('growth follows the source project, checks both messages and retires on sou
     assert.doesNotMatch(await probe(two),/共同成长（/);
   } finally { await f.close(); }
 });
-test('growth requires deliberate feedback on a completed turn, validates the topic and respects pauses and boundaries', async () => {
+test('legacy growth reports require a completed turn, validate the topic and respect pauses and boundaries', async () => {
   const f = await fixture();
   try {
     const session = (await f.call('session.create',{title:'语言'})).id;
