@@ -154,3 +154,33 @@
 @media (prefers-reduced-motion: reduce) {
   .desk-corner .desk-resident, .desk-corner .desk-leaves { transition: none; }
 }
+.companionship-settings .row-label, .rhythm-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+}
+.companionship-settings .row-label svg { color: var(--accent); }
+.rhythm-status, .rhythm-frequency summary { color: var(--text-secondary); font-size: 13px; }
+.rhythm-frequency summary { cursor: pointer; padding: 8px 0; }
+.companionship-settings .row-hint { margin-left: 25px; }
+.pet-bubble.work-pause {
+  flex-direction: row;
+  align-items: center;
+  width: auto;
+  gap: 0;
+  padding: 3px;
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+}
+.work-pause button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  font-size: 13px;
+  border-radius: 9px;
+  color: var(--text);
+}
+.work-pause button + button { color: var(--muted); }
+.work-pause button:hover { background: var(--hover); }
+.work-pause button:focus-visible { outline: 2px solid var(--accent); }

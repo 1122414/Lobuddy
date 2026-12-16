@@ -1,5 +1,21 @@
 # Proactive speech needs conversation handoff and distinct feedback
 
+## Opt-in work rhythm (2026-12-16)
+
+The new work offer has separate history from the break offer below. The split between activity and idle signals follows [ActivityWatch's watchers](https://docs.activitywatch.net/en/latest/watchers.html). Use the existing local category plus [Electron powerMonitor](https://www.electronjs.org/docs/latest/api/power-monitor) and existing aggregate typing signal. No second capture pipeline or global key listener. Only the work feature's bucketed record is cleared by its switch. Existing diary data is independent.
+
+| ID / priority | Evidence and effect before | Handling and expected outcome | Regression risk / status |
+| --- | --- | --- | --- |
+| D1 / high | Observed the native click resetting idle time. A valid work offer could vanish on acceptance. | Require 24–89 idle seconds to offer, recheck the category, permissions and interrupt signals on acceptance while allowing the click itself. Use one short-lived, single-use draft. | A stale offer must not start a task or carry user text. Verified. |
+| D2 / medium | Observed a transient checked value while saving a controlled toggle. A UI-only check could race revocation. | Refresh permission state and wait for the indicator to detach, check the service and its file as well. | Closing a permission must not revive a draft. Verified. |
+
+| ID | Reproduction | Earlier result | Expected | Actual |
+| --- | --- | --- | --- | --- |
+| D1 | `desktop/tests/companion-presence.test.cjs` and `npm run test:growth` with isolated Electron signals over four dates | Observed missed handoff | No typing interruption, one editable draft, changed activity fails closed | Passed, repeated native click through the pet and quick window. No model call. |
+| D2 | Same tests, dismiss, expire, lock, restart and switch off | Observed transient checked state | Snooze for 2/4/7 days only on repeated explicit dismissal, forget samples on switch-off | Passed, including persisted removal. |
+
+The development fixture substitutes time, category and input signals. It does not verify macOS classification in a person's real workday. Packaged builds omit the fixture.
+
 ## Desktop pause offers (2026-12-16)
 
 At `b1824d5`, `desktop/electron/companion-presence.ts` records cooldown and counts when it offers a break. `dismissOffer` clears the current offer. The two-unanswered pause in `packages/service/src/companion/care.ts` applies separately to tracked follow-ups.

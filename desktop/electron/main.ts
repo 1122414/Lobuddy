@@ -151,7 +151,7 @@ app.whenReady().then(async () => {
       if (surface !== 'pet') throw Error('Only pet owns notification delivery');
       if (!windows.senderWindow(event).isVisible()) return method === 'notification.next' ? null : { accepted: false };
     }
-    if (method === 'companionship.poll') { if (surface !== 'pet') throw Error('Only pet receives proactive invitations'); if (!windows.senderWindow(event).isVisible()) return null; }
+    if (method === 'companionship.poll') { if (surface !== 'pet') throw Error('Only pet receives proactive invitations'); if (!windows.senderWindow(event).isVisible() || windows.presence.deferringConversation) return null; }
     if (method === 'companion.chatter') { if (surface !== 'pet') throw Error('Only pet requests spontaneous chatter'); }
     if (method === 'companionship.presented') { if (surface !== 'pet' || !windows.senderWindow(event).isVisible()) return {accepted: false}; }
     if (method === 'companionship.accept' && surface !== 'pet') throw Error('Only pet accepts proactive invitations');
@@ -161,7 +161,10 @@ app.whenReady().then(async () => {
     }
     if (['source.import_file', 'runtime.power', 'companionship.trigger', 'companionship.visibility', 'companion.import', 'companion.import_avatar', 'image.import', 'credential.configure'].includes(method)) throw new Error('Use native configuration entry');
     const result = service.request(method, params, id);
-    if (method === 'companion.save' || method === 'config.ui.set') {
+    if (method === 'learning.configure' || method === 'relationship.configure' || method === 'care.preset') {
+      void result.then(()=>windows.refreshRhythmPolicy()).catch(()=>undefined);
+    }
+    if (method === 'companion.save' || method === 'config.ui.set' || method === 'companionship.configure') {
       void result.then(() => windows.refreshNow()).catch(() => undefined);
     }
     return result;
@@ -200,9 +203,11 @@ app.whenReady().then(async () => {
     windows.setPresenceAvailability(available);
   });
   ipcMain.handle('pet:presenceStatus', event => { trusted(event); return windows.presence.status(); });
-  ipcMain.handle('pet:presenceConfigure', (event, patch: unknown) => {
+  ipcMain.handle('pet:presenceConfigure', async (event, patch: unknown) => {
     if (windows.trusted(event) !== 'manage') throw Error('请从陪伴设置修改');
-    return windows.presence.configure(patch);
+    windows.presence.configure(patch);
+    await windows.refreshRhythmPolicy();
+    return windows.presence.status();
   });
   ipcMain.handle('pet:presenceDismissOffer', (event, id: unknown) => {
     if (windows.trusted(event) !== 'pet' || typeof id !== 'string') throw Error('无效的桌宠气泡');
@@ -314,7 +319,10 @@ app.whenReady().then(async () => {
     windows.broadcast('business:event', event);
     if (event.kind === 'config.changed') windows.refreshNow();
   });
-  service.on('status', connected => windows.broadcast('business:status', connected));
+  service.on('status', connected => {
+    windows.broadcast('business:status', connected);
+    void windows.refreshRhythmPolicy();
+  });
   service.start({
     ...startup.options,
     attachComputerUsePort: port => computerUse?.attachPort(port),
@@ -323,8 +331,10 @@ app.whenReady().then(async () => {
   if (app.isPackaged && process.env.LOBUDDY_DISABLE_UPDATE_CHECK !== '1') {
     setTimeout(() => { void updater.checkForUpdates(); }, 15_000).unref();
   }
-  powerMonitor.on('suspend', () => { void service.request('runtime.power', { suspended: true }, crypto.randomUUID()).catch(() => undefined); });
-  powerMonitor.on('resume', () => { void service.request('runtime.power', { suspended: false }, crypto.randomUUID()).catch(() => undefined); });
+  powerMonitor.on('lock-screen',()=>windows.interrupt('lock',true));
+  powerMonitor.on('unlock-screen',()=>windows.interrupt('lock',false));
+  powerMonitor.on('suspend', () => { windows.interrupt('sleep',true); void service.request('runtime.power', { suspended: true }, crypto.randomUUID()).catch(() => undefined); });
+  powerMonitor.on('resume', () => { windows.interrupt('sleep',false); void service.request('runtime.power', { suspended: false }, crypto.randomUUID()).catch(() => undefined); });
   const handshake = service.handshake();
   void watchdog.monitorStartup(handshake, () => service.connected).then(async outcome => {
     if (!outcome) return;

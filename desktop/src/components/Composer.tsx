@@ -46,16 +46,18 @@ export function Composer({
       try {
         const draft = await window.lobuddy?.petPresenceConsumeOffer(token);
         if (!live || requestId !== latest) return;
-        if (!draft) { setImageError('剪贴板草稿已过期，请重新复制。'); return; }
+        if (!draft) { setImageError('草稿已过期。'); return; }
         setImageError('');
-        if (draft.kind === 'text') {
+        if (draft.kind === 'work') {
+          setText(previous => previous || draft.text);
+        } else if (draft.kind === 'text') {
           setText(previous => previous ? previous + '\n' + draft.text : draft.text);
         } else {
           setImage(null);
           setClipboardImage('data:image/png;base64,' + draft.base64Data);
         }
       } catch {
-        if (live) setImageError('暂时无法读取剪贴板草稿。');
+        if (live) setImageError('草稿暂不可用。');
       }
     };
     const onStorage = (event: StorageEvent) => { if (event.key === composerDraftKey) void receive(); };

@@ -23,6 +23,11 @@ export class Windows {
   private preferences?: CompanionPreferences;
   private focusState = 'idle';
   private presenceMuted = true;
+  private rhythmAllowed = false;
+  private policyGeneration = 0;
+  private readonly interruptions = new Set<'sleep'|'lock'>();
+  private careLimit = 0;
+  private careInterval = 0;
   private petAcceptsOffers = false;
   private roamEnabled = true;
   private typingEnabled = true;
@@ -93,7 +98,8 @@ export class Windows {
       dataDir: data,
       signals: () => {
         const typing = this.typing.getState();
-        return { ...this.journal.presenceActivity(), isTyping: typing.isTyping, kpm: typing.kpm,
+        return { ...this.journal.presenceActivity(), rhythmAllowed:this.rhythmAllowed && this.journal.trackingApps,
+          careLimit:this.careLimit,careInterval:this.careInterval,protectedScreen:this.interruptions.size>0,isTyping: typing.isTyping, kpm: typing.kpm,
           idleSeconds: powerMonitor.getSystemIdleTime(), focusing: this.focusState === 'focusing' || !this.preferences,
           dragging: !!this.drag, visible: this.petAcceptsOffers && !this.presenceMuted && !!this.windows.get('pet')?.isVisible() };
       },
@@ -153,6 +159,7 @@ export class Windows {
           pet.isDestroyed() ||
           !pet.isVisible() ||
           Boolean(quick && !quick.isDestroyed() && quick.isVisible()) ||
+          this.presence.deferringConversation || this.interruptions.size>0 ||
           this.focusState === 'focusing' ||
           this.typing.isActivelyTyping()
         );
@@ -346,11 +353,36 @@ export class Windows {
     await job;
   }
   status(): WindowStatus { return { shortcuts: this.shortcuts, petVisible: this.windows.get('pet')?.isVisible() ?? false }; }
+  interrupt(reason:'sleep'|'lock',active:boolean) {
+    if (active) this.interruptions.add(reason); else this.interruptions.delete(reason);
+    this.presence.interrupt();
+  }
+  async refreshRhythmPolicy() {
+    const generation = ++this.policyGeneration;
+    this.rhythmAllowed = false;
+    if (!this.presence.status().config.workRhythmEnabled) return;
+    this.presence.interrupt();
+    if (!this.service.connected) return;
+    try {
+      const [learning,relation] = await Promise.all([this.service.request('learning.get',{},crypto.randomUUID()),
+        this.service.request('relationship.policy',{},crypto.randomUUID())]);
+      if (generation === this.policyGeneration) {
+        this.rhythmAllowed = learning.policy.enabled && relation.enabled;
+        this.presence.refreshState();
+      }
+    } catch { /* Keep rhythm off until the next authorized refresh. */ }
+  }
   setPresenceAvailability(available: boolean) { this.petAcceptsOffers = available; }
   typingStatus(): PetTypingState { return this.typing.getState(); }
   petDockStatus(): PetDockState { return { edge: this.dockEdge }; }
   dailyJournalStatus(): DailyJournalSnapshot { return this.journal.getSnapshot(); }
-  dailyJournalConfigure(patch: Partial<DailyJournalConfig>): DailyJournalConfig { return this.journal.configure(patch); }
+  dailyJournalConfigure(patch: Partial<DailyJournalConfig>): DailyJournalConfig {
+    const next = this.journal.configure(patch);
+    if (!this.journal.trackingApps && this.presence.status().config.workRhythmEnabled) {
+      this.presence.configure({workRhythmEnabled:false});
+    }
+    return next;
+  }
   dailyReportList(): DailyReportEntry[] { return this.journal.listReports(); }
   dailyReportRead(day: string): DailyReportDocument | null { return this.journal.readReport(day); }
   dailyReportGenerate(day?: string): Promise<DailyReportDocument> { return this.journal.generateReport(day); }
@@ -446,6 +478,8 @@ export class Windows {
     this.refreshing = true;
     try {
       const [preferences, focus, policy] = await Promise.all([this.service.request('companion.get', {}, crypto.randomUUID()), this.service.request('focus.get', {}, crypto.randomUUID()), this.service.request('companionship.get', {}, crypto.randomUUID())]);
+      this.careLimit = policy.daily_limit;
+      this.careInterval = policy.interval_minutes*60_000;
       this.presenceMuted = !policy.enabled || !!policy.do_not_disturb || policy.daily_limit === 0;
       let menuDirty = false;
       if (this.focusState !== focus.state) { this.focusState = focus.state; menuDirty = true; }

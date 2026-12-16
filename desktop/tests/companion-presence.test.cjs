@@ -446,3 +446,159 @@ test('a click rechecks the current app, typing, drag, focus and visibility while
   f.source.bundleId = 'notion.id';
   assert.deepEqual(await Promise.all([f.service.acceptHandoff(handoffToken), f.service.acceptHandoff(handoffToken)]), [true, false]);
 });
+
+function workday(f,day,{category='编程开发',hour=13,minutes=20,patch={}}={}) {
+  const start = new Date(2026,11,day,hour).getTime();
+  return (async ()=>{
+    Object.assign(f.signals,base,{rhythmAllowed:true,protectedScreen:false,category,currentApp:'Synthetic Writer',idleSeconds:0,...patch});
+    for (let seconds=0;seconds<=minutes*60;seconds+=20) {
+      f.now = start+seconds*1000;
+      await f.poll();
+    }
+    f.now += 24000; f.signals.idleSeconds = 24;
+    return f.poll();
+  })();
+}
+function enableRhythm(f) {
+  f.service.configure({workRhythmEnabled:true,clipboardAssistEnabled:false});
+  return () => JSON.parse(readFileSync(join(f.dataDir,'presence-config.json'),'utf8')).rhythm;
+}
+
+test('work rhythm always starts empty, blocks unapproved categories, and stores only scoped coarse samples', async t => {
+  const f = fixture(t);
+  const config = join(f.dataDir,'presence-config.json');
+  writeFileSync(config,JSON.stringify({config:{proactiveCareEnabled:true,clipboardAssistEnabled:false}}));
+  f.restart();
+  assert.equal(f.service.status().config.workRhythmEnabled,false);
+  await workday(f,1);
+  assert.ok(!readFileSync(config,'utf8').includes('samples'));
+  const read = enableRhythm(f);
+  assert.throws(()=>f.service.configure({workRhythmEnabled:'yes'}));
+  for (const patch of [{visible:false},{focusing:true},{protectedScreen:true},{rhythmAllowed:false},
+    {dragging:true},{currentApp:'1Password'},{category:'影音娱乐'},{category:'沟通协作'}]) {
+    await workday(f,2,{patch});
+  }
+  await workday(f,2,{minutes:9});
+  assert.equal(read().samples.length,0);
+  await workday(f,3,{minutes:23});
+  assert.deepEqual(read().samples,[{day:'2026-12-03',kind:'code',period:'pm',minutes:25}]);
+  assert.doesNotMatch(readFileSync(config,'utf8'),/Synthetic|1Password|paragraph|raw|URL|kpm|token|currentApp/);
+  assert.equal(f.reads,0);
+  f.restart();
+  assert.equal(f.service.status().config.workRhythmEnabled,true);
+  f.service.configure({workRhythmEnabled:false});
+  assert.equal(read(),undefined);
+  assert.equal(f.service.status().rhythm,'off');
+  f.restart();
+  assert.equal(f.service.status().config.workRhythmEnabled,false);
+});
+
+test('work rhythm waits for three comparable days, protects active work, and hands off just a local draft once', async t => {
+  const f = fixture(t);
+  const read = enableRhythm(f);
+  for (const day of [1,2,3]) assert.equal(await workday(f,day),null);
+  f.restart();
+  assert.equal(await workday(f,4,{category:'效率写作'}),null);
+  assert.equal(await workday(f,5,{hour:8}),null);
+  assert.equal(await workday(f,6,{minutes:12}),null);
+  f.now = new Date(2026,11,7,13).getTime();
+  f.signals.isTyping = true; f.signals.idleSeconds = 0;
+  for (let i=0;i<=60;i++) { await f.poll(); f.now+=20_000; }
+  assert.equal(f.service.deferringConversation,true);
+  f.signals.isTyping = false; f.signals.idleSeconds = 3;
+  assert.equal(await f.poll(),null);
+  assert.equal(f.service.status().quietWork,true);
+  f.now+=21000; f.signals.idleSeconds = 24;
+  const offer = await f.poll();
+  assert.equal(offer.kind,'work_code');
+  assert.equal(f.service.status().quietWork,false);
+  assert.equal(read().offered,'2026-12-07');
+  assert.equal(await f.service.acceptHandoff('not-a-token'),false);
+  f.signals.idleSeconds = 0; // Moving the pointer to the button resets the OS idle counter.
+  assert.equal(await f.service.acceptHandoff(offer.handoffToken),true);
+  assert.equal(await f.service.acceptHandoff(offer.handoffToken),false);
+  assert.deepEqual(f.service.consumeHandoff(offer.handoffToken),{kind:'work',text:'帮我看看下面的代码，先找一个能验证的改进点。'});
+  assert.equal(f.service.consumeHandoff(offer.handoffToken),null);
+  f.restart();
+  assert.equal(await workday(f,7,{hour:16}),null);
+  assert.equal(f.reads,0);
+});
+
+test('work rhythm separates dismissal from silence, respects locks, withdrawal, limits, and one opportunity per day', async t => {
+  const f = fixture(t);
+  const read = enableRhythm(f);
+  const write = (d,patch={})=>workday(f,d,{category:'效率写作',patch});
+  for (const d of [1,2,3]) await write(d);
+  const first = await write(4);
+  assert.equal(first.kind,'work_writing');
+  f.service.dismissOffer('stale');
+  assert.equal(read().skips,0);
+  f.service.dismissOffer(first.id);
+  assert.equal(read().skips,1);
+  f.restart();
+  assert.equal(await write(5),null);
+  assert.equal(f.service.status().rhythm,'snoozed');
+  const second = await write(6);
+  f.service.dismissOffer(second.id);
+  assert.equal(read().skips,2);
+  for (const day of [7,8,9]) assert.equal(await write(day),null);
+  const silent = await write(10);
+  f.now += 11000;
+  assert.equal(await f.poll(),null);
+  assert.equal(await f.service.acceptHandoff(silent.handoffToken),false);
+  assert.equal(read().skips,2);
+  assert.equal(await write(11,{careLimit:0}),null);
+  f.signals.careLimit = 3;
+  const locked = await write(12);
+  f.service.interrupt();
+  assert.equal(await f.service.acceptHandoff(locked.handoffToken),false);
+  const accepted = await write(13);
+  assert.equal(await f.service.acceptHandoff(accepted.handoffToken),true);
+  assert.equal(read().skips,0);
+  f.service.configure({proactiveCareEnabled:false});
+  assert.equal(f.service.consumeHandoff(accepted.handoffToken),null);
+  assert.equal(read(),undefined);
+  assert.throws(()=>f.service.configure({workRhythmEnabled:true}));
+});
+
+test('work rhythm discards interrupted spans, forged history and out-of-window observations', async t => {
+  const f = fixture(t);
+  const read = enableRhythm(f);
+  f.signals = {...base,category:'编程开发',currentApp:'Synthetic Writer',rhythmAllowed:true};
+  await f.poll(); f.now+=25*60_000; f.signals.idleSeconds=28;
+  await f.poll();
+  assert.equal(read().samples.length,0);
+  await workday(f,1);
+  await workday(f,35);
+  assert.equal(read().samples.length,1);
+  const path = join(f.dataDir,'presence-config.json');
+  const record = JSON.parse(readFileSync(path,'utf8'));
+  record.rhythm.samples[0].minutes = 333;
+  writeFileSync(path,JSON.stringify(record));
+  f.restart();
+  assert.equal(f.service.status().config.workRhythmEnabled,false);
+});
+
+test('work draft checks current category and permissions again, including after the pet is clicked', async t => {
+  const f = fixture(t);
+  enableRhythm(f);
+  for (const day of [1,2,3]) await workday(f,day);
+  const offer = await workday(f,4);
+  for (const patch of [{visible:false},{rhythmAllowed:false},{protectedScreen:true},{category:'效率写作'},
+    {currentApp:'1Password'},{kpm:26},{isTyping:true},{dragging:true},{focusing:true},{idleSeconds:90}]) {
+    const saved = f.signals;
+    f.signals = {...saved,...patch};
+    assert.equal(await f.service.acceptHandoff(offer.handoffToken),false);
+    f.signals = saved;
+  }
+  assert.equal(await f.service.acceptHandoff(offer.handoffToken),true);
+  f.now+=60_000;
+  assert.equal(f.service.hasAcceptedHandoff(offer.handoffToken),false);
+  assert.equal(f.service.consumeHandoff(offer.handoffToken),null);
+  const next = await workday(f,5);
+  assert.equal(await f.service.acceptHandoff(next.handoffToken),true);
+  f.signals.rhythmAllowed = false;
+  assert.equal(f.service.consumeHandoff(next.handoffToken),null);
+  f.signals.rhythmAllowed = true;
+  assert.equal(f.service.consumeHandoff(next.handoffToken),null);
+});

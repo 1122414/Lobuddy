@@ -789,6 +789,7 @@ export function PetSprite({
 export function PetSurface() {
   const state = useCompanion();
   const presence = usePetPresence();
+  const quietWork = Boolean(presence?.quietWork);
   const delivery = useNotificationBubble();
 
   useEffect(() => {
@@ -866,7 +867,7 @@ export function PetSurface() {
     const stop = window.lobuddy?.onPetRoam(next => {
       setRoamState(next);
       const shouldSpeak = next.phase === 'peeking' || next.phase === 'musing';
-      if (!shouldSpeak || Date.now() - lastCuriosityAt.current < 16_000) return;
+      if (quietWork || !shouldSpeak || Date.now() - lastCuriosityAt.current < 16_000) return;
       lastCuriosityAt.current = Date.now();
       const kind = next.momentKind ?? (next.phase === 'peeking' ? 'app_peek' : 'idle_musing');
       const targetApp = next.targetApp;
@@ -888,7 +889,7 @@ export function PetSurface() {
         });
     });
     return () => { alive = false; stop?.(); };
-  }, []);
+  }, [quietWork]);
 
   useEffect(() => {
     let alive = true;
@@ -912,7 +913,7 @@ export function PetSurface() {
         celebratedMilestones.current.clear();
       }
       const milestone = next.milestone;
-      if (!milestone || celebratedMilestones.current.has(milestone)) return;
+      if (quietWork || !milestone || celebratedMilestones.current.has(milestone)) return;
       celebratedMilestones.current.add(milestone);
       const recent = recentReactions.current.slice(-4);
       void request('companion.chatter', {
@@ -932,7 +933,7 @@ export function PetSurface() {
         });
     });
     return () => { alive = false; stop?.(); };
-  }, []);
+  }, [quietWork]);
 
   const markDailyReportSeen = (day: string) => {
     try {
@@ -1125,7 +1126,7 @@ export function PetSurface() {
 
   const hasOfficialBubble = Boolean(delivery || state.activity === 'approval' || state.error || openError || state.notice);
   const isBriefingNotice = Boolean(hasOfficialBubble && !delivery && state.notice?.kind === 'briefing');
-  const activeDailyReportCard = !hasOfficialBubble ? pendingDailyReport : null;
+  const activeDailyReportCard = !hasOfficialBubble && !quietWork ? pendingDailyReport : null;
   const hasButlerCard = Boolean(activeDailyReportCard);
   const availableForOffers = state.ready && !hasOfficialBubble && !hasButlerCard;
   useEffect(() => {
@@ -1153,7 +1154,8 @@ export function PetSurface() {
       setOpening(false);
     }
   };
-  const bubbleVisible = hasOfficialBubble || hasButlerCard || Boolean(offer || reaction);
+  const workOffer = offer?.kind === 'work_code' || offer?.kind === 'work_writing';
+  const bubbleVisible = hasOfficialBubble || hasButlerCard || Boolean(offer || (!quietWork && reaction));
   const bubbleText = hasOfficialBubble
     ? openError || (state.error ? '服务断开了，点击看看。' : state.activity === 'approval' ? '有件事需要你确认。' : delivery?.text || state.notice?.text || '')
     : activeDailyReportCard
@@ -1179,6 +1181,7 @@ export function PetSurface() {
       className="pet-surface"
       data-circadian={presence?.circadian}
       data-mood={presence?.mood}
+      data-rhythm={presence?.rhythm}
       data-presence-idle={!!presence?.config.proactiveCareEnabled && !typingActive && !isEdgePeeking && !isDragging && displayActivity === 'quiet' && effectiveRoam === 'idle'}
       data-dock={dockEdge ?? 'none'}
       data-peeking={isEdgePeeking ? 'true' : 'false'}
@@ -1187,7 +1190,17 @@ export function PetSurface() {
       }}
     >
       <div className="pet-bubble-space">
-        {bubbleVisible && (
+        {bubbleVisible && workOffer ? (
+          <div data-pet-hit className="pet-bubble work-pause" onPointerEnter={()=>hit(true)} onPointerLeave={()=>hit(false)}>
+            <button type="button" disabled={opening} onClick={()=>void openOffer()} title={offer.actionLabel}>
+              <Icon name={offer.kind === 'work_code' ? 'search' : 'pencil'} size={15}/>{offer.text}
+            </button>
+            <button type="button" aria-label="关闭陪伴提醒" title="先安静一阵"
+              onClick={()=>void window.lobuddy?.petPresenceDismissOffer(offer.id).catch(()=>undefined)}>
+              <Icon name="close" size={14}/>
+            </button>
+          </div>
+        ) : bubbleVisible && (
           <div
             data-pet-hit
             className={

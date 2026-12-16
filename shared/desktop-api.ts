@@ -16,7 +16,8 @@ export interface PetAtlasHint {
 export type PetDockEdge = 'left' | 'right' | null;
 export type PetCircadianPhase = 'morning' | 'day' | 'evening' | 'late_night';
 export type PetPresenceMood = 'calm' | 'deep_work' | 'browsing' | 'chilling' | 'late_night_care' | 'sleepy';
-export type PetPresenceOfferKind = 'morning_brief' | 'long_focus_care' | 'late_night_care' | 'clipboard_image' | 'clipboard_text';
+export type WorkRhythmState = 'off' | 'unavailable' | 'waiting' | 'working' | 'pause' | 'snoozed';
+export type PetPresenceOfferKind = 'work_code' | 'work_writing' | 'morning_brief' | 'long_focus_care' | 'late_night_care' | 'clipboard_image' | 'clipboard_text';
 export interface PetPresenceOffer {
   id: string;
   kind: PetPresenceOfferKind;
@@ -28,11 +29,14 @@ export interface PetPresenceOffer {
   handoffToken?: string;
 }
 export interface PetPresenceConfig {
+  workRhythmEnabled: boolean;
   proactiveCareEnabled: boolean;
   clipboardAssistEnabled: boolean;
 }
 export interface PetPresenceState {
   config: PetPresenceConfig;
+  rhythm: WorkRhythmState;
+  quietWork:boolean;
   circadian: PetCircadianPhase;
   mood: PetPresenceMood;
   currentApp?: string;
@@ -42,7 +46,7 @@ export interface PetPresenceState {
   activeOffer?: PetPresenceOffer | null;
   updatedAt: string;
 }
-export type PetPresenceHandoff = { kind: 'text'; text: string } | { kind: 'image'; base64Data: string };
+export type PetPresenceHandoff = { kind: 'work'; text:string } | { kind: 'text'; text: string } | { kind: 'image'; base64Data: string };
 export interface PetDockState {
   edge: PetDockEdge;
 }

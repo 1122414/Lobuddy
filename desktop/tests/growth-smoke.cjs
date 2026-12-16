@@ -1,7 +1,7 @@
 // Native renderer, preload, service and SQLite. Synthetic turns and a verified local workflow, no model or personal profile.
 const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
-const { mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, symlinkSync } = require('node:fs');
+const { readFileSync, mkdtempSync, mkdirSync, writeFileSync, cpSync, rmSync, symlinkSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { tmpdir } = require('node:os');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -73,18 +73,23 @@ async function surface(app, name) {
         topic:'海报排版',outcome:'challenged',note:'旧版保留的私密笔记。' });
     }
     store.close();
+    writeFileSync(join(data,'presence-config.json'),JSON.stringify({config:{proactiveCareEnabled:true,clipboardAssistEnabled:false}}),{mode:0o600});
     const env = { PATH:process.env.PATH, HOME:root, TMPDIR:tmpdir(), LOBUDDY_DATA_DIR:data,
-      LOBUDDY_WORKSPACE:workspace, LOBUDDY_DISABLE_UPDATE_CHECK:'1' };
+      LOBUDDY_WORKSPACE:workspace, LOBUDDY_DISABLE_UPDATE_CHECK:'1',LOBUDDY_DISABLE_DAILY_JOURNAL:'1',LOBUDDY_DISABLE_TYPING:'1' };
     for (const key of SECRET_FIELDS) env[key.toUpperCase()] = 'isolated-no-provider';
     const rendererIssues = [];
     const watch = page => {
       page.on('pageerror',error => rendererIssues.push(error.name));
       page.on('console',entry => { if (entry.type() === 'error') rendererIssues.push('console-error'); });
     };
-    const launch = async () => {
+    const launch = async (rhythm=false) => {
       const options = packaged
         ? { executablePath:join(target,'Contents/MacOS/Lobuddy'),args:[`--user-data-dir=${join(root,'electron')}`] }
         : { args:isolatedDesktopArgs(root, appPath) };
+      if (!packaged && rhythm) {
+        const bootstrap = options.args[0];
+        writeFileSync(bootstrap,'require('+JSON.stringify(resolve(__dirname,'rhythm-fixture.cjs'))+');\n'+readFileSync(bootstrap,'utf8'));
+      }
       // An unsigned test build must not ask to create an item in the user's login keychain.
       app = await electron.launch({ ...options, args:[...options.args, '--use-mock-keychain'], env, timeout:30000 });
       const page = await surface(app,'manage');
@@ -261,7 +266,7 @@ async function surface(app, name) {
         writer.saveGrowth({turn_id:state.turn_id,revision:1,project_id:'',occurred_at:day,topic,outcome:'draft',note:''});
       }
     } finally { seed.close(); }
-    page = await launch();
+    page = await launch(true);
     await page.locator('html[data-atmosphere="galaxy"]').waitFor({state:'attached'});
     await button('新对话').click();
     await page.locator('.desk-corner[data-interest="drawing"][data-manner="craft"]').waitFor();
@@ -282,6 +287,49 @@ async function surface(app, name) {
     assert.equal(await dialog().locator('.character-line').count(),0);
     await button('关闭相处记录').click();
     await page.locator('.desk-corner:not([data-interest])').waitFor();
+    stage = 'work rhythm permission and quiet settings';
+    const petWindow = await surface(app,'pet');
+    const prefsNow = await call('companionship.get');
+    await call('companionship.configure',{...prefsNow,enabled:true,do_not_disturb:false,daily_limit:3});
+    await button('桌宠与专注').click();
+    await page.getByRole('tab',{name:'陪伴',exact:true}).click();
+    const learn = page.getByRole('checkbox',{name:'学习工作节奏',exact:true});
+    await learn.waitFor();
+    assert.equal(await learn.isChecked(),false);
+    await assert.rejects(petWindow.evaluate(()=>window.lobuddy.petPresenceConfigure({workRhythmEnabled:true})),/陪伴设置/);
+    await learn.click();
+    await page.waitForFunction(async()=> (await window.lobuddy.petPresenceStatus()).config.workRhythmEnabled &&
+      document.querySelector('[aria-label="学习工作节奏"]:checked:enabled'));
+    assert.equal(await learn.isChecked(),true);
+    await page.getByText('等待工作',{exact:true}).waitFor();
+    await snapshot('rhythm');
+    if (!packaged) {
+      stage = 'real pet to quick draft on synthetic pause';
+      for (let i=0;i<60 && !await app.evaluate(()=>globalThis.syntheticRhythm.ready());i++) await delay(100);
+      assert.equal(await app.evaluate(()=>globalThis.syntheticRhythm.ready()),true);
+      assert.deepEqual(await app.evaluate(()=>globalThis.syntheticRhythm.simulate()),[
+        [true,null],[true,null],[true,null],[true,'work_writing']]);
+      const offer = petWindow.getByRole('button',{name:'一起看这版？',exact:true});
+      await offer.waitFor({timeout:5000});
+      if (process.env.LOBUDDY_GROWTH_PREVIEW_DIR) await petWindow.screenshot({
+        path:join(process.env.LOBUDDY_GROWTH_PREVIEW_DIR,'pause.png'),animations:'disabled',scale:'css'});
+      const count = (await call('task.list')).length;
+      await offer.click();
+      const draftWindow = await surface(app,'quick');
+      await draftWindow.waitForFunction(()=>document.querySelector('.composer textarea')?.value.includes('最值得改的地方'),undefined,{timeout:8000});
+      assert.equal((await call('task.list')).length,count);
+      if (process.env.LOBUDDY_GROWTH_PREVIEW_DIR) await draftWindow.screenshot({
+        path:join(process.env.LOBUDDY_GROWTH_PREVIEW_DIR,'pause-draft.png'),animations:'disabled',scale:'css'});
+      await draftWindow.evaluate(()=>window.lobuddy.windowAction('hide'));
+    }
+    stage = 'clear rhythm and update the visible permission';
+    await page.bringToFront();
+    await learn.click();
+    await page.locator('.rhythm-status').waitFor({state:'detached'});
+    await page.waitForFunction(async()=> !(await window.lobuddy.petPresenceStatus()).config.workRhythmEnabled &&
+      document.querySelector('[aria-label="学习工作节奏"]:not(:checked):enabled'));
+    assert.equal(await learn.isChecked(),false,'visible toggle is off after the status clears');
+    assert.equal(JSON.parse(readFileSync(join(data,'presence-config.json'),'utf8')).rhythm,undefined);
     assert.deepEqual(rendererIssues,[]);
     console.log('PASS native growth: quiet chat, compact layout, verified work without review, private history, legacy notes, restart, forget and linked profile');
   } catch (error) {

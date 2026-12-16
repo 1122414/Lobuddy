@@ -465,6 +465,10 @@ export class DailyJournalService {
       trackWebsites: typeof patch.trackWebsites === 'boolean' ? patch.trackWebsites : this.config.trackWebsites,
     };
     this.saveConfig();
+    if (!this.trackingApps) {
+      this.workSeconds = 0; this.lastWorkSample = 0;
+      this.presenceApp = undefined; this.presenceCategory = undefined;
+    }
     return { ...this.config };
   }
 
@@ -481,6 +485,8 @@ export class DailyJournalService {
       this.scheduleSave();
     }
   }
+
+  get trackingApps() { return this.config.enabled && this.config.trackApps; }
 
   presenceActivity() {
     if (!this.config.enabled || !this.config.trackApps || this.now() - this.lastWorkSample > 2 * SAMPLE_INTERVAL_MS) {
