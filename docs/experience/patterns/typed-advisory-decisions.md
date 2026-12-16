@@ -6,6 +6,8 @@ A message limit alone misses invocations that yield silence, invalid JSON or an 
 
 `packages/service/src/desk-pair.test.ts` checks repeated delivery, seven simulated days, withdrawal during inference and restart with a real store. Use create only for the initial test database. Reopening with create enabled correctly refuses to replace it. One separate isolated native DSH run pointed at a loopback OpenAI-compatible responder observed exactly two social HTTP requests, no tools and a 1024-token output bound. A direct request returning HTTP 503 and a duplicate delivery added just one HTTP request. These figures do not measure retries or billing beyond the local model gateway.
 
+In the first version the opener chose a future interest before hearing the reply. To measure influence, hold that opening constant and vary only the other person's public offer. `desk-pair.test.ts` now checks both directions. A whale and a lighthouse result in different later choices only after an invitation. An unspoken choice, a private preference, or a reply withheld from the owner cannot be treated as permission to share. Ten paired and negative cases passed locally without adding a third request.
+
 ## Signals and mechanism
 
 A decision model may correctly label an urgent notification while reporting uncertainty below the application's threshold. Also, demanding high confidence for every independent question can let irrelevant urgency uncertainty defeat a confident irrelevance veto.

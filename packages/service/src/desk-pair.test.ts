@@ -104,6 +104,41 @@ test('no implicit retries or added speakers after timeout, malformed output, or 
   assert.equal(await again.handle({...f.meet(),at:f.now()-181000},f.signal),null);
 });
 
+test('an invitation depends on the spoken offer in either direction, without a third model call', async t => {
+  for (const first of ['fish','buddy']) {
+    for (const [invite,offer,spoken,share,expected] of [
+      [true,'whale','鲸鱼',true,'whale'],[true,'light','灯塔',true,'light'],
+      [false,'whale','鲸鱼',false,'star'],[true,'whale','大海',true,'star'],
+      [true,'whale','鲸鱼',false,'whale'],
+    ] as const) {
+      const f=fixture(t);
+      const inputs:string[]=[];
+      const pair=new DeskPair({...f.options,analyze:async prompt=>{
+        inputs.push(prompt);
+        return JSON.stringify(inputs.length===1 ? {text:'你来挑一个吧？',invite,keep:'star'} :
+          {text:'我想送你一座小小的'+spoken,offer,keep:'sail',share});
+      }});
+      const out=await pair.handle({...f.meet(),event:first==='fish'?'boat':'page'},f.signal) as {
+        keep:string;share?:{role:string;idea:string}};
+      assert.equal(inputs.length,2);
+      assert.equal(JSON.parse(inputs[1]!.split('\n').at(-1)!).invited,invite);
+      assert.equal(pair.budget.usage().social,2);
+      const label=expected==='whale'?'鲸鱼':expected==='light'?'灯塔':'星空';
+      if (first==='fish') {
+        assert.equal(out.keep,expected);
+        assert.equal(pair.context('看看'+label),'');
+        assert.ok(pair.context('帆船'));
+      } else {
+        assert.equal(out.keep,'sail');
+        assert.ok(pair.context('看看'+label));
+        assert.equal(pair.context('帆船'),'');
+      }
+      if (share && expected===offer) assert.deepEqual(out.share,{role:first==='fish'?'buddy':'fish',idea:offer});
+      else assert.equal(out.share,undefined);
+    }
+  }
+});
+
 test('headroom, idle, background budget, revocation and silence veto further calls',async t => {
   const f=fixture(t);
   const pair = new DeskPair(f.options);

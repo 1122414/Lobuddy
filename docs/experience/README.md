@@ -2,7 +2,7 @@
 
 - 2026-12-16. [Opt-in work rhythm](patterns/proactive-conversation-continuity.md#opt-in-work-rhythm-2026-12-16) covers a click resetting idle time, work draft revalidation, quiet windows and revocation in repeated isolated native runs.
 
-- 2026-12-16. [Two residents using one model](patterns/typed-advisory-decisions.md#two-residents-using-one-model-2026-12-16) covers separate memories, shared reservations, revocation and a loopback DSH failure check. No upstream billing test.
+- 2026-12-16. [Two residents using one model](patterns/typed-advisory-decisions.md#two-residents-using-one-model-2026-12-16) covers separate memories, shared reservations, revocation, the effect of a friend's offer in both directions and a loopback DSH failure check. A single live direct turn also returned a valid reply. No upstream billing test.
 
 - 2026-12-16. [Personality from distinct dates](patterns/task-reward-traits.md#personality-from-distinct-dates-2026-12-16) covers saturation, competing preferences, project separation, automatic withdrawal and visible choices.
 
