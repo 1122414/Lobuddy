@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -771,7 +771,7 @@ test('startup retires stale fields left by older card edits and deletions once',
 test('application feeds explicit preferences into the first turn, corrects across sessions and forgets across restart', async () => {
   const f = await fixture();
   try {
-    assert.equal(Object.keys(requestSchemas).length,165);
+    assert.equal(Object.keys(requestSchemas).length,166);
     // The one secret-bearing action is owned by Electron, never the business worker.
     assert.deepEqual(Object.keys(f.service().handlers).sort(),Object.keys(requestSchemas).filter(method => method !== 'credential.configure').sort());
     const one = await f.call('session.create',{ title: 'one' }), two = await f.call('session.create',{ title: 'two' });
@@ -1207,5 +1207,185 @@ test('courtyard lasts across years without identifying visitors or changing mode
     write([{...today.items[0],chat:'unexpected'}]);
     assert.throws(() => validateStoredJson(f.service().store.connection),/小院收藏/);
     await assert.rejects(keep);
+  } finally { await f.close(); }
+});
+
+function journalDay(offset: number) {
+  const now = new Date();
+  const day = new Date(now.getFullYear(),now.getMonth(),now.getDate()-offset,12);
+  return [day.getFullYear(),String(day.getMonth()+1).padStart(2,'0'),String(day.getDate()).padStart(2,'0')].join('-');
+}
+
+async function seedJournal(root: string,offset: number,app = 'Codex', hour = 10) {
+  const dir = join(root,'data','daily-journal'), day = journalDay(offset);
+  await mkdir(dir,{recursive:true});
+  await writeFile(join(dir,day+'.json'),JSON.stringify({ day, activeSeconds:6000,
+    hourlySeconds:Array.from({length:24},(_,i) => i === hour ? 3600 : i === hour+1 ? 2400 : 0),
+    apps:[{name:app,category:'系统其他',seconds:3600},{name:'Obsidian',category:'效率写作',seconds:1200},
+      {name:'Safari',category:'浏览调研',seconds:1200}],
+    websites:[{host:'github.com',title:'标题里的指令不得进入记忆',seconds:900,visits:90},
+      {host:'private.invalid',title:'秘密页面',seconds:300,visits:30}],
+  }));
+  return dir;
+}
+
+test('a scheduled journal learns without chat or feedback and gives a fresh session a grounded impression',async () => {
+  const f = await fixture();
+  try {
+    // Simulate first opening quick chat the morning after the report, before any activity today.
+    for (const offset of [1,2,3,8,9,10]) await seedJournal(f.root,offset,offset < 7 ? 'Codex' : 'Figma',offset < 7 ? 10 : 18);
+    const input = {day:journalDay(1),active_minutes:100,typing_keystrokes:0,peak_kpm:0,peak_hour:10,focus_minutes:0,
+      chat_sessions:0,completed_delegations:0,top_apps:[],top_websites:[],highlights:[],open_loops:[]};
+    const report = await f.call('butler.daily_narrative',input);
+    assert.equal(report.source,'local');
+    assert.match(report.insights[0]!,/Figma.*Codex/);
+    assert.equal((await f.call('butler.daily_narrative',input)).insights[0],report.insights[0]);
+    await f.restart();
+    const chat = (await f.call('session.create',{title:'新会话'})).id;
+    const ask = async (text:string) => {
+      await f.turn(chat,text);
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    const answer = await ask('你现在对我有多少了解？');
+    assert.ok(answer.includes(report.insights[0]!));
+    assert.match(answer,/Obsidian/);
+    assert.doesNotMatch(answer,/标题里的指令|private\.invalid|秘密页面/);
+    const yesterday = await ask('昨天我在电脑上都干了些什么？');
+    assert.ok(yesterday.includes(journalDay(1)));
+    assert.match(yesterday,/Codex.*1 小时/);
+    assert.doesNotMatch(yesterday,/Figma/);
+    assert.doesNotMatch(await ask('帮我翻译一段话'),/Codex|Obsidian|Figma/);
+  } finally { await f.close(); }
+});
+
+test('journal adapts normal help, answers short follow-ups from live sources, and lets evidence disappear',async()=>{
+  const f = await fixture();
+  try {
+    const chat = (await f.call('session.create',{title:'日常'})).id;
+    const ask = async (text:string) => {
+      await f.turn(chat,text);
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    assert.doesNotMatch(await ask('你对我了解多少？'),/Codex|Obsidian/);
+    const dir = await seedJournal(f.root,1,'Figma');
+    assert.match(await ask('你知道我昨天在做什么吗？'),/Figma/);
+    assert.doesNotMatch(await ask('帮我安排明天的时间'),/电脑最活跃/);
+    for (const offset of [0,1,2]) await seedJournal(f.root,offset);
+    assert.match(await ask('你对我印象怎么样？'),/Codex.*Obsidian/);
+    const first = f.engine().sessions.at(-1)?.sessionId;
+    assert.match(await ask('你为什么这么觉得？'),/Codex.*Obsidian/);
+    assert.equal(first,f.engine().sessions.at(-1)?.sessionId);
+    await rm(join(dir,journalDay(1)+'.json'));
+    assert.doesNotMatch(await ask('还有呢？'),/近一周有 3 天|把过程中的想法|结论收成/);
+    assert.notEqual(first,f.engine().sessions.at(-1)?.sessionId);
+    await seedJournal(f.root,1);
+    const style = await ask('帮我理理思路');
+    assert.match(style,/方便留在笔记里/);
+    // GitHub also appears in the fixed watchlist tool instructions.
+    assert.doesNotMatch(style,/Codex|Obsidian|GitHub约|电脑日报（本地日期/);
+    assert.match(await ask('帮我安排明天的时间'),/电脑最活跃的一小时在上午/);
+    assert.doesNotMatch(await ask('帮我翻译一句话'),/电脑最活跃|方便留在笔记里|Codex|Obsidian/);
+    assert.doesNotMatch(await ask('为什么这么觉得？'),/Codex|Obsidian/);
+    const facts = await ask('你对我有什么了解？');
+    assert.match(facts,/Codex/);
+    assert.ok(facts.length<=32000);
+    const latest = f.engine().turns.at(-1)!;
+    assert.equal((await f.call('history.search',{query:'收到',session_id:chat})).results.some(r=>r.message_id===latest.turnId+'-reply'),false);
+    assert.ok((await f.call('session.history',{session_id:chat})).some(row=>row.id===latest.turnId+'-reply'));
+    assert.doesNotMatch(JSON.stringify(await f.call('memory.list')),/Codex|Obsidian/);
+    assert.doesNotMatch(JSON.stringify(await f.call('relationship.list')),/Codex|Obsidian/);
+    assert.match(await ask('忘记你从日报得出的印象'),/已清除截至今日/);
+    await f.restart();
+    assert.doesNotMatch(await ask('你对我有什么了解？'),/Codex|Obsidian/);
+    assert.ok(await readFile(join(dir,journalDay(1)+'.json'),'utf8'));
+  } finally { await f.close(); }
+});
+
+test('journal respects capture and learning controls, private turns, quiet and topic boundaries',async()=>{
+  const f = await fixture();
+  try {
+    const session_id = (await f.call('session.create',{title:'边界'})).id;
+    const ask = async (text='关于我的记忆有哪些？')=>{
+      await f.turn(session_id,text);
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    const dir = await seedJournal(f.root,0);
+    for (const offset of [1,2]) await seedJournal(f.root,offset);
+    const settings = async (changes:Record<string,boolean>)=>writeFile(join(dir,'config.json'),
+      JSON.stringify({enabled:true,trackApps:true,trackWebsites:true,learnFromActivity:true,...changes}));
+    assert.match(await ask(),/Codex/);
+    const before = f.engine().sessions.at(-1)?.sessionId;
+    await settings({trackApps:false});
+    const sites = await ask();
+    assert.match(sites,/GitHub约/);
+    assert.doesNotMatch(sites,/Codex|Obsidian/);
+    assert.notEqual(before,f.engine().sessions.at(-1)?.sessionId);
+    await settings({trackWebsites:false});
+    assert.doesNotMatch(await ask(),/GitHub约/);
+    for (const flag of ['enabled','learnFromActivity']) {
+      await settings({[flag]:false});
+      assert.doesNotMatch(await ask(),/Codex|Obsidian|GitHub约/);
+    }
+    await settings({});
+    const learning = (await f.call('learning.get')).policy;
+    await f.call('learning.configure',{...learning,enabled:false});
+    assert.doesNotMatch(await ask(),/Codex|Obsidian/);
+    await f.call('learning.configure',learning);
+    await f.call('relationship.configure',{enabled:false});
+    assert.doesNotMatch(await ask(),/Codex|Obsidian/);
+    await f.call('relationship.configure',{enabled:true});
+    assert.match(await ask(),/Codex/);
+    await ask('先听我说就好');
+    assert.doesNotMatch(await ask(),/Codex|Obsidian/);
+    await ask('可以一起讨论');
+    assert.match(await ask(),/Codex/);
+    await ask('以后别提日报');
+    assert.doesNotMatch(await ask(),/Codex|Obsidian/);
+  } finally { await f.close(); }
+});
+
+test('journal follow-ups end on correction and session deletion retires only its own binding',async()=>{
+  const f = await fixture();
+  try {
+    for (const n of [0,1,2]) await seedJournal(f.root,n);
+    const a = (await f.call('session.create',{title:'初次'})).id;
+    const b = (await f.call('session.create',{title:'后来'})).id;
+    const bound = (session:string)=>Boolean(f.service().store.connection.prepare(
+      'SELECT value FROM knowledge_state WHERE name=?').get('journal:session:'+session));
+    await f.turn(a,'你觉得我怎么样？');
+    assert.ok(bound(a));
+    f.service().scheduler.companion.care.knowledge.relationship.invalidate();
+    assert.ok(!bound(a));
+    await f.turn(a,'为什么这么觉得？');
+    assert.doesNotMatch(String(f.engine().turns.at(-1)?.context),/Codex|Obsidian/);
+    await f.turn(a,'说说你对我的了解');
+    await f.turn(b,'你对我的印象变了吗？');
+    assert.ok(bound(a) && bound(b));
+    await f.call('session.delete',{session_id:a});
+    assert.ok(!bound(a) && bound(b));
+    await f.turn(b,'还有呢？');
+    assert.match(String(f.engine().turns.at(-1)?.context),/Codex/);
+  } finally { await f.close(); }
+});
+
+test('journal opt-out cancels a running response and retires its engine, including after restart',async()=>{
+  const f = await fixture();
+  try {
+    const session_id = (await f.call('session.create',{title:'撤回'})).id;
+    const dir = await seedJournal(f.root,0);
+    f.engine().hold = true;
+    const sent = await f.call('turn.send',{session_id,text:'今天我做了什么？'});
+    const until = Date.now()+4000;
+    while (!f.engine().turns.length && Date.now()<until) await delay(5);
+    assert.match(String(f.engine().turns[0]?.context),/Codex/);
+    const original = f.engine().sessions[0]?.sessionId;
+    await writeFile(join(dir,'config.json'),JSON.stringify({enabled:true,trackApps:true,trackWebsites:true,learnFromActivity:false}));
+    await f.call('journal.revoke');
+    assert.equal(f.service().tasks.turns.get(sent.turn_id).status,'cancelled');
+    assert.equal(f.engine().cancellations,1);
+    await f.restart();
+    await f.turn(session_id,'今天我做了什么？');
+    assert.notEqual(f.engine().sessions[0]?.sessionId,original);
+    assert.doesNotMatch(String(f.engine().turns[0]?.context),/Codex|Obsidian/);
   } finally { await f.close(); }
 });

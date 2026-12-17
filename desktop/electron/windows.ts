@@ -400,10 +400,16 @@ export class Windows {
   typingStatus(): PetTypingState { return this.typing.getState(); }
   petDockStatus(): PetDockState { return { edge: this.dockEdge }; }
   dailyJournalStatus(): DailyJournalSnapshot { return this.journal.getSnapshot(); }
-  dailyJournalConfigure(patch: Partial<DailyJournalConfig>): DailyJournalConfig {
+  flushJournal(): void { this.journal.flushDayStats(); }
+  async dailyJournalConfigure(patch: Partial<DailyJournalConfig>): Promise<DailyJournalConfig> {
+    const prior = this.journal.getSnapshot().config;
     const next = this.journal.configure(patch);
     if (!this.journal.trackingApps && this.presence.status().config.workRhythmEnabled) {
       this.presence.configure({workRhythmEnabled:false});
+    }
+    if (this.service.connected && (prior.enabled !== next.enabled || prior.learnFromActivity !== next.learnFromActivity ||
+      prior.trackApps !== next.trackApps || prior.trackWebsites !== next.trackWebsites)) {
+      await this.service.request('journal.revoke',{},crypto.randomUUID());
     }
     return next;
   }

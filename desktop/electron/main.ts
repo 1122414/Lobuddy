@@ -146,6 +146,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('business:request', (event, method: keyof ParametersByMethod, params: unknown, id: string) => {
     const surface = windows.trusted(event);
     if (method === 'courtyard.album') throw Error('请从小院查看收藏');
+    if (method === 'journal.revoke' || method === 'butler.daily_narrative') throw Error('请从日报管理活动记录');
     if (method === 'turn.send' && params && typeof params === 'object' && 'text' in params &&
       typeof params.text === 'string' && /LBY1\.[A-Za-z0-9_-]{51}/.test(params.text)) throw Error('请到小院使用邀请码');
     if (typeof method === 'string' && method.startsWith('growth.') && surface !== 'manage') throw Error('Only the main window owns growth reviews');
@@ -164,6 +165,7 @@ app.whenReady().then(async () => {
       params = { ...params, client: surface === 'manage' ? 'manage' : 'quick' };
     }
     if (['source.import_file', 'runtime.power', 'companionship.trigger', 'companionship.visibility', 'companion.import', 'companion.import_avatar', 'image.import', 'credential.configure'].includes(method)) throw new Error('Use native configuration entry');
+    if (method === 'turn.send') windows.flushJournal();
     const result = service.request(method, params, id);
     if (method === 'learning.configure' || method === 'relationship.configure' || method === 'care.preset') {
       void result.then(()=>windows.refreshRhythmPolicy()).catch(()=>undefined);
@@ -234,7 +236,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('pet:typingPermission', event => { trusted(event); return windows.requestTypingKeyAccess(); });
   ipcMain.handle('journal:status', event => { trusted(event); return windows.dailyJournalStatus(); });
   ipcMain.handle('journal:configure', (event, patch: unknown) => {
-    trusted(event);
+    if (windows.trusted(event) !== 'manage') throw Error('请在主窗口更改日报设置');
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw Error('Invalid journal config');
     return windows.dailyJournalConfigure(patch as Record<string, unknown>);
   });

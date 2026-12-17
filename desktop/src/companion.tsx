@@ -966,7 +966,7 @@ export function PetSurface() {
       }
       markDailyReportSeen(entry.day);
       setPendingDailyReport(prev => (prev?.day === entry.day ? null : prev));
-      showTransientBubble('今日管家日报已更新完毕，点我直接查看精美排版～', 6000, 'speaking', 'daily-report');
+      showTransientBubble('日报更新了。', 3500, 'speaking', 'daily-report');
     });
     return () => { stop?.(); };
   }, []);

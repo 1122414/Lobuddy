@@ -34,7 +34,8 @@ export class ServiceClient extends EventEmitter {
     const { hostSpeech } = await import('@lobuddy/speech/electron');
     const { root, speechModels, attachComputerUsePort, ...connect } = options;
     const child = this.child = utilityProcess.fork(join(root,'packages/service/dist/utility-entry.cjs'),[],{
-      stdio:'pipe',serviceName:'Lobuddy business',env:{PATH:'/usr/bin:/bin',HOME:process.env.HOME,ORT_DISABLE_TELEMETRY:'1'},
+      stdio:'pipe',serviceName:'Lobuddy business',env:{PATH:'/usr/bin:/bin',HOME:process.env.HOME,ORT_DISABLE_TELEMETRY:'1',
+        LOBUDDY_DISABLE_DAILY_JOURNAL:process.env.LOBUDDY_DISABLE_DAILY_JOURNAL === '1' ? '1' : '0'},
     });
     child.stdout?.on('data',()=>{});child.stderr?.on('data',bytes=>{
       const diagnostic=/LOBUDDY_STARTUP:(channel|contracts|modules|storage|server):(ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ERR_DLOPEN_FAILED|STARTUP_FAILED)/.exec(String(bytes));

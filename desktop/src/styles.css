@@ -4215,13 +4215,6 @@ button.item .item-body {
   font-size: 12px;
 }
 
-.daily-settings-foot code {
-  padding: 2px 6px;
-  border-radius: 6px;
-  background: var(--bg-subtle);
-  font-size: 11.5px;
-}
-
 .daily-settings-hint {
   margin: 0;
   padding: 8px 12px;
@@ -4552,6 +4545,22 @@ button.item .item-body {
   line-height: 1.75;
   font-size: 14.5px;
 }
+
+.daily-md-article > .daily-md-callout:first-child { margin-top: 0; }
+
+.daily-report-details > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  color: var(--accent);
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.daily-report-details > summary::-webkit-details-marker { display: none; }
+.daily-report-details[open] > summary svg { transform: rotate(90deg); }
 
 .daily-md-h1 {
   margin: 0 0 14px;

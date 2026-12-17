@@ -169,7 +169,7 @@ export class GrowthService {
     }};
   }
 
-  private allowed(state: TurnState): boolean {
+  allowed(state: TurnState): boolean {
     if (state.lane !== 'foreground' || state.delegation_id || !this.enabled) return false;
     const mode = this.dialogue.state(state.session_id)?.mode;
     return mode !== 'listening' && mode !== 'quiet' && !this.dialogue.blocked(state.input_text,Boolean(state.project_id)) &&

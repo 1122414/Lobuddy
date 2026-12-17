@@ -1,5 +1,25 @@
 # Keep authoritative knowledge separate from its projections
 
+## Daily evidence without manual feedback (2026-12-17)
+
+When a report exists but a new chat recalls only settings or explicit preferences, inspect the evidence actually sent to the engine. `activity.review` covers internal sessions and tasks. The desktop separately stores dated application and browser durations. Asking the user to rate an interaction misses days on which they never chatted.
+
+Use the structured daily records as the source for both outputs. `packages/service/src/knowledge/journal-source.ts` checks local dates, source versions and current controls. `packages/domain/src/journal.ts` counts distinct days, subtracts overlapping browser time and separates dated facts from revisable interpretations. A recurring activity requires at least three dates and a strict majority of the relevant recorded days. Re-read the sources before follow-ups. Avoid feeding archived Markdown, page titles, user-entered application labels or the assistant’s earlier replies back into learning. Forgetting sets a date cutoff while retaining the original reports and visible conversation.
+
+[ActivityWatch’s watchers](https://docs.activitywatch.net/en/latest/watchers.html) informed the distinction between foreground usage and idle time. [Generative Agents](https://arxiv.org/abs/2304.03442) informed the separation of observation, retrieval and reflection. These are design references. The local thresholds are heuristics, and usage alone cannot establish completed work, emotions or intent.
+
+| ID / priority | Signal and evidence | Before | Handling and expected outcome | Risks and status |
+| --- | --- | --- | --- | --- |
+| J1 / high | Daily activity accumulated without any dialogue. | Observed a time-of-day fallback in the isolated baseline. No daily evidence path reached chat. | Recompute a short observation at report time and for relevant questions. Keep the same daily model call count. | A single observation can mislabel a person. Sparse data stays factual. Verified with synthetic dates. |
+| J2 / high | A foreground engine can retain old answers after the prompt changes. | Predicted stale reuse with a prompt-only fix. During development a correction left a session digest behind. | Bind the admitted evidence via `MemoryWriteGateway`, exclude derived replies from recall, retire affected associations on changes and clear short follow-ups on correction. | Rotation may lose unrelated in-engine context. Keep the visible transcript. Verified with isolated policy changes, restarts and session deletion. |
+| J3 / high | A 32-handle limit surfaced during repeated evidence changes. | Observed a failure at the 30th rotation with other handles open. | `bridge/dsh/src/index.ts` releases the oldest settled handle under pressure and resumes durable sessions when needed. | Disposing a live agent could interrupt work. Only settled handles qualify. Verified with real DSH and the local response fixture. |
+
+| ID | Reproduction | Expected before | Expected after | Observed verification |
+| --- | --- | --- | --- | --- |
+| J1 | `desktop/tests/daily-journal.test.cjs` and `packages/service/src/application.test.ts`. Sample six days over New Year without chat, regenerate an old report and open a fresh conversation the day after a report. | No change across days, predicted from the prior independent sources. | One automatic report per eligible date, no lookahead. The next chat receives supporting evidence. | Passed. The third date supports a pattern, a later week changes it, and the first chat needs no form. |
+| J2 | `packages/service/src/journal.test.ts` and `application.test.ts`. Replace or remove sources, pause during a turn, forget, restart and delete one of two conversations. | Stale bindings, observed during development. | Affected evidence disappears. Separate sessions and archived text survive. | Passed, including malformed dates, symlinks, disabled sources and excluded queries. |
+| J3 | `npm run test:journal` with a packaged application and isolated home. Wait for the real timer, restart, alternate 35 evidence scopes and resume a separate conversation. | Handle exhaustion, observed. | Scheduled report sends one request. All rotations complete and prior ordinary history resumes. | Passed in an isolated build. The non-forwarding loopback fixture checks actual model input, not the quality of a live provider’s prose. |
+
 ## Profile cards and their source (2026-12-16)
 
 At `b1824d5`, saving onboarding writes both `companion_profile` and generated memory cards. In `packages/service/src/knowledge/onboarding.ts`, `buildFriendPersonaPrompt` reads the profile independently. The generic edit and forget actions in `desktop/src/components/KnowledgePanel.tsx` update the card through `packages/service/src/knowledge/service.ts`. A successful card deletion can therefore leave its content in new turns.

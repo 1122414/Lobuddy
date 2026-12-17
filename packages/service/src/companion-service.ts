@@ -24,10 +24,11 @@ import { TaskCoordinator } from './tasks/coordinator.js';
 import { ImageStore } from './tools/images.js';
 import type { Handlers } from './rpc-server.js';
 import { WorkflowEvolution } from './knowledge/evolution.js';
+import { JournalMemory } from './knowledge/journal.js';
 import { learnSkill } from './knowledge/skill-learning.js';
 
 export async function createCompanionServices(store: Store, settings: () => RuntimeSettings, images: ImageStore,
-  knowledge: KnowledgeService, tasks: TaskCoordinator, focusFinished: (id: string) => void = () => {}, voiceActive: () => boolean = () => false, modelConfigured?: () => boolean) {
+  knowledge: KnowledgeService, tasks: TaskCoordinator, dataDir:string, focusFinished: (id: string) => void = () => {}, voiceActive: () => boolean = () => false, modelConfigured?: () => boolean) {
   const lifetime = new AbortController(), companionship = new Companionship(store);
   const projects = new ProjectService(store,knowledge.relationship,lifetime.signal);
   const learning = new LearningService(store,() => tasks.busy || voiceActive());
@@ -54,6 +55,11 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     },
   });
   const growth = new GrowthService(dialogue,tasks.turns);
+  const journal = new JournalMemory(dialogue,dataDir);
+  knowledge.journalContext = (state,admit) => journal.context(state,growth.allowed(state),admit);
+  const revokeJournal = async () => {
+    for (const turn of journal.revoke()) await tasks.cancel(turn);
+  };
   knowledge.growthContext = state => growth.context(state);
   const handoffs = new CompanionHandoffs(dialogue, session => tasks.activeStates().some(state => state.session_id === session), turns => {
     // cancel marks the turn and aborts tool authority synchronously, then waits for engine acknowledgement.
@@ -67,6 +73,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
   knowledge.dialogueContext = state => handoffs.context(state) + dialogue.context(state);
   knowledge.relationship.onInvalidate = () => {
     growth.resetObservation();
+    journal.revoke();
     dialogue.clear();
     // New runs receive fresh engine sessions; history remains an audit record, not context authority.
     store.run('DELETE FROM engine_session');
@@ -155,6 +162,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     if (instruction !== undefined) companionship.configure({ ...companionship.policy,enabled: instruction });
   };
   const settled = (state: TurnState) => {
+    journal.settled(state);
     const outcome = tasks.ledger.outcomes.get(state.turn_id);
     growth.settled(state,outcome);
     if (state.status === 'completed') {
@@ -167,6 +175,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     }
   };
   const handlers: Handlers = { ...knowledge.handlers(), ...growth.handlers(), ...projectHandlers(projects,tasks),
+    'journal.revoke': async () => { await revokeJournal(); return {accepted:true}; },
     'care.get': () => care.view(),
     'care.configure': (p,c) => care.configure(p,c.requestId),
     'care.update': (p,c) => care.update(p,c.requestId),
@@ -193,7 +202,9 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     'session.history': p => new ChatRepository(store).messages(p.session_id),
     'session.delete': p => {
       growth.beforeSessionDelete(p.session_id);
-      return { deleted:new ChatRepository(store).deleteSession(p.session_id) };
+      const deleted = new ChatRepository(store).deleteSession(p.session_id);
+      if (deleted) journal.sessionDeleted(p.session_id);
+      return { deleted };
     },
     'workflow.list': () => tasks.workflows.versions(),
     'workflow.propose': (p,c) => evolution.propose(p.definition,p.reason,[c.requestId]),
@@ -247,6 +258,9 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     const wrapped = async (params: never, context: never) => {
       start(); handoffs.reconcile(); if (preempt.has(method)) await learning.activity();
       const result = await (handler as (p: never,c: never) => unknown)(params,context);
+      if (method === 'relationship.configure' || method === 'learning.configure' || method === 'care.preset') {
+        if (!knowledge.relationship.enabled || !learning.policy.enabled) await revokeJournal();
+      }
       handoffs.reconcile();
       if (skillMutations.includes(method)) knowledge.relationship.invalidate();
       if (mutate.includes(method) || growthMutations.includes(method)) {
@@ -260,6 +274,6 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     Object.assign(handlers,{ [method]: wrapped });
   }
   return { handlers, learning, dialogue, handoffs, companionship, projects, focus, appearance, themes, discovery, care, delivery, beforeStart, settled, start,
-    deskCharacter: () => growth.portrait(),
+    journal, deskCharacter: () => growth.portrait(),
     close: async () => { lifetime.abort(); if (timer) clearInterval(timer); focus.stop(); await discovery.close(); await learning.close(); } };
 }

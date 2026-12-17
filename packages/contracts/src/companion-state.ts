@@ -36,6 +36,25 @@ export const CompanionChatterResponseSchema = z.strictObject({
   source: z.enum(['ai', 'local']),
 });
 export type CompanionChatterResponse = z.infer<typeof CompanionChatterResponseSchema>;
+
+// Only the counters needed for local inference cross this boundary. Strip window/tab
+// titles, key counts and any fields added to the desktop journal in the future.
+const seconds = z.number().int().nonnegative().max(90_000);
+export const JournalEvidenceSchema = z.object({
+  day: z.iso.date(),
+  activeSeconds: seconds,
+  hourlySeconds: z.array(seconds.max(7200)).length(24),
+  apps: z.array(z.object({ name: z.string().max(256), category: z.string().max(32), seconds })).max(512),
+  websites: z.array(z.object({ host: z.string().max(255), seconds })).max(4096),
+});
+export type JournalEvidence = z.infer<typeof JournalEvidenceSchema>;
+export const JournalPolicySchema = z.object({
+  enabled: z.boolean(), trackApps: z.boolean(), trackWebsites: z.boolean(),
+  learnFromActivity: z.boolean().default(true),
+  ignoreThrough: z.iso.date().optional(),
+});
+export type JournalPolicy = z.infer<typeof JournalPolicySchema>;
+
 export const ButlerDailyNarrativeRequestSchema = z.strictObject({
   day: unicodeString({ min: 8, max: 16 }),
   active_minutes: z.number().int().nonnegative().max(1440),

@@ -1,0 +1,156 @@
+import { localTimestamp, type JournalPolicy, type TurnState } from '@lobuddy/contracts';
+import { dayFacts, journalQuestion, localDayDelta, reflectJournal, type ActivityDay, type JournalQuestion } from '@lobuddy/domain';
+import type { CompanionDialogue } from '../companion/dialogue.js';
+import { dateBefore, JournalSource } from './journal-source.js';
+
+const datePattern = /^\d{4}-\d{2}-\d{2}$/u;
+function validDay(day:string) {
+  return datePattern.test(day) && Number.isFinite(Date.parse(day)) && dateBefore(day,0) === day;
+}
+
+type Question = { intent:JournalQuestion; day?:string; week?:'last'|'this' };
+function question(text:string,today:string,previous?:Question):Question | undefined {
+  const intent = journalQuestion(text);
+  if (!intent) {
+    if (!previous) return;
+    if (/^(?:那|那么)?(?:昨天|前天|今天|上周|这周|本周)(?:的)?呢[？?。]*$/u.test(text)) return question(text+'我做了什么',today);
+    if (/^(?:你|那|那你)?(?:怎么知道的?|为什么(?:这么|这样)?(?:觉得|说|想|看)?|依据是什么|还有(?:什么|呢|吗)|能举个例子吗|具体一点|展开说说)[？?。]*$/u.test(text)) return previous;
+    return;
+  }
+  if (intent !== 'activities') return {intent};
+  const iso = /\d{4}-\d{2}-\d{2}/u.exec(text);
+  if (iso) return {intent,day:iso[0]};
+  const md = /(?:(\d{4})年)?(\d{1,2})月(\d{1,2})[号日]/u.exec(text);
+  if (md) {
+    const day = [md[1] ?? today.slice(0,4),md[2]!.padStart(2,'0'),md[3]!.padStart(2,'0')].join('-');
+    return {intent,day};
+  }
+  if (/前天/u.test(text)) return {intent,day:dateBefore(today,2)};
+  if (/昨天|昨日|yesterday/iu.test(text)) return {intent,day:dateBefore(today,1)};
+  if (/今天|今日|today/iu.test(text)) return {intent,day:today};
+  if (/上周|上个星期/u.test(text)) return {intent,week:'last'};
+  if (/本周|这周/u.test(text)) return {intent,week:'this'};
+  return {intent};
+}
+
+function activities(days:ActivityDay[],today:string,week:Question['week']): string {
+  const monday = (new Date(today).getUTCDay()+6)%7;
+  const start = week === 'last' ? monday+1 : 0, end = week === 'last' ? monday+7 : week === 'this' ? monday : 6;
+  const relevant = days.filter(d => {
+    const age = localDayDelta(today,d.day);
+    return age >= start && age <= end;
+  });
+  return relevant.map(dayFacts).join('\n');
+}
+
+export class JournalMemory {
+  private readonly source:JournalSource;
+  private last?:{session:string; today:string; request:Question; until:number};
+  private readonly active = new Set<string>();
+  constructor(private readonly dialogue:CompanionDialogue,dataDir:string) {
+    this.source = new JournalSource(dataDir);
+  }
+
+  private get gateway() { return this.dialogue.relationship.gateway; }
+  private policy():JournalPolicy | undefined {
+    if (!this.dialogue.learning.enabled() || !this.dialogue.relationship.enabled) return;
+    const policy = this.source.policy();
+    if (!policy) { this.source.clear(); return; }
+    const cutoff = this.dialogue.store.connection.prepare("SELECT value FROM knowledge_state WHERE name='journal:forgotten'").get();
+    if (!cutoff) return policy;
+    const day = String(cutoff.value);
+    if (!validDay(day)) return;
+    return day > (policy.ignoreThrough ?? '') ? {...policy,ignoreThrough:day} : policy;
+  }
+
+  // Run for both scheduled and manual reports, including the offline fallback.
+  // Reading a past day must never borrow subsequent days, even after regeneration.
+  insight(day:string):string {
+    if (!validDay(day) || day > localTimestamp().slice(0,10)) return '';
+    const policy = this.policy();
+    if (!policy || !this.source.day(day,policy)) return '';
+    const days = this.source.window(day,policy);
+    const {observation} = reflectJournal(days,day);
+    return this.blocked(observation) ? '' : observation;
+  }
+
+  private blocked(detail:string) {
+    return this.dialogue.blocked('电脑活动日报 '+detail,true);
+  }
+
+  private describe({intent,day,week}:Question,today:string):string {
+    const policy = this.policy();
+    if (!policy) return '';
+    let facts = '', observation = '', companion = '', rhythm = '';
+    if (day) {
+      if (!validDay(day) || day > today) return '';
+      const entry = this.source.day(day,policy);
+      if (entry) facts = dayFacts(entry);
+    } else {
+      const days = this.source.window(today,policy);
+      if (intent === 'activities') facts = activities(days,today,week);
+      if (!week) ({observation,companion,rhythm} = reflectJournal(days,today));
+      if (intent === 'style') {
+        return companion && !this.blocked(observation+companion)
+          ? `\n仅调整帮忙方式，不回顾记录，服从本轮要求。${companion}\n` : '';
+      }
+      if (intent === 'plan') {
+        return rhythm && !this.blocked(rhythm)
+          ? `\n${rhythm}安排时间时可以留出这一段，先尊重用户已经定好的安排。不能推断那时有空或效率高。\n` : '';
+      }
+      if (intent === 'identity') {
+        facts = days.filter(d => localDayDelta(today,d.day)<7).slice(0,2).map(dayFacts).join('\n');
+      }
+    }
+    const evidence = [...new Set([facts,observation,rhythm,companion].filter(Boolean))].join('\n');
+    if (!evidence || this.blocked(evidence)) return '';
+    const advice = intent === 'activities'
+      ? '先答所问日期的事。仅在需要补充对话或项目时用活动回顾工具，不能把它当成整天的记录。'
+      : observation
+        ? '先说一个你对这个人的具体印象，顺带用一件近期实事说明怎么来的。别罗列档案、关注卡和配置。'
+        : '只有零散记录，先说一件有依据的近况。别根据这几条记录概括习惯，也别罗列配置。';
+    return `\n电脑日报（本地日期 ${today}，当天记录可能未结束）\n${evidence}\n${advice}只看到了使用时长，未看到屏幕内容或成果。多日规律是可以修正的猜测，不能推断职业、动机、情绪或效率。用户的更正和当前要求优先。用一两句自然表达，不要提议保存、请用户确认、打分或填表。\n`;
+  }
+
+  context(state:TurnState,allowed:boolean,admit:(value:string)=>boolean):string {
+    if (state.lane !== 'foreground') return '';
+    const today = localTimestamp().slice(0,10), text = state.input_text.trim();
+    const previous = this.last;
+    this.last = undefined;
+    const chat = !state.delegation_id && !state.image_id && Object.keys(state.workflow_input).length === 0;
+    if (chat && /^(?:请|帮我)?(?:忘记|忘掉|清除|清空)(?:你)?(?:从|根据)?(?:电脑|桌面)?日报(?:里|中)?(?:形成的|得到的|得出的|产生的)?(?:对我)?的?(?:印象|判断|记忆)[。！!]*$/u.test(text)) {
+      this.source.clear();
+      this.gateway.revokeJournal(today);
+      const done = '\n已清除截至今日的日报印象。保留原始日报与聊天记录，明天从新的活动重新了解。请简短告知。\n';
+      return admit(done) ? done : '';
+    }
+    const linked = previous?.session === state.session_id && previous.today === today && previous.until > Date.now();
+    const request = allowed && chat ? question(text,today,linked ? previous.request : undefined) : undefined;
+    const value = request ? this.describe(request,today) : '';
+    const accepted = value && admit(value) ? value : '';
+    this.gateway.bindJournal(state.session_id,state.turn_id,accepted);
+    if (accepted && request) {
+      this.active.add(state.turn_id);
+      // Only keep the question type, never raw evidence or conversation. A short
+      // follow-up re-reads the exact same sources under the current policy.
+      if (request.intent === 'activities' || request.intent === 'identity') {
+        this.last = {session:state.session_id,today,request,until:Date.now()+15*60_000};
+      }
+    }
+    return accepted;
+  }
+
+  settled(state:TurnState) {
+    if (this.active.delete(state.turn_id) && state.status !== 'completed') this.last = undefined;
+  }
+  sessionDeleted(session:string):void {
+    if (this.last?.session === session) this.last = undefined;
+    this.gateway.releaseJournalSession(session);
+  }
+  revoke():string[] {
+    this.last = undefined;
+    this.source.clear();
+    this.gateway.revokeJournal();
+    return [...this.active];
+  }
+}

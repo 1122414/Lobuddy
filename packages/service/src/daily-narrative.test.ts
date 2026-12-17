@@ -105,6 +105,18 @@ test('DailyNarrativeService uses governed AI output when available and falls bac
     const fallbackResult = await fallbackService.generate(SAMPLE_INPUT);
     assert.equal(fallbackResult.source, 'local');
     assert.ok(fallbackResult.insights.length >= 1);
+    let onWire = '';
+    const filtered = new DailyNarrativeService({store,canRunAi:()=>true,analyze:async prompt=>{
+      onWire = prompt;
+      return '{}';
+    }});
+    await filtered.generate({...SAMPLE_INPUT,
+      top_apps:[...SAMPLE_INPUT.top_apps,{name:'私人应用名',category:'效率写作',minutes:10}],
+      top_websites:[...SAMPLE_INPUT.top_websites,{host:'private.invalid',title:'私人标题',minutes:10}],
+    });
+    assert.match(onWire,/Cursor/);
+    assert.match(onWire,/GitHub/);
+    assert.doesNotMatch(onWire,/私人标题|私人应用名|private\.invalid|Lobuddy PR review|Electron API/);
   } finally {
     store.close();
     rmSync(dir, { recursive: true, force: true });

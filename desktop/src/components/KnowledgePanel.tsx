@@ -752,9 +752,9 @@ export function KnowledgePanel({
             </span>
           </div>
           <h3>全天足迹与每日报告</h3>
-          <p>纯本地统计前台应用、网页与打字节奏，每晚定时生成精美 Markdown 管家报告。</p>
+          <p>每天整理电脑活动，从多天的变化中了解你。可在简报设置里暂停。</p>
           <div className="cap-card-foot">
-            <span>本地隐私脱敏</span>
+            <span>本地统计</span>
             <span>自动归档 .md</span>
           </div>
         </article>

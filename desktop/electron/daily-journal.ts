@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { z } from 'zod';
 import type {
   DailyActivityCategory,
   DailyAppStat,
@@ -49,7 +50,19 @@ export const DEFAULT_DAILY_JOURNAL_CONFIG: DailyJournalConfig = {
   trackApps: true,
   trackTyping: true,
   trackWebsites: true,
+  learnFromActivity: true,
 };
+
+const counter = z.number().int().nonnegative();
+const savedApps = z.array(z.object({
+  name: z.string().min(1).max(256),
+  category: z.enum(['编程开发','效率写作','浏览调研','沟通协作','影音娱乐','系统其他']),
+  seconds: counter.max(90_000), keystrokes: counter.default(0),
+})).max(512);
+const savedWebsites = z.array(z.object({
+  host: z.string().min(1).max(255), title: z.string().max(512).default(''),
+  seconds: counter.max(90_000), visits: counter.default(0),
+})).max(4096);
 
 export function normalizeReportTime(raw: unknown): string {
   if (typeof raw !== 'string') return '20:00';
@@ -58,6 +71,7 @@ export function normalizeReportTime(raw: unknown): string {
 }
 
 export function categorizeActivity(appName: string, host = ''): DailyActivityCategory {
+  if (/^(Codex|VS Code)$/i.test(appName)) return '编程开发';
   const probe = `${appName} ${host}`.toLowerCase();
   if (/cursor|visual studio code|vscode|\bcode\b|xcode|terminal|iterm|warp|ghostty|intellij|pycharm|webstorm|goland|android studio|antigravity|postman|tableplus|datagrip|docker|终端|github\.com|gitlab|stackoverflow|npmjs|developer\.|docs\.|mdn/.test(probe)) {
     return '编程开发';
@@ -159,7 +173,7 @@ export function peakHourOf(stats: DailyJournalDayStats): number {
   let bestHour = -1;
   let bestScore = 0;
   for (let h = 0; h < 24; h++) {
-    const score = (stats.hourlySeconds[h] ?? 0) + (stats.hourlyKeystrokes[h] ?? 0) * 0.5;
+    const score = stats.hourlySeconds[h] ?? 0;
     if (score > bestScore) {
       bestScore = score;
       bestHour = h;
@@ -200,9 +214,8 @@ export function renderDailyReportMarkdown(params: {
   const lines: string[] = [
     `# 🌙 ${dateTitle} · 个人管家日报`,
     '',
-    `> **管家署名**：${escapeMdCell(narrative.pet_name)} · **生成时间**：${genTime} · **报告来源**：${narrative.source === 'ai' ? 'AI 管家深度整理' : '本地结构化整理'}`,
-    '',
-    `> ✨ **今日定调**：${narrative.headline}`,
+    ...(narrative.insights[0] ? [`> ${narrative.insights[0]}`, ''] : []),
+    `**${narrative.headline}**`,
     '',
     narrative.summary,
     '',
@@ -213,8 +226,8 @@ export function renderDailyReportMarkdown(params: {
     '| 维度 | 今日数据 | 说明 |',
     '| :--- | :---: | :--- |',
     `| ⏱️ 桌面活跃时长 | **${formatDurationZh(stats.activeSeconds)}** | 自动剔除离开电脑超过 90 秒的空闲时段 |`,
-    `| ⌨️ 累计敲击键盘 | **${stats.totalKeystrokes.toLocaleString('en-US')} 键** | ${stats.peakKpm > 0 ? `冲刺峰值 ${stats.peakKpm} 键/分` : '温和节奏'} |`,
-    `| 🔥 最高产时段 | **${peakHourLabel}** | 全天活跃与输出最集中的黄金窗口 |`,
+    `| ⌨️ 累计敲击键盘 | **${stats.totalKeystrokes.toLocaleString('en-US')} 键** | ${stats.peakKpm > 0 ? `峰值 ${stats.peakKpm} 键/分` : '—'} |`,
+    `| ⏱️ 活跃高峰 | **${peakHourLabel}** | 电脑活跃时长最多的一小时 |`,
     `| 💻 最常用应用 | **${topApp ? escapeMdCell(topApp.name) : '暂无'}** | ${topApp ? `${topApp.category} · ${formatDurationZh(topApp.seconds)}` : '待积累记录'} |`,
     `| 🎯 专注与对话 | **${review ? `${review.stats.focus_minutes} 分钟专注 / ${review.stats.sessions} 段对话` : '0 分钟'}** | ${review && review.stats.completed_delegations > 0 ? `完成 ${review.stats.completed_delegations} 项托付` : '随时为你待命'} |`,
     '',
@@ -272,7 +285,7 @@ export function renderDailyReportMarkdown(params: {
 
   if (segmentRows.length > 0) {
     const maxSegSec = Math.max(60, ...segmentRows.map(r => r.sec));
-    lines.push('## ⏰ 全天精力节奏', '');
+    lines.push('## ⏰ 分时活动', '');
     lines.push('| 时段 | 活跃时长 | 活跃度 | 敲击按键 |');
     lines.push('| :--- | ---: | :--- | ---: |');
     for (const row of segmentRows) {
@@ -299,9 +312,9 @@ export function renderDailyReportMarkdown(params: {
     }
   }
 
-  if (narrative.insights.length > 0) {
-    lines.push('## 💡 管家洞察', '');
-    for (const insight of narrative.insights) {
+  if (narrative.insights.length > 1) {
+    lines.push('## 其他观察', '');
+    for (const insight of narrative.insights.slice(1)) {
       lines.push(`- ${insight}`);
     }
     lines.push('');
@@ -320,7 +333,7 @@ export function renderDailyReportMarkdown(params: {
     '',
     `> 💌 *${narrative.closing_note}*`,
     '',
-    `<sub>本报告由 Lobuddy 个人管家保存在本地 \`workspace/daily-reports/${stats.day}.md\`；活跃统计 ${activeMinutes} 分钟，隐私敏感网站与密钥内容均已自动过滤。</sub>`,
+    `<sub>${escapeMdCell(narrative.pet_name)} · ${genTime} · ${narrative.source === 'ai' ? '模型整理' : '本地整理'} · 活跃 ${activeMinutes} 分钟</sub>`,
     '',
   );
 
@@ -436,7 +449,7 @@ export class DailyJournalService {
 
   start(): void {
     if (process.env.LOBUDDY_DISABLE_DAILY_JOURNAL === '1') return;
-    if (!this.sampleTimer) {
+    if (!this.sampleTimer && process.env.LOBUDDY_DISABLE_ACTIVITY_CAPTURE !== '1') {
       this.sampleTimer = setInterval(() => {
         void this.sampleOnce();
       }, SAMPLE_INTERVAL_MS);
@@ -446,7 +459,7 @@ export class DailyJournalService {
         void this.checkAutoSchedule();
       }, SCHEDULE_CHECK_MS);
     }
-    void this.sampleOnce();
+    if (this.sampleTimer) void this.sampleOnce();
   }
 
   stop(): void {
@@ -457,15 +470,19 @@ export class DailyJournalService {
   }
 
   configure(patch: Partial<DailyJournalConfig>): DailyJournalConfig {
-    this.config = {
+    const next = {
       enabled: typeof patch.enabled === 'boolean' ? patch.enabled : this.config.enabled,
       reportTime: patch.reportTime !== undefined ? normalizeReportTime(patch.reportTime) : this.config.reportTime,
       trackApps: typeof patch.trackApps === 'boolean' ? patch.trackApps : this.config.trackApps,
       trackTyping: typeof patch.trackTyping === 'boolean' ? patch.trackTyping : this.config.trackTyping,
       trackWebsites: typeof patch.trackWebsites === 'boolean' ? patch.trackWebsites : this.config.trackWebsites,
+      learnFromActivity: typeof patch.learnFromActivity === 'boolean' ? patch.learnFromActivity : this.config.learnFromActivity,
     };
-    this.saveConfig();
+    this.saveConfig(next);
+    this.config = next;
+    if (!next.enabled || !next.trackWebsites) this.currentWebsite = '';
     if (!this.trackingApps) {
+      this.currentApp = '';
       this.workSeconds = 0; this.lastWorkSample = 0;
       this.presenceApp = undefined; this.presenceCategory = undefined;
     }
@@ -565,11 +582,13 @@ export class DailyJournalService {
       const deltaSeconds = Math.round(SAMPLE_INTERVAL_MS / 1000);
       const nowMs = this.now();
       const hour = new Date(nowMs).getHours();
+      const config = this.config, day = this.day;
 
       let frontApp: string | null = null;
       if (this.config.trackApps || this.config.trackWebsites) {
         const probe = this.options.frontAppProbe ?? defaultQueryMacFrontApp;
         frontApp = await probe();
+        if (config !== this.config || day !== this.day) return;
       }
 
       this.stats.activeSeconds += deltaSeconds;
@@ -588,6 +607,7 @@ export class DailyJournalService {
         if (nowMs >= deniedUntil) {
           const browserProbe = this.options.browserTabProbe ?? defaultQueryMacBrowserTab;
           const tab = await browserProbe(frontApp);
+          if (config !== this.config || day !== this.day) return;
           if (tab && 'denied' in tab) {
             this.browserDeniedUntil.set(frontApp, nowMs + BROWSER_DENY_BACKOFF_MS);
             this.browserAutomationNote = `尚未授权读取「${frontApp}」标签页（可在「系统设置 → 隐私与安全性 → 自动化」中允许 Lobuddy 控制该浏览器）；已继续记录应用时长。`;
@@ -666,6 +686,7 @@ export class DailyJournalService {
     if (this.options.fetchActivityReview) {
       try { review = await this.options.fetchActivityReview(); } catch { /* ignore */ }
     }
+    if (!this.config.enabled || today !== localDayKey(this.now()) || this.lastAutoGeneratedDay === today) return null;
     const hasLobuddyActivity = Boolean(
       review && (review.stats.sessions > 0 || review.stats.focus_minutes > 0 || review.stats.completed_delegations > 0),
     );
@@ -705,24 +726,24 @@ export class DailyJournalService {
 
       const sortedApps = [...stats.apps].sort((a, b) => b.seconds - a.seconds || b.keystrokes - a.keystrokes);
       const sortedSites = [...stats.websites].sort((a, b) => b.seconds - a.seconds);
+      const typing = this.config.enabled && this.config.trackTyping;
       const payload = {
         day: stats.day,
         active_minutes: Math.round(stats.activeSeconds / 60),
-        typing_keystrokes: stats.totalKeystrokes,
-        peak_kpm: stats.peakKpm,
+        typing_keystrokes: typing ? stats.totalKeystrokes : 0,
+        peak_kpm: typing ? stats.peakKpm : 0,
         peak_hour: peakHourOf(stats),
         focus_minutes: review?.stats.focus_minutes ?? 0,
         chat_sessions: review?.stats.sessions ?? 0,
         completed_delegations: review?.stats.completed_delegations ?? 0,
-        top_apps: sortedApps.slice(0, 10).map(app => ({
+        top_apps: (this.trackingApps ? sortedApps : []).slice(0, 10).map(app => ({
           name: app.name.slice(0, 60),
           category: app.category,
           minutes: Math.round(app.seconds / 60),
-          keystrokes: app.keystrokes,
+          keystrokes: typing ? app.keystrokes : 0,
         })),
-        top_websites: sortedSites.slice(0, 10).map(site => ({
+        top_websites: (this.config.enabled && this.config.trackWebsites ? sortedSites : []).slice(0, 10).map(site => ({
           host: site.host.slice(0, 120),
-          title: site.title.slice(0, 120),
           minutes: Math.round(site.seconds / 60),
         })),
         highlights: (review?.highlights ?? []).slice(0, 8).map(h => `${h.title}${h.detail ? `：${h.detail}` : ''}`.slice(0, 160)),
@@ -900,32 +921,33 @@ export class DailyJournalService {
 
   private loadConfig(): DailyJournalConfig {
     try {
-      const parsed = JSON.parse(readFileSync(this.configFile, 'utf8')) as Partial<DailyJournalConfig>;
-      return {
-        enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : DEFAULT_DAILY_JOURNAL_CONFIG.enabled,
-        reportTime: normalizeReportTime(parsed.reportTime),
-        trackApps: typeof parsed.trackApps === 'boolean' ? parsed.trackApps : DEFAULT_DAILY_JOURNAL_CONFIG.trackApps,
-        trackTyping: typeof parsed.trackTyping === 'boolean' ? parsed.trackTyping : DEFAULT_DAILY_JOURNAL_CONFIG.trackTyping,
-        trackWebsites: typeof parsed.trackWebsites === 'boolean' ? parsed.trackWebsites : DEFAULT_DAILY_JOURNAL_CONFIG.trackWebsites,
-      };
-    } catch {
-      return { ...DEFAULT_DAILY_JOURNAL_CONFIG };
+      const parsed = z.object({
+        enabled:z.boolean(),trackApps:z.boolean(),trackWebsites:z.boolean(),trackTyping:z.boolean().optional(),
+        learnFromActivity:z.boolean().optional(),reportTime:z.string().optional(),
+      }).parse(JSON.parse(readFileSync(this.configFile, 'utf8')));
+      return { ...DEFAULT_DAILY_JOURNAL_CONFIG,...parsed,reportTime:normalizeReportTime(parsed.reportTime) };
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { ...DEFAULT_DAILY_JOURNAL_CONFIG }
+        : { ...DEFAULT_DAILY_JOURNAL_CONFIG,enabled:false,learnFromActivity:false };
     }
   }
 
-  private saveConfig(): void {
+  private saveConfig(next:DailyJournalConfig): void {
     try {
       mkdirSync(this.journalDir, { recursive: true });
       const tmp = `${this.configFile}.tmp`;
-      writeFileSync(tmp, JSON.stringify(this.config, null, 2), { mode: 0o600 });
+      writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
       renameSync(tmp, this.configFile);
-    } catch { /* non-fatal */ }
+    } catch { throw Error('日报设置未能保存'); }
   }
 
   private loadDayStats(day: string): DailyJournalDayStats {
     try {
       const file = join(this.journalDir, `${day}.json`);
       const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<DailyJournalDayStats>;
+      if (raw.day !== day) return emptyDayStats(day);
+      const apps = savedApps.safeParse(raw.apps);
+      const websites = savedWebsites.safeParse(raw.websites);
       return {
         day,
         activeSeconds: typeof raw.activeSeconds === 'number' && raw.activeSeconds >= 0 ? raw.activeSeconds : 0,
@@ -937,8 +959,8 @@ export class DailyJournalService {
         hourlyKeystrokes: Array.isArray(raw.hourlyKeystrokes) && raw.hourlyKeystrokes.length === 24
           ? raw.hourlyKeystrokes.map(v => (typeof v === 'number' && v >= 0 ? v : 0))
           : Array.from({ length: 24 }, () => 0),
-        apps: Array.isArray(raw.apps) ? raw.apps : [],
-        websites: Array.isArray(raw.websites) ? raw.websites : [],
+        apps: (apps.data ?? []).map(app => app.category === '系统其他' ? {...app,category:categorizeActivity(app.name)} : app),
+        websites: websites.data ?? [],
         updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
       };
     } catch {
@@ -954,7 +976,7 @@ export class DailyJournalService {
     }, SAVE_DEBOUNCE_MS);
   }
 
-  private flushDayStats(): void {
+  flushDayStats(): void {
     if (!this.dirty) return;
     this.dirty = false;
     try {
@@ -963,7 +985,7 @@ export class DailyJournalService {
       const tmp = `${file}.tmp`;
       writeFileSync(tmp, JSON.stringify(this.stats), { mode: 0o600 });
       renameSync(tmp, file);
-    } catch { /* non-fatal */ }
+    } catch { this.dirty = true; }
   }
 
   private loadReportIndex(): ReportIndexRecord[] {

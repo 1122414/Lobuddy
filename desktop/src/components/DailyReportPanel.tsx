@@ -107,7 +107,10 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
   const blocks = useMemo(() => {
     const lines = markdown.replace(/\r\n/g, '\n').split('\n');
     const out: ReactNode[] = [];
-    let i = 0;
+    // The date is already in the window masthead. Keep it in the exported file.
+    let i = /^# 🌙 \d{4} 年 \d{1,2} 月 \d{1,2} 日 周. · 个人管家日报$/u.test(lines[0] ?? '') ? 1 : 0;
+    const generated = i === 1;
+    let detailsAt = -1;
     let key = 0;
 
     while (i < lines.length) {
@@ -115,7 +118,12 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
       const trimmed = raw.trim();
 
       if (!trimmed) { i++; continue; }
-      if (/^---+$/.test(trimmed)) { out.push(<hr key={key++} className="daily-md-hr" />); i++; continue; }
+      if (/^---+$/.test(trimmed)) {
+        if (generated && detailsAt < 0 && lines[i + 2] === '## 📊 今日总览') detailsAt = out.length;
+        else out.push(<hr key={key++} className="daily-md-hr" />);
+        i++;
+        continue;
+      }
 
       const subMatch = trimmed.match(/^<sub>([\s\S]+?)<\/sub>$/i);
       if (subMatch) { out.push(<p key={key++} className="daily-md-footer-note">{renderInlineMarkdown(subMatch[1]!)}</p>); i++; continue; }
@@ -222,12 +230,19 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
         paraLines.push(lineTrim);
         i++;
       }
-      if (paraLines.length > 0) {
-        out.push(<p key={key++} className="daily-md-p">{renderInlineMarkdown(paraLines.join(' '))}</p>);
-      }
+      // An incomplete marker in an edited archive must still advance the parser.
+      if (!paraLines.length) { paraLines.push(trimmed); i++; }
+      out.push(<p key={key++} className="daily-md-p">{renderInlineMarkdown(paraLines.join(' '))}</p>);
     }
 
-    return out;
+    if (detailsAt < 1) return out;
+    return <>
+      {out.slice(0, detailsAt)}
+      <details className="daily-report-details">
+        <summary><Icon name="chevron-right" size={14} />完整日报</summary>
+        {out.slice(detailsAt)}
+      </details>
+    </>;
   }, [markdown]);
 
   return <article className="daily-md-article">{blocks}</article>;
@@ -397,7 +412,7 @@ export function DailyReportPanel({
     try {
       const updated = await window.lobuddy.dailyJournalConfigure(patch);
       setSnapshot(prev => (prev ? { ...prev, config: updated } : prev));
-      setNotice(`记录设置已保存（每晚 ${updated.reportTime} 自动生成）`);
+      setNotice('已保存');
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存设置失败');
     } finally {
@@ -488,7 +503,7 @@ export function DailyReportPanel({
   const activeStats: DailyJournalDayStats | null = isViewingToday
     ? (snapshot?.today ?? doc?.stats ?? null)
     : (doc?.stats ?? snapshot?.today ?? null);
-  const displayedKeystrokes = activeStats
+  const displayedKeystrokes = activeStats && (!isViewingToday || (snapshot?.config.enabled && snapshot.config.trackTyping))
     ? (isViewingToday ? Math.max(activeStats.totalKeystrokes, liveTypingCount) : activeStats.totalKeystrokes)
     : 0;
   const unreadNotifs = notifications.filter(item => !['read', 'cancelled', 'missed'].includes(item.status || 'pending'));
@@ -537,7 +552,8 @@ export function DailyReportPanel({
   const feedPager = usePagination(feedCards, DEFAULT_PAGE_SIZE);
   const archivePager = usePagination(reports, DEFAULT_PAGE_SIZE);
 
-  const topTwoApps = (activeStats?.apps ?? []).slice(0, 2).map(a => a.name).join(' · ');
+  const topTwoApps = (activeStats?.apps ?? []).filter(a => a.seconds > 0)
+    .sort((a,b) => b.seconds - a.seconds).slice(0, 2).map(a => a.name).join(' · ');
 
   return (
     <section className="editorial-canvas daily-editorial-page" aria-label="今日简报">
@@ -594,23 +610,25 @@ export function DailyReportPanel({
           {activeStats ? (
             <>
               <span>活跃 <strong>{formatDuration(activeStats.activeSeconds)}</strong></span>
-              <span className="sep">·</span>
-              <span>敲击 <strong>{displayedKeystrokes.toLocaleString()}</strong> 次</span>
+              {displayedKeystrokes > 0 && <>
+                <span className="sep">·</span>
+                <span>敲击 <strong>{displayedKeystrokes.toLocaleString()}</strong> 次</span>
+              </>}
               {topTwoApps && (
                 <>
                   <span className="sep">·</span>
-                  <span>主阵地 <strong>{topTwoApps}</strong></span>
+                  <span>常用 <strong>{topTwoApps}</strong></span>
                 </>
               )}
               <span className="sep">·</span>
               <span>
                 {snapshot?.config.enabled
-                  ? `每晚 ${snapshot.config.reportTime} 自动归档`
+                  ? `${snapshot.config.reportTime} 自动归档`
                   : '自动记录已暂停'}
               </span>
             </>
           ) : (
-            <span>正在后台静默记录你的日常足迹…</span>
+            <span>正在读取记录…</span>
           )}
         </div>
       </header>
@@ -627,8 +645,8 @@ export function DailyReportPanel({
                 onChange={e => { void updateConfig({ enabled: e.target.checked }); }}
               />
               <span>
-                <strong>启用全天自动记录与定时成文</strong>
-                <small>空闲超 90 秒自动暂停，隐私数据仅存于本地</small>
+                <strong>自动记录与日报</strong>
+                <small>空闲 90 秒后暂停。模型可在日报和相关对话中使用活动摘要。</small>
               </span>
             </label>
             <label className="daily-setting-time">
@@ -648,17 +666,20 @@ export function DailyReportPanel({
             </label>
             <label>
               <input type="checkbox" checked={snapshot.config.trackTyping} disabled={savingConfig || !snapshot.config.enabled} onChange={e => { void updateConfig({ trackTyping: e.target.checked }); }} />
-              <span>打字次数与节奏（不录明文）</span>
+              <span>打字次数（无原文）</span>
             </label>
             <label>
               <input type="checkbox" checked={snapshot.config.trackWebsites} disabled={savingConfig || !snapshot.config.enabled} onChange={e => { void updateConfig({ trackWebsites: e.target.checked }); }} />
-              <span>公开网页轨迹（自动脱敏）</span>
+              <span>网站与标题</span>
+            </label>
+            <label title="从多天的应用和网站时长中了解你的习惯。关闭后暂停引用，日报照常保留。">
+              <input type="checkbox" checked={snapshot.config.learnFromActivity} disabled={savingConfig || !snapshot.config.enabled || (!snapshot.config.trackApps && !snapshot.config.trackWebsites)} onChange={e => { void updateConfig({ learnFromActivity: e.target.checked }); }} />
+              <span>从日报了解我</span>
             </label>
           </div>
           <div className="daily-settings-foot">
-            <span className="quiet">报告目录：<code>{snapshot.reportsDir}</code></span>
-            <button type="button" className="ghost-link" onClick={() => { void window.lobuddy?.dailyReportOpenFolder?.().catch(() => undefined); }}>
-              在访达中打开
+            <button type="button" className="ghost-link" title={snapshot.reportsDir} onClick={() => { void window.lobuddy?.dailyReportOpenFolder?.().catch(() => undefined); }}>
+              <Icon name="folder" size={14} /> 在访达中打开日报
             </button>
           </div>
         </div>
@@ -689,7 +710,7 @@ export function DailyReportPanel({
           <>
             <div className="editorial-paper-bar">
               <span className="editorial-paper-badge">
-                {doc.entry.day}.md · {doc.narrativeSource === 'ai' ? 'AI 管家撰写' : '本地智能整理'}
+                {doc.narrativeSource === 'ai' ? '模型整理' : '本地整理'}
               </span>
               <div className="editorial-paper-tools">
                 <button type="button" className="quiet-link" onClick={() => setViewMode(m => (m === 'rendered' ? 'raw' : 'rendered'))}>
@@ -704,7 +725,7 @@ export function DailyReportPanel({
               </div>
             </div>
             {viewMode === 'rendered' ? (
-              <DailyMarkdownView markdown={doc.markdown} />
+              <DailyMarkdownView key={doc.entry.day} markdown={doc.markdown} />
             ) : (
               <pre className="daily-md-raw"><code>{doc.markdown}</code></pre>
             )}
@@ -712,14 +733,11 @@ export function DailyReportPanel({
         ) : (
           <div className="editorial-empty-paper">
             <p className="editorial-empty-title">
-              今日日报将在 {snapshot?.config.reportTime ?? '20:00'} 自动生成
-            </p>
-            <p className="quiet">
-              {companionName} 正在后台静默记录你的工作节奏，也可以现在就提前生成一份预览。
+              {snapshot?.config.enabled ? `今日日报将在 ${snapshot.config.reportTime} 自动生成` : '自动记录已暂停'}
             </p>
             <button type="button" className="primary small" disabled={generating} onClick={() => { void generateNow(snapshot?.today.day); }}>
               <Icon name="sparkles" size={14} />
-              <span>{generating ? '撰写中…' : '立即生成今日报告'}</span>
+              <span>{generating ? '撰写中…' : '生成今日日报'}</span>
             </button>
           </div>
         )}

@@ -79,6 +79,7 @@ export const responseSchemas = {
   "companionship.accept": z.strictObject({ session_id: z.string().min(1) }),
   "companion.chatter": CompanionChatterResponseSchema,
   "butler.daily_narrative": ButlerDailyNarrativeResponseSchema,
+  "journal.revoke": z.strictObject({ accepted: z.literal(true) }),
   "dialogue.get": z.strictObject({ "state": z.union([models.DialogueStateSchema, z.null()]), "boundaries": z.array(models.QuietBoundarySchema) }),
   "dialogue.boundary.remove": z.strictObject({ "changed": z.boolean() }),
   "companionship.source": z.strictObject({ "label": z.string(), "reason": z.string() }),

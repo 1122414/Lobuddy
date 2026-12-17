@@ -134,7 +134,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
         if (!engine) throw new RpcFault('unavailable');
         return new DshRuntime({ ...engine, home: join(options.storage!.data, 'dsh'), workspace: options.storage!.workspace });
       }) });
-    companion = await createCompanionServices(storage.store, () => storage.settings.effective(), images, knowledge, coordinator,
+    companion = await createCompanionServices(storage.store, () => storage.settings.effective(), images, knowledge, coordinator, options.storage.data,
       id => scheduler?.repo.event('focus-' + id,'focus_finished'), () => Boolean(voice?.active), () => configured);
     const companionship = companion;
     const schedule = scheduler = new LocalScheduler(coordinator,companionship,() => storage.settings.effective(),() => ({
@@ -281,7 +281,12 @@ export async function createApplicationService(input: unknown, publish: (event: 
       'evolve.rollback': p => evolution.rollbackProposal(p.proposal_id),
       'evolve.discard': p => evolution.discardProposal(p.proposal_id),
       'activity.review': p => activityReview.review(p),
-      'butler.daily_narrative': p => dailyNarrative.generate(p),
+      'butler.daily_narrative': async p => {
+        const narrative = await dailyNarrative.generate(p);
+        const insight = companionship.journal.insight(p.day);
+        if (!insight) return narrative;
+        return {...narrative,insights:[insight,...narrative.insights.filter(item => item !== insight)].slice(0,Math.max(1,narrative.insights.length))};
+      },
       'plugin.media_lens.get': () => mediaLens.view(),
       'plugin.media_lens.configure': p => {
         const saved = mediaLens.configure(p);

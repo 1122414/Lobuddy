@@ -27,6 +27,35 @@ export class MemoryWriteGateway {
     this.repository.saveBatch(cards.map(item => this.manual(item)),record,remove);
     this.onChange?.(); this.refresh();
   }
+  // Keep the transcript visible, but never re-learn an assistant's own journal
+  // interpretation as independent evidence or retrieve it through history search.
+  bindJournal(session:string, turn:string, context:string): void {
+    const store = this.repository.store, key = 'journal:session:'+session;
+    const prior = store.connection.prepare('SELECT value FROM knowledge_state WHERE name=?').get(key);
+    if (!prior && !context) return;
+    const next = context && stableIdentity(context);
+    store.transaction(() => {
+      if (prior && prior.value !== next) {
+        store.run("DELETE FROM engine_session WHERE session_id=? AND lane='foreground'",session);
+        store.run('DELETE FROM knowledge_state WHERE name=?',key);
+      }
+      if (next) {
+        store.run('INSERT OR REPLACE INTO knowledge_state VALUES(?,?)',key,next);
+        store.run('INSERT OR IGNORE INTO relationship_barrier VALUES(?,?)',turn+'-reply',localTimestamp());
+      }
+    });
+  }
+  releaseJournalSession(session:string):void {
+    this.repository.store.run('DELETE FROM knowledge_state WHERE name=?','journal:session:'+session);
+  }
+  revokeJournal(forgetThrough?:string): void {
+    const store = this.repository.store;
+    store.transaction(() => {
+      store.run("DELETE FROM engine_session WHERE lane='foreground' AND 'journal:session:' || session_id IN (SELECT name FROM knowledge_state WHERE name GLOB 'journal:session:*')");
+      store.run("DELETE FROM knowledge_state WHERE name GLOB 'journal:session:*'");
+      if (forgetThrough) store.run("INSERT OR REPLACE INTO knowledge_state VALUES('journal:forgotten',?)",forgetThrough);
+    });
+  }
   // Per-device souvenirs have no conversation, project, peer identity, FTS or engine association.
   courtyard(request: AlbumRequest, learning: boolean): Album {
     const change = AlbumRequestSchema.parse(request);

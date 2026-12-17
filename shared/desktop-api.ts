@@ -116,6 +116,7 @@ export interface DailyJournalConfig {
   trackApps: boolean;
   trackTyping: boolean;
   trackWebsites: boolean;
+  learnFromActivity: boolean;
 }
 export interface DailyAppStat {
   name: string;
