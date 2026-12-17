@@ -25,7 +25,8 @@ const FishPast = z.array(clean(220)).max(3);
 const Visit = z.strictObject({ op: z.literal('meet'), id: Identity, at: z.int().nonnegative(),
   event: z.enum(['boat','game','page','release']), past: FishPast });
 const Direct = z.strictObject({ op: z.literal('direct'), role: Actor, id: Identity, text: z.string().trim().min(1).max(1400),
-  turns: History, world: world.nullable(), past: FishPast }).refine(v =>
+  channel: z.enum(['qq','tide']).default('qq'), turns: History, world: world.nullable(), past: FishPast }).refine(v =>
+  (v.channel !== 'tide' || (v.role === 'fish' && !!v.world?.activity)) &&
   v.turns.every(t => t.from === 'you' || t.from === v.role) && (v.role === 'fish' || (!v.world && !v.past.length)));
 export const DeskRequest = z.union([Visit, Direct, z.strictObject({ op: z.literal('pulse') })]);
 
@@ -44,11 +45,14 @@ function parseLine(result: string) {
   return parsed;
 }
 
-function thought(actor: Actor, input: object, phase: 'direct'|'open'|'reply', character: string) {
+function thought(actor: Actor, input: object, phase: 'direct'|'open'|'reply', character: string, channel?: 'qq'|'tide') {
   const self = actor === 'fish' ? '你是大肥鱼，住在桌上 Tab5 的海边，有自己的画室、纸船和翻贝壳游戏。'
     : '你是浊蒂，住在 Mac 里的 Lobuddy。你有自己的兴趣和生活，大肥鱼是你的朋友。';
   return [self + (actor === 'buddy' ? character : ''), phase === 'direct'
-    ? '通过 QQ 和主人一对一交谈。你可以直接回应，接住上一句。未提供的近况、网页或记忆不要编。偶尔挑一个贴切的表情。'
+    ? (channel === 'tide' ? '你在本机的潮汐信箱里和主人私聊。' : '你在 QQ 上和主人私聊。偶尔挑一个贴切的表情。') +
+      '先听这一句。对方换了话题或纠正你时，放下刚才的猜测。可以说自己的想法，或就此收住，不重复追问。' +
+      (actor === 'fish' ? '此刻在做什么以 now.activity 为准。把想做的事说成愿望，不要当成已经发生的事。' : '') +
+      '未提供的近况、网页或记忆不要编。'
     : '现在只和朋友交谈。可以取个绰号、讨论约定、提出不一样的想法，也可以沉默（text 为空）。想留到以后的意象写进 keep。只有真的说出口的名字才写 name。' +
       (phase === 'open' ? '如果想把下个灵感交给朋友挑，开口问她，并设 invite 为 true。你也可以自己决定。'
         : '如果对方邀请你替她挑选（invited），你愿意就说出一个意象，并将对应代号放入 offer。不必迎合。只有想让主人也知道你刚提过的意象时，才设 share 为 true。'),
@@ -106,6 +110,7 @@ export class DeskPair {
         usage: this.budget.usage(), release: release ? { id: release.id, at: Math.floor(release.checked_at * 1000), url: release.url } : null };
     }
     const direct = req.op === 'direct';
+    if (direct && (req.world?.activity === '睡觉' || req.world?.activity === '打盹')) return null;
     if (this.active || state.busy || !state.connected || (!direct && !state.social)) return null;
     if (!direct && (req.at > this.clock() || this.clock() - req.at > 180_000 ||
       (req.event === 'release' && (state.discovery?.id !== req.id || req.at !== Math.floor(state.discovery.checked_at * 1000) || state.discovery.published_at * 1000 < this.clock() - DAY)))) return null;
@@ -124,7 +129,8 @@ export class DeskPair {
         (fishOnly || (personality() === character && JSON.stringify(this.past()) === JSON.stringify(memories)));
     };
     const ask = async (role: Actor, phase: 'direct'|'open'|'reply', data: object) => {
-      const prompt = thought(role, { ...data, past: role === 'fish' ? req.past : memories }, phase, character);
+      const prompt = thought(role, { ...data, past: role === 'fish' ? req.past : memories }, phase, character,
+        req.op === 'direct' ? req.channel : undefined);
       if (!valid() || Buffer.byteLength(prompt) > 7000) return;
       if (!direct && !await this.options.headroom(run)) return;
       const admit = () => this.budget.reserve(req.id, phase);

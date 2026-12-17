@@ -65,6 +65,30 @@ test('only an unambiguous fresh WorkBuddy window with headroom permits social in
   for (const data of [[],[row,row],[{...row,lines:[]}],[{...row,provider:'other'}]]) assert.equal(recentHeadroom({data},now),false);
 });
 
+test('private channels share a budget and identity, but only awake fish can use the local inbox', async t => {
+  const f = fixture(t), pair = new DeskPair(f.options);
+  const world = {activity:'看海',boats:2,paintings:3};
+  const inbox = {...f.direct(1),channel:'tide',role:'fish',world};
+  for (const patch of [{channel:'other'},{role:'buddy'},{world:null},{world:{...world,secret:'hidden'}}]) {
+    assert.equal(DeskRequest.safeParse({...inbox,...patch}).success,false);
+  }
+  for (const activity of ['打盹','睡觉']) {
+    assert.equal(await pair.handle({...inbox,world:{...world,activity}},f.signal),null);
+  }
+  assert.equal(pair.budget.usage().direct,0);
+  assert.equal(f.calls.length,0);
+  assert.ok(await pair.handle(inbox,f.signal));
+  assert.match(f.calls[0]!,/^你是大肥鱼/u);
+  assert.match(f.calls[0]!,/潮汐信箱/u);
+  assert.doesNotMatch(f.calls[0]!,/QQ/u);
+  assert.deepEqual(JSON.parse(f.calls[0]!.split('\n').at(-1)!).now,world);
+  assert.ok(await pair.handle({...f.direct(2),role:'fish',world},f.signal));
+  assert.match(f.calls[1]!,/QQ/u);
+  assert.doesNotMatch(f.calls[1]!,/潮汐信箱/u);
+  assert.equal(pair.budget.usage().direct,2);
+  assert.equal(pair.budget.usage().social,0);
+});
+
 test('two distinct perspectives survive restart, a deleted memory stops contributing, direct chats stay separate',async t => {
   const f = fixture(t), pair = new DeskPair(f.options);
   const result = await pair.handle(f.meet(),f.signal) as { note:string; keep:string };

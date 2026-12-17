@@ -1,5 +1,11 @@
 # Typed advisory decisions: independent evidence and durable attempts
 
+## Private channels for one resident (2026-12-17)
+
+Reusing a private endpoint can accidentally carry a hard-coded transport into another conversation. In `packages/service/src/companion/desk-pair.ts`, use a bounded channel enum, retain the QQ default for old senders and accept the local inbox only for the fish with a current activity. Reject sleep before reserving a model slot. The sender is responsible for observing changes during a request and cancelling it. The service alone cannot see late physical transitions.
+
+The `private channels` case in `packages/service/src/desk-pair.test.ts` checks distinct prompts, invalid roles and fields, two calls against one ledger and zero reservations for both sleep states. Passed on the source tree and the installed baseline with this change applied. The synthetic checks cannot establish whether a phone received a message.
+
 ## Two residents using one model (2026-12-16)
 
 A message limit alone misses invocations that yield silence, invalid JSON or an interrupted socket. Do not charge for the poll. In `packages/service/src/companion/desk-pair.ts` check the sender, fresh independent event and private permit. Reserve a rolling slot together with the learning allocation inside the same synchronous transaction before each social call. The terminal reply cannot start another job. Stale quota history vetoes proactive calls. Read the active character and the correct resident's notes again after awaiting. A revoked episode or a changed personality invalidates pending output.
