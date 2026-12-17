@@ -81,12 +81,30 @@ test('private channels share a budget and identity, but only awake fish can use 
   assert.match(f.calls[0]!,/^你是大肥鱼/u);
   assert.match(f.calls[0]!,/潮汐信箱/u);
   assert.doesNotMatch(f.calls[0]!,/QQ/u);
-  assert.deepEqual(JSON.parse(f.calls[0]!.split('\n').at(-1)!).now,world);
+  const view = JSON.parse(f.calls[0]!.split('\n').at(-1)!);
+  assert.deepEqual(view.now,{activity:world.activity});
+  assert.equal(view.totals,undefined);
+  assert.doesNotMatch(f.calls[0]!,/"boats"|"paintings"/u);
   assert.ok(await pair.handle({...f.direct(2),role:'fish',world},f.signal));
   assert.match(f.calls[1]!,/QQ/u);
   assert.doesNotMatch(f.calls[1]!,/潮汐信箱/u);
   assert.equal(pair.budget.usage().direct,2);
   assert.equal(pair.budget.usage().social,0);
+});
+
+test('a count of completed works is never part of the current scene',async t => {
+  const f = fixture(t), pair = new DeskPair(f.options);
+  const world = {activity:'看海',boats:53,paintings:27};
+  const ask = (n:number,text:string) => pair.handle({...f.direct(n),role:'fish',world,text},f.signal);
+  await ask(1,'要是今天有空，你想干点什么？');
+  await ask(2,'你一共折过几艘纸船，画了多少幅画？');
+  const [ordinary,counts] = f.calls.map(prompt => JSON.parse(prompt.split('\n').at(-1)!));
+  assert.deepEqual(ordinary.now,{activity:'看海'});
+  assert.equal(ordinary.totals,undefined);
+  assert.doesNotMatch(f.calls[0]!,/53|27/u);
+  assert.deepEqual(counts.now,ordinary.now);
+  assert.deepEqual(counts.totals,{累计折过的纸船:53,累计完成的画作:27});
+  assert.equal(pair.budget.usage().direct,2);
 });
 
 test('two distinct perspectives survive restart, a deleted memory stops contributing, direct chats stay separate',async t => {

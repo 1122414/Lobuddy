@@ -6,6 +6,8 @@ Reusing a private endpoint can accidentally carry a hard-coded transport into an
 
 The `private channels` case in `packages/service/src/desk-pair.test.ts` checks distinct prompts, invalid roles and fields, two calls against one ledger and zero reservations for both sleep states. Passed on the source tree and the installed baseline with this change applied. The synthetic checks cannot establish whether a phone received a message.
 
+A live synthetic exchange interpreted a cumulative count of folded boats as boats visible on the water. Numeric validation cannot fix a missing time scope. Send only the current activity under `now`. When the user asks for artwork counts, put lifetime totals in a separate field with explicit units. The `count of completed works` case verifies that ordinary prompts contain no totals and a count question leaves the activity unchanged. This tests the available evidence, not all future wording.
+
 ## Two residents using one model (2026-12-16)
 
 A message limit alone misses invocations that yield silence, invalid JSON or an interrupted socket. Do not charge for the poll. In `packages/service/src/companion/desk-pair.ts` check the sender, fresh independent event and private permit. Reserve a rolling slot together with the learning allocation inside the same synchronous transaction before each social call. The terminal reply cannot start another job. Stale quota history vetoes proactive calls. Read the active character and the correct resident's notes again after awaiting. A revoked episode or a changed personality invalidates pending output.

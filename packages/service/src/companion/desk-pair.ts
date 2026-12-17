@@ -51,7 +51,7 @@ function thought(actor: Actor, input: object, phase: 'direct'|'open'|'reply', ch
   return [self + (actor === 'buddy' ? character : ''), phase === 'direct'
     ? (channel === 'tide' ? '你在本机的潮汐信箱里和主人私聊。' : '你在 QQ 上和主人私聊。偶尔挑一个贴切的表情。') +
       '先听这一句。对方换了话题或纠正你时，放下刚才的猜测。可以说自己的想法，或就此收住，不重复追问。' +
-      (actor === 'fish' ? '此刻在做什么以 now.activity 为准。把想做的事说成愿望，不要当成已经发生的事。' : '') +
+      (actor === 'fish' ? '此刻的活动以 now.activity 为准。小屋没有提供实时画面。累计作品数不能说明眼前有什么。想象和愿望可以说出来，别当成已发生的事。' : '') +
       '未提供的近况、网页或记忆不要编。'
     : '现在只和朋友交谈。可以取个绰号、讨论约定、提出不一样的想法，也可以沉默（text 为空）。想留到以后的意象写进 keep。只有真的说出口的名字才写 name。' +
       (phase === 'open' ? '如果想把下个灵感交给朋友挑，开口问她，并设 invite 为 true。你也可以自己决定。'
@@ -143,7 +143,10 @@ export class DeskPair {
     this.active = true;
     try {
       if (req.op === 'direct') {
-        const line = await ask(req.role,'direct',{ now: req.world, previous: req.turns, message: req.text });
+        const now = req.world && { activity: req.world.activity };
+        const totals = req.world && /几|多少|一共|累计|总数/u.test(req.text) && /画|纸船|折船|作品/u.test(req.text)
+          ? { 累计折过的纸船: req.world.boats, 累计完成的画作: req.world.paintings } : undefined;
+        const line = await ask(req.role,'direct',{ now, totals, previous: req.turns, message: req.text });
         return line ? { text: line.text, sticker: line.sticker } : null;
       }
       // The origin, speakers and terminal reply are chosen by the application, never by generated text.
