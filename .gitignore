@@ -92,6 +92,9 @@ Desktop.ini
 # Private upgrade snapshots and migration rehearsal
 /.local-upgrade/
 
+# Chat attachments are local inputs, outside the bundled pet assets.
+/.codex-attachments/
+
 # Retired local checkouts and environments are not current source
 /lib/nanobot/
 data/memory/USER.*.md.bak

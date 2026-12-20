@@ -2,6 +2,10 @@
 
 浊蒂桌宠陪伴的桌面个人助手，使用 **Electron + React + TypeScript + SQLite + DSH**。支持文字与图片对话、受控工具、关系记忆、主动气泡、持续委托、Jev 判断、技能学习、可验证的工作流改进与本地连续语音。
 
+[![浊蒂实机画面，转身、持杖说话与敲键盘](docs/art/skadi/tide-actions.webp)](docs/art/skadi/tide-preview.mp4)
+
+[看她转一圈](docs/art/skadi/tide-preview.mp4)　·　[实机三视图与五档键盘](docs/art/skadi/README.md)
+
 当前为 macOS Apple Silicon（macOS 14+）发布候选。默认开发、检查、打包和运行不调用 Python。真人十轮、耳机与扬声器回声、完整语音长稳和最终发布验收仍单独记录，不能把自动检查通过视为全部体验验收通过。
 
 ## 悄悄适应
