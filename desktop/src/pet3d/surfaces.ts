@@ -26,16 +26,19 @@ export function grid(cols:number, rows:number, point:Surface, wrap=false, flip=f
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  if(wrap) {
-    const normals=geo.attributes.normal;
-    const left=new T.Vector3(),right=new T.Vector3();
-    for(let j=0;j<=rows;j++) {
-      const a=j*(cols+1),b=a+cols;
-      left.fromBufferAttribute(normals,a).add(right.fromBufferAttribute(normals,b)).normalize();
-      for(const i of [a,b]) normals.setXYZ(i,left.x,left.y,left.z);
-    }
-  }
+  if(wrap) joinNormals(geo,cols);
   return geo;
+}
+
+function joinNormals(geo:T.BufferGeometry,cols:number) {
+  const normals=geo.attributes.normal;
+  const left=new T.Vector3(),right=new T.Vector3();
+  for(let a=0;a<normals.count;a+=cols+1) {
+    const b=a+cols;
+    left.fromBufferAttribute(normals,a).add(right.fromBufferAttribute(normals,b)).normalize();
+    normals.setXYZ(a,left.x,left.y,left.z);
+    normals.setXYZ(b,left.x,left.y,left.z);
+  }
 }
 
 export const signedPower=(n:number,p:number)=>Math.sign(n)*Math.pow(Math.abs(n),p);
@@ -49,6 +52,9 @@ export function loft(rings:Ring[],power=1,sides=32) {
 }
 
 export function comb(geo:T.BufferGeometry,cols:number) {
+  // Fitting the roots recomputes normals independently at u=0 and u=1.
+  // Join the two sides again before lighting this closed lock.
+  joinNormals(geo,cols);
   const pos=geo.attributes.position;
   const across=cols+1;
   const last=pos.count-across;

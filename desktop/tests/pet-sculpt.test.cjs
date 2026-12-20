@@ -86,6 +86,27 @@ test('roots stay below the hat edge with distinct radii while the free ends keep
   }
 });
 
+test('a curl fitted under the brim keeps one normal and fibre direction across the UV seam',async()=>{
+  const {sweep,comb}=await import('../src/pet3d/surfaces.ts');
+  const {tuck}=await import('../src/pet3d/tideFit.ts');
+  for(const [cols,steps] of [[12,3],[28,7]]) {
+    const curl=sweep([[43,19,-6,3,4],[55,1,-11,10,11],[63,-21,-14,10,12],
+      [70,-34,-17,8,11],[79,-46,-28,7,9],[81,-52,-39,4,7],[76,-49,-57,0,0]],[0,0,1],cols,steps,.035);
+    const shoulder=steps*(cols+1);
+    const before=curl.attributes.position.getX(shoulder);
+    const {position,normal,filament,uv}=comb(tuck(curl),cols).attributes;
+    assert.ok(position.getX(shoulder)<before-1);
+    for(let i=0;i<position.count;i+=cols+1) {
+      for(const a of [position,normal,filament]) {
+        const point=k=>[a.getX(k),a.getY(k),a.getZ(k)];
+        assert.deepEqual(point(i),point(i+cols));
+        if(a!==position) assert.ok(Math.hypot(...point(i))>.98);
+      }
+      assert.equal(uv.getX(i+cols)-uv.getX(i),1);
+    }
+  }
+});
+
 test('bias-cut sleeve pleats meet at the seam and widen below the wrist strap at either resolution',async()=>{
   const {drape,grid}=await import('../src/pet3d/surfaces.ts');
   for(const d of [-1,1]) {
