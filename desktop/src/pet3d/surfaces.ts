@@ -110,3 +110,27 @@ export function roundedProfile(rings:RectSection[],steps=5) {
     );
   },true);
 }
+
+type Edge = [height:number,width:number,depth:number];
+export type Flounce = {
+  neck:Edge; hem:Edge; pleats:number; amplitude:number; phase:number;
+  bias?:number; curve?:number;
+};
+
+// Use the same point on the flared cloth for the lining and rolled edge.
+// The warp turns slightly through each gather to keep the pleats soft.
+export function drape({neck,hem,pleats,amplitude,phase,bias=0,curve=0}:Flounce) {
+  return (u:number,v:number)=>{
+    const a=tau*(u-.5);
+    const ripple=pleats*a+phase+.64*v+.37*Math.sin(3*a+phase);
+    const sin=Math.sin(a),cos=Math.cos(a);
+    const wave=Math.sin(ripple)+.21*Math.sin(2*ripple+.7);
+    const fold=amplitude*(.054+.97*v**1.57)*wave+curve*Math.sin(Math.PI*v);
+    const drop=v*(bias*sin+.6*amplitude*Math.cos(ripple)+.23*amplitude*Math.sin(3*a));
+    return new T.Vector3(
+      (T.MathUtils.lerp(neck[1],hem[1],v)+fold)*sin,
+      T.MathUtils.lerp(neck[0],hem[0],v)+drop,
+      (T.MathUtils.lerp(neck[2],hem[2],v)+fold)*cos,
+    );
+  };
+}

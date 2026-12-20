@@ -2,6 +2,7 @@ import * as T from 'three';
 import { flesh, leather } from './finishes';
 import { joint, sides, type Palette, type Point, type Sculptor } from './sculpt';
 import { grid, loft, sweep, tau } from './surfaces';
+import { tideDress, tideSleeve, tideBoot, glove } from './tideDress';
 import { boot, buckle, coatDye, dress, gold, linen, red } from './tailor';
 
 function shoes(root:T.Group,d:number,tools:Sculptor) {
@@ -59,26 +60,36 @@ function shoes(root:T.Group,d:number,tools:Sculptor) {
   return leg;
 }
 
-function palm(root:T.Group,d:number,{mesh,egg}:Sculptor) {
+function palm(root:T.Group,d:number,tools:Sculptor,classic:boolean) {
+  const {mesh,egg}=tools;
+  const fingers=classic?flesh:glove;
+  const surface=classic || d===1 ? fingers : leather('#214254');
   const hand=joint(root);
-  egg(hand,flesh,0,4.36,-.29,4.47,4.46,4.59);
-  mesh(hand,flesh,loft([[6.5,3.82,3.44],[4.6,4.36,4.16],[1,5.04,4.4],
+  egg(hand,surface,0,4.36,-.29,4.47,4.46,4.59);
+  mesh(hand,surface,loft([[6.5,3.82,3.44],[4.6,4.36,4.16],[1,5.04,4.4],
     [-1.26,4.8,4.21],[-3,3.96,3.3],[-3.86,.32,.22]],.81,22));
   for(let i=0;i<4;i++) {
     const x=d*(i-1.5)*2.18,y=[-4.3,-4.66,-4.3,-3.57][i];
-    mesh(hand,flesh,sweep([[x,.57,1.49,1.29,1.66],[x,-1.8,1.95,1.37,1.9],
+    mesh(hand,fingers,sweep([[x,.57,1.49,1.29,1.66],[x,-1.8,1.95,1.37,1.9],
       [x*.97,y+1.27,1.04,1.26,1.53],[x*.95,y+.43,.23,1.03,1.13],
       [x*.94,y,-.67,.57,.61],[x*.94,y-.05,-1.05,.04,.03]],[0,0,1],12,3));
   }
-  mesh(hand,flesh,sweep([[-2.92*d,3.5,.49,1.38,1.43],[-4.34*d,1,1.61,2.13,1.98],
+  mesh(hand,surface,sweep([[-2.92*d,3.5,.49,1.38,1.43],[-4.34*d,1,1.61,2.13,1.98],
     [-4.95*d,-.96,1.75,1.81,1.75],[-4.71*d,-2.29,.89,1.24,1.34],[-4.36*d,-2.98,.48,0,0]]));
+  if(!classic && d===1) {
+    egg(hand,'#154858',0,1.6,4.13,2.23,1.97,.46);
+    egg(hand,'#8df6ed',0,1.6,4.48,1.8,1.64,.4);
+    egg(hand,'#f4fffc',-.36*d,1.67,4.76,1.37,1.2,.36);
+    for(const i of sides) egg(hand,'#145263',2.71*i,3.74,3.29,.53,.47,.39);
+  } else if(!classic) {
+    mesh(hand,leather('#7795a1'),loft([[4.33,2.92,.31,3.33],[2.6,4.13,.7,3.41],[.1,3.86,.83,3.92],[-1.64,.32,.41,4.1]]));
+    egg(hand,'#87ece5',0,1.9,4.23,.82,1.11,.54);
+  }
   return hand;
 }
 
-function sleeve(parent:T.Group,d:number,tools:Sculptor,colors:Palette) {
+function classicSleeve(upper:T.Group,lower:T.Group,d:number,tools:Sculptor,colors:Palette) {
   const {mesh,cord,egg}=tools;
-  const shoulder=new T.Vector3(16.8*d,66.08,.6);
-  const upper=joint(parent),lower=joint(parent),hand=palm(parent,d,tools);
   const coat=coatDye(colors);
   mesh(upper,flesh,loft([[6.8,.1,.1],[6,4.3,4.97],[3.24,6.19,7.19],[0,6.86,7.63],
     [-6,6.64,7.13],[-13,6,6.8],[-17,5.47,6.51]]));
@@ -119,6 +130,13 @@ function sleeve(parent:T.Group,d:number,tools:Sculptor,colors:Palette) {
     cord(lower,red,[[2.17*i,-2.95,7.49],[.16*i,-5.98,8.71+i*.19],[-2.15*i,-8.63,8.2]],.38);
     egg(lower,gold,i*2.1,-3.03,7.61,.54,.51,.39);
   }
+}
+
+function sleeve(parent:T.Group,d:number,tools:Sculptor,colors:Palette) {
+  const shoulder=new T.Vector3(16.8*d,66.08,.6);
+  const upper=joint(parent),lower=joint(parent),hand=palm(parent,d,tools,colors.classic);
+  if(colors.classic) classicSleeve(upper,lower,d,tools,colors);
+  const bell=colors.classic?null:tideSleeve(upper,lower,d,tools);
   const down=new T.Vector3(0,-1,0),elbow=new T.Vector3(),axis=new T.Vector3(),wrist=new T.Vector3();
   function align(part:T.Group,start:T.Vector3,end:T.Vector3) {
     axis.subVectors(end,start);
@@ -138,14 +156,24 @@ function sleeve(parent:T.Group,d:number,tools:Sculptor,colors:Palette) {
     elbow.x+=d*(1.5+bend*.21);
     elbow.y+=1.8-extension*8;
     elbow.z-=3+bend*.16;
+    if(bell) {
+      // The elbow sits forward under the puff. A backward elbow on
+      // the resting figure hides the strap under the raised flounce.
+      elbow.z+=(1-extension)*(4.38+bend*.15);
+      elbow.y+=1.12*(1-extension);
+    }
     align(upper,shoulder,elbow);
     align(lower,elbow,wrist);
+    if(bell) {
+      const tuck=extension*.22;
+      bell.scale.set(1-tuck,.94-.32*extension,1-tuck);
+    }
   };
 }
 
 export function makeBody(root:T.Group,tools:Sculptor,colors:Palette) {
-  const {chest,cape}=dress(root,tools,colors);
-  const legs=sides.map(d=>shoes(root,d,tools));
+  const {chest,cape}=colors.classic?dress(root,tools,colors):tideDress(root,tools);
+  const legs=sides.map(d=>colors.classic?shoes(root,d,tools):tideBoot(root,d,tools));
   const arms=sides.map(d=>sleeve(chest,d,tools,colors));
   return {chest,cape,legs,arms};
 }

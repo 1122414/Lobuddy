@@ -7,7 +7,7 @@ export const gold=metal('#edba89'), boot=leather('#2c1d2b'), red=leather('#9f162
 export const linen=cloth('#fff2f2');
 const silk=cloth('#c42139');
 
-export function buckle(node:T.Group, {box,cord}:Sculptor,x:number,y:number,z:number,w:number,h:number,angle=0) {
+export function buckle(node:T.Group, {box,cord}:Sculptor,x:number,y:number,z:number,w:number,h:number,angle=0,trim:Paint=gold) {
   const b=box(node,boot,x,y,z,w+.36,h+.2,.78,.21);
   b.rotation.z=angle;
   const c=Math.cos(angle),s=Math.sin(angle);
@@ -16,8 +16,8 @@ export function buckle(node:T.Group, {box,cord}:Sculptor,x:number,y:number,z:num
   for(const d of sides) {
     ends.push(at(-w*d*.5,h*d*.26),at(-w*d*.41,h*d*.5),at(w*d*.39,h*d*.5),at(w*d*.5,h*d*.32));
   }
-  cord(node,gold,ends,.296,true);
-  cord(node,gold,[at(-w*.49,0),at(w*.04,0)],.17);
+  cord(node,trim,ends,.296,true);
+  cord(node,trim,[at(-w*.49,0),at(w*.04,0)],.17);
 }
 
 export function coatDye(colors:Palette) {

@@ -2,7 +2,7 @@ import * as T from 'three';
 
 // Encoded once into the vertex buffer of each rigid part. The hands, cap
 // stitching and jewellery can all move without a draw call per material.
-export const finish = { matte:0, silk:1, grain:2, leather:3, foil:4, porcelain:5, velvet:6, skin:7, brocade:8, satin:9, silver:10, tide:11, ocean:12 } as const;
+export const finish = { matte:0, silk:1, grain:2, leather:3, foil:4, porcelain:5, velvet:6, skin:7, brocade:8, satin:9, silver:10, tide:11, ocean:12, taffeta:13 } as const;
 export type Finish = keyof typeof finish;
 export type Pigment = { color:string; surface:Finish };
 export const metal=(color:string):Pigment=>({color,surface:'foil'});
@@ -121,6 +121,15 @@ export function studioPaint() {
             +(cool?vec3(.068,.088,.132):vec3(.139,.072,.114))*pow(1.-face,1.8)*(1.-.68*ink);
           c+=sheen*(.22+.076*fibers)*pow(1.-face,2.3);
           fresnel=.15-.066*ink;
+        } else if(surface==13.) {
+          // A long reflection along each bell fold and a short white
+          // thread across it. The weave filters out on the desktop.
+          vec2 p=vec2(rest.x+.39*rest.z,rest.y-.55*rest.z)*1.87;
+          float nap=twill(p)+threadDust(1.12*p);
+          float silk=gloss(N,halfKey,19.)+.35*gloss(N,halfStrip,23.);
+          c*=1.+.125*nap;
+          c+=mix(white,base,.6)*(.23*silk+.16*glint+.052*edge)*(1.+.18*nap);
+          fresnel=.092;
         } else if(surface==12.) {
           vec2 p=flow*vec2(516.,138.);
           float stitch=twill(p)+threadDust(p*1.45);

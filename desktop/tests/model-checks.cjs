@@ -72,6 +72,26 @@ async function galleryClearance(model) {
   });
 }
 
+// Inspect the rendered boot leather in the isolated window. Both skins
+// use the same canvas and resources, so mounting a canvas alone can't
+// catch accidentally displaying the same outfit for both selections.
+async function bootLightness(pet) {
+  const {data,info:{width,height,channels}}=await require('sharp')(
+    await pet.locator('.pet-model').screenshot({omitBackground:true,scale:'device'})
+  ).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  let count=0,light=0;
+  for(let y=Math.floor(height*.91);y<height;y++) {
+    for(let x=Math.round(width*.429);x<width*.571;x++) {
+      const i=channels*(y*width+x);
+      if(data[i+3]<220) continue;
+      if(Math.min(data[i],data[i+1],data[i+2])>120) light++;
+      count++;
+    }
+  }
+  assert.ok(count>35,'boots in frame');
+  return light/count;
+}
+
 module.exports = async function checkModel({app,page,preview,surface,root}) {
   const pet=await surface(app,'pet');
   const errors=[];
@@ -116,6 +136,7 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     assert.ok(rendering.calls>0 && rendering.calls<48 && rendering.frames>0 && rendering.frames<26);
     assert.equal(rendering.glError,0);
     assert.ok(rendering.triangles>0 && rendering.triangles<120000);
+    const boots=await bootLightness(pet);
     await snap(pet,'body3d');
     await pet.mouse.move(105,213);
     await delay(560);
@@ -300,6 +321,10 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await page.getByLabel('宠物外观',{exact:true}).selectOption('skadi');
     await button('保存外观').click();
     await pet.locator('.pet-body[data-renderer="model"]').waitFor();
+    const original=await bootLightness(pet);
+    console.log('Light pixels on the new and classic boots',boots,original);
+    assert.ok(boots>.28 && original<.22,'white boots only on the new 3D figure');
+    await snap(pet,'classic3d');
     stage='WebGL loss';
     await pet.locator('.pet-model').evaluate(el=>el.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
     await pet.locator('[data-renderer="fallback"] .pet-sprite').waitFor();

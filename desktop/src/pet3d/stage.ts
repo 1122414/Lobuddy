@@ -123,8 +123,11 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     // A keystroke lifts the fin above its resting silhouette. Raising
     // both centre and half-height keeps the desk's bottom edge fixed.
     const lift=seated?5.3+17*diagonal:0;
-    camera.position.y=inspect?26.9:106-(seated?side*5:0)+lift;
-    camera.top=inspect?Math.max(54+side*26,113*h/w) : 109+(seated?side*19:0)+lift;
+    // The new boots extend to the floor. Keep the earlier space for the
+    // hover tools without pushing the high wing out of the top of frame.
+    const footroom=!classic && !seated ? 2.5 : 0;
+    camera.position.y=inspect?26.9:106-(seated?side*5:0)+lift-footroom;
+    camera.top=inspect?Math.max(54+side*26,113*h/w) : 109+(seated?side*19:0)+lift+footroom;
     camera.bottom=-camera.top;
     camera.left=-camera.top*w/h;
     camera.right=-camera.left;
@@ -214,7 +217,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
         target.copy(hobby?.hands?.[i] ?? palms[i]).applyQuaternion(inverse.copy(actor.quaternion).invert());
         target.y-=actor.position.y+chest.position.y;
       } else {
-        target.set(d*31.2,44.3+breath+5*Math.abs(step),6+step*20);
+        target.set(d*(classic?31.2:33.2),(classic?44.3:38.9)+breath+5*Math.abs(step),6+step*20);
         if(thinking && i===1) target.set(10,73+breath,31);
         else if(listening || snuggle>.2) target.set(15*d,66+breath+snuggle*3,28);
         else if((alert || s.activity==='speaking') && i===0) target.set(-45+sin(t*9)*4,72+sin(t*5)*4,20);

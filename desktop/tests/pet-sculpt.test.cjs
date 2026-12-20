@@ -85,3 +85,22 @@ test('roots stay below the hat edge with distinct radii while the free ends keep
     assert.ok(Math.abs(r(i+290)-radius*1.24)<1e-4);
   }
 });
+
+test('bias-cut sleeve pleats meet at the seam and widen below the wrist strap at either resolution',async()=>{
+  const {drape,grid}=await import('../src/pet3d/surfaces.ts');
+  for(const d of [-1,1]) {
+    const sleeve=drape({neck:[2.36,8.49,9.11],hem:[-10.91,14.21,14.38],pleats:8,amplitude:1.88,phase:.78*d,bias:-1.03*d});
+    for(const [cols,rows] of [[40,5],[80,10]]) {
+      const {position,normal}=grid(cols,rows,sleeve,true).attributes;
+      for(let i=0;i<=rows;i++) assert.ok(sleeve(0,i/rows).distanceTo(sleeve(1,i/rows))<1e-5);
+      for(let i=0;i<position.count;i++){
+        const length=Math.hypot(normal.getX(i),normal.getY(i),normal.getZ(i));
+        assert.ok(Math.abs(1-length)<1e-4);
+      }
+      for(let i=0;i<cols;i++){
+        const r=sleeve(i/cols,1);
+        assert.ok(Math.hypot(r.x,r.z)>11.6 && r.y< -7.9);
+      }
+    }
+  }
+});
