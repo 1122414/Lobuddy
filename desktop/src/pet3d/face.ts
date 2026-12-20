@@ -189,7 +189,22 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris,classic}:Pale
     }
     wash(0,26.4,2.55,1.69,'#ed91706e');
     oval(0,25,.55,.26,'#fffdf3');
-    if(speech>.12) {
+    if(speech>.12 && !classic) {
+      const shade=c.createLinearGradient(0,30,0,37);
+      shade.addColorStop(0,'#4d1026');
+      shade.addColorStop(1,'#a32641');
+      const width=2.98+.81*speech, top=33.05-speech*2.74, lower=33.33+speech*3.46;
+      const lips='M-'+width+' 32.64 Q0 '+top+' '+width+' 32.64 Q'+width+' '+lower+' 0 '+lower+
+        ' Q-'+width+' '+lower+' -'+width+' 32.64';
+      c.save();
+      c.clip(new Path2D(lips));
+      c.fillStyle=shade;
+      c.fillRect(-5,29,10,10);
+      oval(0,lower+.18,2.54,speech*1.63,'#ff8f99');
+      if(speech>.58) oval(0,32.12-speech*1.51,2.72,.9,'#fff1e7');
+      c.restore();
+      line(lips,'#91243a',.31);
+    } else if(speech>.12) {
       oval(0,33.2,3.8,1.05+speech*3.14,'#8b2039');
       oval(0,33.4+speech*1.84,2.62,speech*1.53,'#ff9992');
     } else if(!classic) {

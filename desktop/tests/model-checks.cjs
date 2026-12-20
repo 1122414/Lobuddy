@@ -39,6 +39,31 @@ async function depressedKeys(pet) {
   return KEYBOARD_KEYS.filter((_,i)=>offsets[i]<-.1).map(k=>k.code);
 }
 
+// Observe the staff's glass pass in the isolated renderer. A hidden prop
+// must stop drawing when the hand switches to the keyboard or a book.
+async function glassPulses(model) {
+  return model.evaluate(async canvas=>{
+    const gl=canvas.getContext('webgl2'),draw=gl.drawElements;
+    const values=[];
+    let frame=0,timer;
+    try {
+      return await new Promise((resolve,reject)=>{
+        timer=setTimeout(()=>reject(new Error('Missing gesture frames')),4000);
+        gl.drawElements=function(...args) {
+          const program=gl.getParameter(gl.CURRENT_PROGRAM);
+          const pulse=gl.getUniformLocation(program,'pulse');
+          if(pulse) values.push(gl.getUniform(program,pulse));
+          draw.apply(gl,args);
+          if(gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)===null && ++frame===7) resolve(values);
+        };
+      });
+    } finally {
+      clearTimeout(timer);
+      gl.drawElements=draw;
+    }
+  });
+}
+
 // The top of the canvas can sit outside the visible dialog. Measure real
 // opaque pixels before the compositor clips them, across multiple strikes.
 async function galleryClearance(model) {
@@ -197,7 +222,27 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await page.waitForFunction(w=>document.querySelector('.studio-gallery .pet-model')?.clientWidth>w*1.3,inlineWidth);
     await delay(330);
     await snap(page,'gallery');
+    stage='speaking, staff and handoff';
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await button('说话').click();
+    await delay(480);
+    const pulses=await glassPulses(model);
+    assert.ok(pulses.length>=6 && Math.max(...pulses)-Math.min(...pulses)>.03);
+    await snap(page,'gallery-staff');
+    await page.emulateMedia({reducedMotion:'reduce'});
+    await delay(260);
+    assert.equal(new Set(await glassPulses(model)).size,1,'the glow stays steady with reduced motion');
+    await page.emulateMedia({reducedMotion:'no-preference'});
+    await button('敲键盘').click();
+    await gallery.locator('.pet-keyboard-prop').waitFor();
+    assert.deepEqual(await glassPulses(model),[]);
+    await button('敲键盘').click();
+    await button('预览小动作').click();
+    await gallery.locator('[data-pastime=fold]').waitFor();
+    assert.deepEqual(await glassPulses(model),[]);
+    await button('安静').click();
     await change(rotation,-39);
+    stage='inspection';
     await button('敲键盘').click();
     await button('键盘特写').click();
     const grades=gallery.getByRole('slider',{name:'键盘等级预览'});
@@ -288,6 +333,13 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
       await delay(300);
     }
     await capture('front');
+    if(preview) {
+      await button('说话').evaluate(el=>el.click());
+      await delay(380);
+      await capture('staff');
+      await button('安静').evaluate(el=>el.click());
+      await delay(350);
+    }
     for(const angle of [-44,-90,90,138,178,180]) {
       await change(rotation,angle);
       await capture('turn'+angle);

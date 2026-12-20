@@ -165,8 +165,12 @@ function sleeve(parent:T.Group,d:number,tools:Sculptor,colors:Palette) {
     align(upper,shoulder,elbow);
     align(lower,elbow,wrist);
     if(bell) {
-      const tuck=extension*.22;
-      bell.scale.set(1-tuck,.94-.32*extension,1-tuck);
+      // Fold back the ruffle as the glove reaches the page or cheek.
+      // Only the outer fabric moves, leaving hand targets untouched.
+      const reach=T.MathUtils.smoothstep(target.z,11,31);
+      const raised=T.MathUtils.smoothstep(target.y,44,68);
+      const tuck=Math.max(extension,reach*(.64+.52*raised));
+      bell.scale.set(1-.22*tuck,.94-.33*tuck,1-.22*tuck);
     }
   };
 }

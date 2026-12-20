@@ -6,6 +6,7 @@ import { atlasColors, batchPaintedParts, joint, sculptor } from './sculpt';
 import { contactLight } from './contact';
 import { makeHead } from './head';
 import { makeBody } from './body';
+import { makeTideStaff } from './tideStaff';
 import { makePastimes } from './pastimes';
 import type { Disposition, PastimeFrame } from '../pastime';
 import { makeKeyboard } from './keyboard';
@@ -71,6 +72,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   const actor=joint(turntable);
   const {head,cascade,expression,locks,tassels}=makeHead(actor,tools,palette);
   const {arms,legs,chest,cape}=makeBody(actor,tools,palette);
+  const staff=classic ? null : makeTideStaff(chest,tools);
   batchPaintedParts(actor);
   const type=makeKeyboard(turntable,tools);
   const life=makePastimes(turntable,tools);
@@ -78,7 +80,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   const hands=[new T.Vector3(-31,44,6),new T.Vector3(31,44,6)];
   const target=new T.Vector3(),inverse=new T.Quaternion();
   let x=0,y=0,gazeX=0,gazeY=0,hover=false,lastPat=0,patAt=-10;
-  let tilt=0,pitch=0,yaw=0,lean=0,lift=0,stride=0,sway=0,drowse=0;
+  let tilt=0,pitch=0,yaw=0,lean=0,lift=0,stride=0,sway=0,drowse=0,singing=0;
   let timer=0,frame=0,previous=0,clock=0;
   const zone=canvas.closest('.pet-touch') ?? canvas;
   const aim=(event:Event)=>{
@@ -206,7 +208,12 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     });
     cape.rotation.set(.03*sin(t*1.6)+stride*.48,0,dir*stride*.28);
     const blink=calm ? 0 : Math.max(0,1-Math.abs((t+1.1)%4.13-.12)*8.4,1-Math.abs((t+.74)%8.26-.12)*9.8);
-    const voice=s.activity==='speaking' ? .56+.41*sin(t*17) : 0;
+    const syllable=classic ? .56+.41*sin(t*17) : .48+.31*sin(t*16.4+.62*sin(3.7*t))+.13*sin(9.4*t);
+    const voice=s.activity==='speaking' ? syllable : 0;
+    // The prop shares the same wrist as the keyboard. A keystroke or a
+    // hobby takes that hand back immediately, including on the first frame.
+    const occupied=typing || drag || walking || !!hobby || snuggle>.2;
+    singing=!staff || occupied ? 0 : damp(singing,voice>0 ? 1 : 0,12);
     expression(gazeX,gazeY,(1-blink)*(1-drowse)*(1-snuggle)+.16*lift,snuggle,Math.max(voice,lift*.7),s.activity==='error'?1:0);
     const palms=type(s.keyboard,t,dt,calm,inspect);
     for (let i=0;i<2;i++) {
@@ -220,12 +227,14 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
         target.set(d*(classic?31.2:33.2),(classic?44.3:38.9)+breath+5*Math.abs(step),6+step*20);
         if(thinking && i===1) target.set(10,73+breath,31);
         else if(listening || snuggle>.2) target.set(15*d,66+breath+snuggle*3,28);
+        else if(voice && staff && !occupied && i===0) target.set(-42+sin(t*2.7)*1.35,51.5+sin(t*3.1)*2.7,28);
         else if((alert || s.activity==='speaking') && i===0) target.set(-45+sin(t*9)*4,72+sin(t*5)*4,20);
         if(drag) target.set(d*52,51+sin(t*6)*4,10);
       }
       hands[i].lerp(target,calm?1:1-Math.exp(-dt*(typing?37:15)));
       arms[i](hands[i],typing?1:0);
     }
+    staff?.(hands[0],singing,voice);
     contact.render(scene);
     const lively=typing || walking || hover || drag || joy || !quiet || turning;
     const fps=calm ? 5 : lively ? 32 : s.focus || drowse>.95 ? 7 : 13;
