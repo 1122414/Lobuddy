@@ -51,6 +51,7 @@ export type JournalEvidence = z.infer<typeof JournalEvidenceSchema>;
 export const JournalPolicySchema = z.object({
   enabled: z.boolean(), trackApps: z.boolean(), trackWebsites: z.boolean(),
   learnFromActivity: z.boolean().default(true),
+  taskAwareness: z.boolean().optional(),
   ignoreThrough: z.iso.date().optional(),
 });
 export type JournalPolicy = z.infer<typeof JournalPolicySchema>;

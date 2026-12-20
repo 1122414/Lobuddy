@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-20. [Live task evidence](patterns/authoritative-knowledge-projections.md#live-task-evidence-2026-12-20) covers expired snapshots falling back to daily totals, status quotes in web pages, worker boundaries and isolated Electron to DSH verification.
+
 - 2026-12-17. [Daily evidence without manual feedback](patterns/authoritative-knowledge-projections.md#daily-evidence-without-manual-feedback-2026-12-17) covers report-to-chat continuity, evidence changes and idle DSH handles. Verified with isolated service and packaged Electron runs using synthetic activity and a loopback model fixture.
 
 - 2026-12-17. [Private channels for one resident](patterns/typed-advisory-decisions.md#private-channels-for-one-resident-2026-12-17) covers channel attribution, rejecting sleep before reservation, preserving the shared counter and distinguishing cumulative work from current activity. Verified in source and an isolated package build.

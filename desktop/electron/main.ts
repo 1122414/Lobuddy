@@ -13,6 +13,7 @@ import { ServiceClient } from './service-client';
 import { desktopStartup } from './startup';
 import { configureCredential } from './credential-vault';
 import { AppUpdater } from './updater';
+import { TaskObserver } from './task-observer';
 import { ComputerUseController } from './computer-use';
 import { ComputerUseOverlay } from './computer-overlay';
 import { EvolveWatchdog } from './evolve-watchdog';
@@ -54,7 +55,14 @@ app.whenReady().then(async () => {
   const workspace = startup.options.storage?.workspace ?? join(data, 'workspace');
   windows = new Windows(service, bundle, data, workspace);
   computerOverlay = new ComputerUseOverlay(() => { computerUse?.stopByUser('用户点击浮条停止接管'); });
+  const observer = new TaskObserver({
+    allowed: () => windows.canObserveTasks && Boolean(computerUse?.canReadControls),
+    blockedApps: () => computerUse?.blockedApps ?? [],
+    tab: name => windows.permittedBrowserTab(name),
+  });
   computerUse = new ComputerUseController({
+    currentTask: () => observer.snapshot(),
+    onObserved: (obs,pid) => observer.observed(obs,pid),
     dataDir: data,
     getCompanionName: () => 'Lobuddy',
     getPetIconDataUrl: () => windows.appIconPreview(),
@@ -74,9 +82,15 @@ app.whenReady().then(async () => {
     clipboardWrite: value => clipboard.writeText(value),
   });
   ipcMain.handle('computer:status', event => { trusted(event); return computerUse!.getSnapshot(); });
-  ipcMain.handle('computer:configure', (event, patch: Partial<ComputerUseConfig>) => {
+  ipcMain.handle('computer:configure', async (event, patch: Partial<ComputerUseConfig>) => {
     trusted(event);
-    return computerUse!.configure(patch ?? {});
+    observer.reset();
+    const result = computerUse!.configure(patch ?? {});
+    if (service.connected && windows.dailyJournalStatus().config.taskAwareness &&
+      (patch?.enabled === false || patch?.blockedApps !== undefined || patch?.visionMode === 'ax_only')) {
+      await service.request('journal.revoke',{},crypto.randomUUID());
+    }
+    return result;
   });
   ipcMain.handle('computer:openPermission', (event, kind: unknown) => {
     trusted(event);
@@ -168,6 +182,7 @@ app.whenReady().then(async () => {
     if (method === 'turn.send') windows.flushJournal();
     const result = service.request(method, params, id);
     if (method === 'learning.configure' || method === 'relationship.configure' || method === 'care.preset') {
+      observer.reset();
       void result.then(()=>windows.refreshRhythmPolicy()).catch(()=>undefined);
     }
     if (method === 'companion.save' || method === 'config.ui.set' || method === 'companionship.configure') {
@@ -238,6 +253,10 @@ app.whenReady().then(async () => {
   ipcMain.handle('journal:configure', (event, patch: unknown) => {
     if (windows.trusted(event) !== 'manage') throw Error('请在主窗口更改日报设置');
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)) throw Error('Invalid journal config');
+    if ('taskAwareness' in patch && patch.taskAwareness === true && !computerUse?.canReadControls) {
+      throw Error('请先在「桌面操作」中开启辅助功能');
+    }
+    observer.reset();
     return windows.dailyJournalConfigure(patch as Record<string, unknown>);
   });
   ipcMain.handle('journal:reportList', event => { trusted(event); return windows.dailyReportList(); });
@@ -326,6 +345,7 @@ app.whenReady().then(async () => {
     if (event.kind === 'config.changed') windows.refreshNow();
   });
   service.on('status', connected => {
+    observer.reset();
     windows.broadcast('business:status', connected);
     void windows.refreshRhythmPolicy();
   });
@@ -334,12 +354,14 @@ app.whenReady().then(async () => {
     attachComputerUsePort: port => computerUse?.attachPort(port),
   });
   windows.start();
+  observer.start();
+  app.on('will-quit',()=>observer.close());
   if (app.isPackaged && process.env.LOBUDDY_DISABLE_UPDATE_CHECK !== '1') {
     setTimeout(() => { void updater.checkForUpdates(); }, 15_000).unref();
   }
-  powerMonitor.on('lock-screen',()=>windows.interrupt('lock',true));
+  powerMonitor.on('lock-screen',()=>{ observer.reset(); windows.interrupt('lock',true); });
   powerMonitor.on('unlock-screen',()=>windows.interrupt('lock',false));
-  powerMonitor.on('suspend', () => { windows.interrupt('sleep',true); void service.request('runtime.power', { suspended: true }, crypto.randomUUID()).catch(() => undefined); });
+  powerMonitor.on('suspend', () => { observer.reset(); windows.interrupt('sleep',true); void service.request('runtime.power', { suspended: true }, crypto.randomUUID()).catch(() => undefined); });
   powerMonitor.on('resume', () => { windows.interrupt('sleep',false); void service.request('runtime.power', { suspended: false }, crypto.randomUUID()).catch(() => undefined); });
   const handshake = service.handshake();
   void watchdog.monitorStartup(handshake, () => service.connected).then(async outcome => {

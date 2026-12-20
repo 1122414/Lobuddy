@@ -7,6 +7,7 @@ export * from './settings.js';
 export { localTimestamp, trimUserText } from './values.js';
 export * from './relationship.js';
 export * from './companion-state.js';
+export * from './desktop-task.js';
 export * from './invitations.js';
 export * from './discovery.js';
 export * from './care.js';

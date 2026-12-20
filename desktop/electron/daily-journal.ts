@@ -51,6 +51,7 @@ export const DEFAULT_DAILY_JOURNAL_CONFIG: DailyJournalConfig = {
   trackTyping: true,
   trackWebsites: true,
   learnFromActivity: true,
+  taskAwareness: false,
 };
 
 const counter = z.number().int().nonnegative();
@@ -476,8 +477,10 @@ export class DailyJournalService {
       trackApps: typeof patch.trackApps === 'boolean' ? patch.trackApps : this.config.trackApps,
       trackTyping: typeof patch.trackTyping === 'boolean' ? patch.trackTyping : this.config.trackTyping,
       trackWebsites: typeof patch.trackWebsites === 'boolean' ? patch.trackWebsites : this.config.trackWebsites,
+      taskAwareness: typeof patch.taskAwareness === 'boolean' ? patch.taskAwareness : this.config.taskAwareness,
       learnFromActivity: typeof patch.learnFromActivity === 'boolean' ? patch.learnFromActivity : this.config.learnFromActivity,
     };
+    if (!next.enabled || !next.trackApps || !next.learnFromActivity) next.taskAwareness = false;
     this.saveConfig(next);
     this.config = next;
     if (!next.enabled || !next.trackWebsites) this.currentWebsite = '';
@@ -503,6 +506,12 @@ export class DailyJournalService {
     }
   }
 
+  get observingTasks() {
+    return this.trackingApps && this.config.learnFromActivity && this.config.taskAwareness &&
+      process.env.LOBUDDY_DISABLE_ACTIVITY_CAPTURE !== '1' &&
+      process.env.LOBUDDY_DISABLE_DAILY_JOURNAL !== '1';
+  }
+
   get trackingApps() { return this.config.enabled && this.config.trackApps; }
 
   presenceActivity() {
@@ -513,23 +522,27 @@ export class DailyJournalService {
   }
 
   async clipboardBrowserAllowed(appName: string): Promise<boolean> {
-    if (!this.config.enabled || !this.config.trackWebsites || !Object.hasOwn(BROWSER_SCRIPTS, appName)) return false;
-    if ((this.browserDeniedUntil.get(appName) ?? 0) > this.now()) return false;
+    return Boolean(await this.permittedBrowserTab(appName));
+  }
+
+  async permittedBrowserTab(appName: string) {
+    if (!this.config.enabled || !this.config.trackWebsites || !Object.hasOwn(BROWSER_SCRIPTS, appName)) return;
+    if ((this.browserDeniedUntil.get(appName) ?? 0) > this.now()) return;
     const tab = await (this.options.browserTabProbe ?? defaultQueryMacBrowserTab)(appName);
-    if (!this.config.enabled || !this.config.trackWebsites || !tab) return false;
+    if (!this.config.enabled || !this.config.trackWebsites || !tab) return;
     if ('denied' in tab) {
       this.browserDeniedUntil.set(appName, this.now() + BROWSER_DENY_BACKOFF_MS);
-      return false;
+      return;
     }
     const site = sanitizeWebsite(tab.url, tab.title);
-    if (!site || PRIVATE_WEB_HOST.test(site.host) || isSensitiveWebsiteUrl(tab.url)) return false;
+    if (!site || PRIVATE_WEB_HOST.test(site.host) || isSensitiveWebsiteUrl(tab.url)) return;
     const url = new URL(tab.url); // sanitizeWebsite has already verified HTTP(S).
-    if (url.username || url.password || !site.host.includes('.') || /^(?:169\.254\.|0\.)/.test(site.host)) return false;
+    if (url.username || url.password || !site.host.includes('.') || /^(?:169\.254\.|0\.)/.test(site.host)) return;
     try {
       const location = decodeURIComponent(url.hostname + url.pathname + url.search + url.hash).replace(/\+/g, ' ');
-      return !SENSITIVE_PAGE.test(location) && !SENSITIVE_PAGE.test(tab.title);
+      if (!SENSITIVE_PAGE.test(location) && !SENSITIVE_PAGE.test(tab.title)) return {host:site.host,url:tab.url,title:tab.title};
     } catch {
-      return false;
+      return;
     }
   }
 
@@ -923,7 +936,7 @@ export class DailyJournalService {
     try {
       const parsed = z.object({
         enabled:z.boolean(),trackApps:z.boolean(),trackWebsites:z.boolean(),trackTyping:z.boolean().optional(),
-        learnFromActivity:z.boolean().optional(),reportTime:z.string().optional(),
+        learnFromActivity:z.boolean().optional(),taskAwareness:z.boolean().optional(),reportTime:z.string().optional(),
       }).parse(JSON.parse(readFileSync(this.configFile, 'utf8')));
       return { ...DEFAULT_DAILY_JOURNAL_CONFIG,...parsed,reportTime:normalizeReportTime(parsed.reportTime) };
     } catch (error) {

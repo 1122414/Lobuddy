@@ -676,6 +676,10 @@ export function DailyReportPanel({
               <input type="checkbox" checked={snapshot.config.learnFromActivity} disabled={savingConfig || !snapshot.config.enabled || (!snapshot.config.trackApps && !snapshot.config.trackWebsites)} onChange={e => { void updateConfig({ learnFromActivity: e.target.checked }); }} />
               <span>从日报了解我</span>
             </label>
+            <label title="需辅助功能权限。只在本机读前台控件，相关对话和日报只使用任务标签。关闭后立即停止。">
+              <input type="checkbox" checked={snapshot.config.taskAwareness} disabled={savingConfig || !snapshot.config.enabled || !snapshot.config.trackApps || !snapshot.config.learnFromActivity} onChange={e => { void updateConfig({ taskAwareness: e.target.checked }); }} />
+              <span>实时感知（本机读控件）</span>
+            </label>
           </div>
           <div className="daily-settings-foot">
             <button type="button" className="ghost-link" title={snapshot.reportsDir} onClick={() => { void window.lobuddy?.dailyReportOpenFolder?.().catch(() => undefined); }}>

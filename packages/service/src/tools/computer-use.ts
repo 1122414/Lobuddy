@@ -32,6 +32,7 @@ export interface ComputerUseDriverResult {
 }
 
 export interface ComputerUseDriver {
+  currentTask?(): Promise<unknown>;
   status(): Promise<ComputerUseDriverStatus>;
   execute(args: ComputerUseArguments, signal: AbortSignal): Promise<ComputerUseDriverResult>;
   endSession(): Promise<void>;
@@ -275,6 +276,10 @@ export class PortComputerUseDriver implements ComputerUseDriver {
       signal?.addEventListener('abort', onAbort, { once: true });
       this.port.postMessage({ id, method, params });
     });
+  }
+
+  currentTask(): Promise<unknown> {
+    return this.call('currentTask', {}, undefined, 1200);
   }
 
   status(): Promise<ComputerUseDriverStatus> {

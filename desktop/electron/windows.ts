@@ -381,10 +381,18 @@ export class Windows {
     if (active) { this.interruptions.add(reason); this.courtyard.stop(); } else this.interruptions.delete(reason);
     this.presence.interrupt();
   }
+  get canObserveTasks() {
+    return this.journal.observingTasks && this.service.connected && this.rhythmAllowed && this.screenAvailable;
+  }
+  get screenAvailable() {
+    return !this.interruptions.size && powerMonitor.getSystemIdleTime() < 90 &&
+      !['locked','unknown'].includes(powerMonitor.getSystemIdleState(90));
+  }
+  permittedBrowserTab(name:string) { return this.journal.permittedBrowserTab(name); }
   async refreshRhythmPolicy() {
     const generation = ++this.policyGeneration;
     this.rhythmAllowed = false;
-    if (!this.presence.status().config.workRhythmEnabled) return;
+    if (!this.presence.status().config.workRhythmEnabled && !this.journal.observingTasks) return;
     this.presence.interrupt();
     if (!this.service.connected) return;
     try {
@@ -408,8 +416,10 @@ export class Windows {
       this.presence.configure({workRhythmEnabled:false});
     }
     if (this.service.connected && (prior.enabled !== next.enabled || prior.learnFromActivity !== next.learnFromActivity ||
+      prior.taskAwareness !== next.taskAwareness ||
       prior.trackApps !== next.trackApps || prior.trackWebsites !== next.trackWebsites)) {
       await this.service.request('journal.revoke',{},crypto.randomUUID());
+      await this.refreshRhythmPolicy();
     }
     return next;
   }

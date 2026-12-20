@@ -10,6 +10,7 @@ import { createApplicationService } from './application-service.js';
 import { createBackup, importBackup } from './storage/backup.js';
 import { validateStoredJson } from './storage/import-records.js';
 import type { Engine } from './engine/runtime.js';
+import type { ComputerUseDriver } from './tools/computer-use.js';
 import type { Handler } from './rpc-server.js';
 
 class ConversationEngine implements Engine {
@@ -47,11 +48,11 @@ class ConversationEngine implements Engine {
   }
   async close() { this.closed = true; this.connected = false; this.wake?.(); }
 }
-async function fixture() {
+async function fixture(driver?:ComputerUseDriver) {
   const root = await mkdtemp(join(tmpdir(),'lobuddy-app-ts-'));
   const options = { kind: 'connect', storage: { data: join(root,'data'),workspace: join(root,'workspace'),logs: join(root,'logs'),create: true } };
   let engine = new ConversationEngine();
-  let service = await createApplicationService(options,() => {},() => engine);
+  let service = await createApplicationService(options,() => {},() => engine,undefined,driver);
   // These application tests isolate handoff authority; fixed-clock care tests cover the daily window.
   const care = service.scheduler.companion.care;
   care.configure({...care.policy,start_hour: 0,end_hour: 24});
@@ -81,7 +82,7 @@ async function fixture() {
         options.storage.workspace = imported.workspace;
       }
       engine = new ConversationEngine(); options.storage.create = false;
-      service = await createApplicationService(options,() => {},() => engine);
+      service = await createApplicationService(options,() => {},() => engine,undefined,driver);
     },
     close: async () => { await service.close(); await rm(root,{ recursive: true,force: true }); } };
 }
@@ -1387,5 +1388,49 @@ test('journal opt-out cancels a running response and retires its engine, includi
     await f.turn(session_id,'今天我做了什么？');
     assert.notEqual(f.engine().sessions[0]?.sessionId,original);
     assert.doesNotMatch(String(f.engine().turns[0]?.context),/Codex|Obsidian/);
+  } finally { await f.close(); }
+});
+
+test('only relevant and permitted turns get current desktop labels, never raw or stale data, even after restart',async()=>{
+  const signal = {app:'Codex',kind:'测试',subject:'语音',phase:'passed',source:'ax',web:false};
+  let sample:unknown, reads=0;
+  const f = await fixture({
+    currentTask: async () => { reads++; return sample; },
+    status:async()=>{throw Error('no takeover');}, execute:async()=>{throw Error('no actions');},endSession:async()=>{},
+  });
+  const task = () => ({now:signal,seenAt:Date.now(),before:{...signal,phase:'running'},sameWindow:true});
+  try {
+    const chat = (await f.call('session.create',{title:'现在'})).id;
+    const ask = async (text='我现在在干什么？') => {
+      await f.turn(chat,text);
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    const dir = await seedJournal(f.root,0);
+    const configure = (taskAwareness:boolean) => writeFile(join(dir,'config.json'),JSON.stringify({
+      enabled:true,trackApps:true,trackWebsites:false,learnFromActivity:true,taskAwareness,
+    }));
+    sample = task();
+    assert.doesNotMatch(await ask(),/本地近期任务线索|Codex约/);
+    await configure(true);
+    for (const text of ['今天的天气','不要记住，我现在在干什么','昨天我在做什么','不要看我的屏幕','忘记上句话']) {
+      assert.doesNotMatch(await ask(text),/本地近期任务线索/);
+    }
+    assert.equal(reads,0);
+    assert.match(await ask(),/同一窗口此前.*语音.*测试进行中.*语音.*测试显示成功/);
+    const prior = f.engine().sessions.at(-1)?.sessionId;
+    for (sample of [undefined,{...task(),now:{...signal,app:'恶意应用'}},{...task(),now:{...signal,web:true}},
+      {...task(),secret:'bad'}, {...task(),seenAt:Date.now()-50_000}, {...task(),seenAt:Date.now()+30_000}]) {
+      assert.doesNotMatch(await ask('我刚才在忙什么'),/本地近期任务线索|恶意应用|Codex约/);
+      assert.notEqual(f.engine().sessions.at(-1)?.sessionId,prior);
+    }
+    sample = task();
+    assert.match(await ask('这个报错怎么处理'),/语音.*测试显示成功/);
+    await f.restart();
+    await configure(false);
+    assert.doesNotMatch(await ask(),/本地近期任务线索/);
+    await configure(true);
+    assert.match(await ask('测试通过了吗'),/语音.*测试显示成功/);
+    await ask('忘记日报印象');
+    assert.doesNotMatch(await ask(),/本地近期任务线索/);
   } finally { await f.close(); }
 });

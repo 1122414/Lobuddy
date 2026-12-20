@@ -80,7 +80,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
         if (voice?.active && event.turn_id) voice.turnEvent(event.turn_id,event.kind,coordinator.turns.get(event.turn_id).output_text);
         publish(event);
       },
-      context: state => knowledge.prepare(state),
+      context: async state => knowledge.prepare(state,companion?.canObserve(state) ? await companion.journal.readTask(state,computerUse) : undefined),
       knowledge: (...args) => knowledge.tools(coordinator.approvals)(...args),
       configure: async (request, state, approve, signal, active) => {
         if (!configTool) throw Error('配置工具尚未连接');

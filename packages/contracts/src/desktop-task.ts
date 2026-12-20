@@ -1,0 +1,28 @@
+import { z } from 'zod';
+
+// Only these labels can leave Electron's private reader. No document name,
+// control text, coordinates, process ID or screenshot is part of this protocol.
+export const TaskAppSchema = z.enum([
+  'Codex','Cursor','VS Code','Xcode','IntelliJ IDEA','WebStorm','PyCharm','Android Studio','Zed','Windsurf','Antigravity','TRAE',
+  '终端','iTerm2','Warp','Ghostty','Docker','Postman','Obsidian','Notion','Typora','Bear','Craft',
+  'Figma','Sketch','Blender','Photoshop','Illustrator','Canva','剪映','Final Cut Pro','DaVinci Resolve','Premiere Pro',
+  'Pages','Word','Excel','PowerPoint','Keynote','Numbers','WPS','Zotero','明日方舟','Steam',
+  'GitHub','GitLab','MDN','Stack Overflow','arXiv','Hugging Face','维基百科','Google Scholar','PRTS',
+]);
+export type TaskApp = z.infer<typeof TaskAppSchema>;
+export const TaskSignalSchema = z.strictObject({
+  app: TaskAppSchema, web: z.boolean(),
+  kind: z.enum(['测试','构建','导出','调试','代码审阅','编辑代码','查资料','记录笔记','处理文档','界面设计','剪辑','设置','游戏','应用']),
+  subject: z.enum(['语音','界面布局','桌面交互','记忆','模型','性能','打包发布','版本管理','网络','数据存储','音频','视频','图片']).optional(),
+  phase: z.enum(['visible','running','failed','passed']),
+  source: z.enum(['window','ax','ocr']),
+});
+export type TaskSignal = z.infer<typeof TaskSignalSchema>;
+export const LiveTaskSchema = z.strictObject({
+  now: TaskSignalSchema,
+  seenAt: z.number().int().positive(),
+  // One change, not a trace of the user's desktop.
+  before: TaskSignalSchema.optional(),
+  sameWindow: z.boolean(),
+});
+export type LiveTask = z.infer<typeof LiveTaskSchema>;

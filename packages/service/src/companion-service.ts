@@ -56,7 +56,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
   });
   const growth = new GrowthService(dialogue,tasks.turns);
   const journal = new JournalMemory(dialogue,dataDir);
-  knowledge.journalContext = (state,admit) => journal.context(state,growth.allowed(state),admit);
+  knowledge.journalContext = (state,admit,task) => journal.context(state,growth.allowed(state),admit,task);
   const revokeJournal = async () => {
     for (const turn of journal.revoke()) await tasks.cancel(turn);
   };
@@ -274,6 +274,6 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     Object.assign(handlers,{ [method]: wrapped });
   }
   return { handlers, learning, dialogue, handoffs, companionship, projects, focus, appearance, themes, discovery, care, delivery, beforeStart, settled, start,
-    journal, deskCharacter: () => growth.portrait(),
+    journal, canObserve: (state:TurnState) => growth.allowed(state), deskCharacter: () => growth.portrait(),
     close: async () => { lifetime.abort(); if (timer) clearInterval(timer); focus.stop(); await discovery.close(); await learning.close(); } };
 }

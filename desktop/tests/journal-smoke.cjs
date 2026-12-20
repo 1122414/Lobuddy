@@ -10,7 +10,10 @@ const { tmpdir } = require('node:os');
 const { setTimeout:delay } = require('node:timers/promises');
 const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
 
+const live = process.argv.includes('--live-task');
 const answers = {
+  running:'窗口里有语音测试在跑。',
+  finished:'刚才还在跑的语音测试，已经显示通过了。',
   impression:'从上周常用 Figma 到这几天常用 Codex，Obsidian 倒是一直都在。我猜你挺在意把过程里的想法留下来。',
   day:'昨天 Codex 用了大约一小时，还花了二十分钟在 Obsidian 上。',
   empty:'这次没有引用日报。',
@@ -28,12 +31,14 @@ const server = createServer(async (req,res) => {
       report:content.includes('晚间复盘时间'), impression:content.includes('前一周') && content.includes('Figma'),
       evidence:content.includes('Codex约 1 小时') && content.includes('Obsidian约 20 分钟'),
       resumed:content.includes('早上好') && content.includes('晚上好'),
-      raw:content.includes('展览草稿 · 色板讨论') || content.includes('private.invalid'),
+      finished:/同一窗口此前.*语音.*测试进行中.*语音.*测试显示成功/.test(content),
+      running:content.includes('本地近期任务线索') && content.includes('测试进行中'),
+      raw:/DO_NOT_FORWARD_TITLES|private-project-209|voice\.ts/.test(content) || content.includes('展览草稿 · 色板讨论') || content.includes('private.invalid'),
     };
     calls.push(flags);
     const text = flags.report ? JSON.stringify({ headline:'今天在用 Codex 和 Obsidian。',summary:'下午的记录比较多。',
       insights:['今天用过开发工具。'],tomorrow_suggestions:[],closing_note:'明天见。' })
-      : flags.impression && flags.evidence ? answers.impression : flags.evidence ? answers.day : answers.empty;
+      : flags.finished ? answers.finished : flags.running ? answers.running : flags.impression && flags.evidence ? answers.impression : flags.evidence ? answers.day : answers.empty;
     const common = {id:'local-test-'+calls.length,model,created:Math.floor(Date.now()/1000)};
     const usage = { prompt_tokens:40,completion_tokens:20,total_tokens:60 };
     if (!stream) {
@@ -116,15 +121,16 @@ async function surface(app,name) {
     writeFileSync(join(data,'presence-config.json'),JSON.stringify({config:{
       proactiveCareEnabled:false,clipboardAssistEnabled:false,
     }}));
+    assert.ok(!pkg || !live,'Synthetic controls require the test bootstrap');
     const env = { HOME:root, TMPDIR:tmpdir(), PATH:pkg ? '/usr/bin:/bin' : process.env.PATH,
       LOBUDDY_DATA_DIR:data,LOBUDDY_WORKSPACE:workspace,LOBUDDY_DISABLE_UPDATE_CHECK:'1',
-      LOBUDDY_DISABLE_ACTIVITY_CAPTURE:'1',LOBUDDY_DISABLE_TYPING:'1',LLM_MODEL:'deepseek-chat',
+      LOBUDDY_DISABLE_ACTIVITY_CAPTURE:live ? '0' : '1',LOBUDDY_DISABLE_TYPING:'1',LLM_MODEL:'deepseek-chat',
       LLM_BASE_URL:'http://127.0.0.1:'+server.address().port,
       ...Object.fromEntries(SECRET_FIELDS.map(field => [field.toUpperCase(),'local-test-value'])),
     };
     const launch = async () => {
       const options = pkg ? {executablePath:join(pkg,'Contents/MacOS/Lobuddy'),args:['--user-data-dir='+join(root,'electron')]}
-        : {args:isolatedDesktopArgs(root,appPath)};
+        : {args:isolatedDesktopArgs(root,appPath,live ? require.resolve('./synthetic-window.cjs') : undefined)};
       app = await electron.launch({...options,cwd:root,env,args:[...options.args,'--use-mock-keychain']});
       // Keep the simulated end-of-day notice out of the host's notification center.
       await app.evaluate(({Notification})=>{ Notification.isSupported = ()=>false; });
@@ -219,6 +225,26 @@ async function surface(app,name) {
     await page.getByRole('button',{name:'记录设置',exact:true}).click();
     const check = page.getByRole('checkbox',{name:'从日报了解我'});
     assert.equal(await check.isChecked(),true);
+    const awareness = page.getByRole('checkbox',{name:/实时感知/});
+    assert.equal(await awareness.isChecked(),false);
+    if (live) {
+      stage = 'live task opt-in';
+      await awareness.click();
+      await page.waitForFunction(async () => (await window.lobuddy.dailyJournalStatus()).config.taskAwareness);
+      await page.getByRole('status').filter({hasText:'已保存'}).waitFor();
+      await snap(page,'awareness');
+      await page.getByRole('button',{name:'唤起快速聊天',exact:true}).click();
+      quick = await surface(app,'quick');
+      stage = 'voice test running';
+      await submit('我现在在干什么？',answers.running);
+      await app.evaluate(()=>{globalThis.lobuddyTestWindow.phase='All tests passed';});
+      stage = 'voice test passed';
+      await submit('测试通过了吗？',answers.finished);
+      await snap(quick,'task');
+      assert.equal(calls.at(-1).finished,true);
+      assert.ok(await app.evaluate(()=>globalThis.lobuddyTestWindow.reads >= 2 && globalThis.lobuddyTestWindow.actions === 0));
+      await quick.evaluate(()=>window.lobuddy.windowAction('hide'));
+    }
     await snap(page,'settings');
     stage = 'turn off journal';
     // Controlled input reflects the committed IPC result, not the optimistic click.
@@ -229,8 +255,9 @@ async function surface(app,name) {
     await page.getByRole('button',{name:'唤起快速聊天',exact:true}).click();
     stage = 'paused chat';
     quick = await surface(app,'quick');
-    await submit('我最近忙什么？',answers.empty);
-    assert.equal(calls.length,capacity ? 41 : 4);
+    await submit(live ? '我现在在干什么？' : '我最近忙什么？',answers.empty);
+    assert.equal((await page.evaluate(()=>window.lobuddy.dailyJournalStatus())).config.taskAwareness,false);
+    assert.equal(calls.length,(capacity ? 41 : 4)+(live ? 2 : 0));
     assert.ok(calls.every(c=>!c.raw));
     console.log('PASS isolated Electron journal • DSH, restart, quick chat, day, opt-out', {scheduled,packaged:Boolean(pkg),requests:calls.length});
   } catch(error) {

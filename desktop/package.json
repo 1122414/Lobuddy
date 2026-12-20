@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@lobuddy/contracts": "0.4.0",
+    "@lobuddy/domain": "0.4.0",
     "@lobuddy/service": "0.4.0",
     "@lobuddy/speech": "0.4.0",
     "lucide-react": "^1.77.0",

@@ -124,6 +124,7 @@ export interface WindowBounds {
 
 export interface ComputerObservation {
   frontApp: string;
+  windowTitle?: string;
   browserUrl?: string;
   browserTitle?: string;
   windowBounds?: WindowBounds;
@@ -297,13 +298,19 @@ export function formatObservationText(obs: ComputerObservation): string {
   return lines.join('\n');
 }
 
+export interface AxWindow {
+  windowTitle?: string;
+  windowBounds?: WindowBounds;
+  elements: ObservedUiElement[];
+}
+
 interface NativeMacBridge {
   preflightScreenCapture: () => boolean;
   isAccessibilityTrusted: () => boolean;
   isEscPressed: () => boolean;
   getMouseLocation: () => { x: number; y: number } | null;
   warpMouse?: (x: number, y: number) => void;
-  inspectAxWindow?: (pid: number) => { windowBounds?: WindowBounds; elements: ObservedUiElement[] };
+  inspectAxWindow?: (pid: number, readOnly?: boolean) => AxWindow;
   pressAxElement?: (elementId: number) => boolean;
   setAxElementValue?: (elementId: number, value: string) => boolean;
   releaseAxCache?: () => void;
@@ -347,6 +354,7 @@ function loadNativeMacBridge(): NativeMacBridge | null {
     const AXIsProcessTrusted = as.func('AXIsProcessTrusted', 'bool', []);
     const AXUIElementCreateApplication = as.func('AXUIElementCreateApplication', 'void *', ['int32']);
     const AXUIElementCopyAttributeValue = as.func('AXUIElementCopyAttributeValue', 'int32', ['void *', 'void *', '_Out_ void **']);
+    const AXUIElementSetMessagingTimeout = as.func('AXUIElementSetMessagingTimeout', 'int32', ['void *', 'float']);
     const AXUIElementPerformAction = as.func('AXUIElementPerformAction', 'int32', ['void *', 'void *']);
     const AXUIElementSetAttributeValue = as.func('AXUIElementSetAttributeValue', 'int32', ['void *', 'void *', 'void *']);
     const AXValueGetPoint = as.func('AXValueGetValue', 'bool', ['void *', 'int32', koffi.out(koffi.pointer(CGPoint))]);
@@ -474,30 +482,34 @@ function loadNativeMacBridge(): NativeMacBridge | null {
       }
     };
 
-    const inspectAxWindow = (pid: number): { windowBounds?: WindowBounds; elements: ObservedUiElement[] } => {
-      releaseAxCache();
+    const inspectAxWindow = (pid: number, readOnly = false): AxWindow => {
+      if (!readOnly) releaseAxCache();
       if (!pid || pid <= 0) return { elements: [] };
       const appEl = AXUIElementCreateApplication(pid);
       if (!appEl) return { elements: [] };
       try {
-        // Enable Chromium/Electron accessibility tree (Chrome, Arc, Edge, Cursor, VS Code)
-        const manualKey = makeCfStr('AXManualAccessibility');
-        const enhancedKey = makeCfStr('AXEnhancedUserInterface');
-        try {
-          const cfTruePtr = cf.symbol('kCFBooleanTrue', 'void *');
-          const cfTrue = cfTruePtr ? koffi.decode(cfTruePtr, 'void *') : null;
-          if (cfTrue) {
-            if (manualKey) AXUIElementSetAttributeValue(appEl, manualKey, cfTrue);
-            if (enhancedKey) AXUIElementSetAttributeValue(appEl, enhancedKey, cfTrue);
+        if (readOnly) {
+          AXUIElementSetMessagingTimeout(appEl, 0.10);
+        } else {
+          // Enable Chromium/Electron accessibility tree (Chrome, Arc, Edge, Cursor, VS Code)
+          const manualKey = makeCfStr('AXManualAccessibility');
+          const enhancedKey = makeCfStr('AXEnhancedUserInterface');
+          try {
+            const cfTruePtr = cf.symbol('kCFBooleanTrue', 'void *');
+            const cfTrue = cfTruePtr ? koffi.decode(cfTruePtr, 'void *') : null;
+            if (cfTrue) {
+              if (manualKey) AXUIElementSetAttributeValue(appEl, manualKey, cfTrue);
+              if (enhancedKey) AXUIElementSetAttributeValue(appEl, enhancedKey, cfTrue);
+            }
+          } catch {
+            // Ignore on native apps that don't support AXManualAccessibility
+          } finally {
+            if (manualKey) CFRelease(manualKey);
+            if (enhancedKey) CFRelease(enhancedKey);
           }
-        } catch {
-          // Ignore on native apps that don't support AXManualAccessibility
-        } finally {
-          if (manualKey) CFRelease(manualKey);
-          if (enhancedKey) CFRelease(enhancedKey);
         }
         let winRef = copyAxAttr(appEl, 'AXFocusedWindow');
-        if (!winRef) {
+        if (!winRef && !readOnly) {
           const winsRef = copyAxAttr(appEl, 'AXWindows');
           if (winsRef) {
             try {
@@ -512,12 +524,14 @@ function loadNativeMacBridge(): NativeMacBridge | null {
         }
         if (!winRef) return { elements: [] };
 
+        const windowTitle = readAxString(winRef,'AXTitle').slice(0,256);
         const windowBounds = readAxBounds(winRef) ?? undefined;
+        const deadline = readOnly ? performance.now() + 180 : Infinity;
         const elements: ObservedUiElement[] = [];
         const queue: Array<{ el: unknown; depth: number }> = [{ el: winRef, depth: 0 }];
         let visited = 0;
 
-        while (queue.length > 0 && visited < 450 && elements.length < 70) {
+        while (queue.length > 0 && visited < 450 && elements.length < 70 && performance.now() < deadline) {
           const item = queue.shift()!;
           visited += 1;
           try {
@@ -525,13 +539,14 @@ function loadNativeMacBridge(): NativeMacBridge | null {
             if (wantedRoles.has(role)) {
               const bounds = readAxBounds(item.el);
               if (bounds) {
-                const isSecRole = role === 'AXSecureTextField';
+                const isSecRole = role === 'AXSecureTextField' ||
+                  (role === 'AXTextField' && readAxString(item.el,'AXSubrole') === 'AXSecureTextField');
                 let title = '';
                 if (!isSecRole) {
                   title = readAxString(item.el, 'AXTitle')
                     || readAxString(item.el, 'AXDescription')
                     || readAxString(item.el, 'AXHelp')
-                    || (role === 'AXStaticText' || role === 'AXTextField' || role === 'AXTextArea' ? readAxString(item.el, 'AXValue') : '');
+                    || (role === 'AXStaticText' || (!readOnly && (role === 'AXTextField' || role === 'AXTextArea')) ? readAxString(item.el, 'AXValue') : '');
                 }
                 const cleanTitle = title.replace(/\s+/g, ' ').trim().slice(0, 80);
                 const secure = isSecureElement({ role, title: cleanTitle, secure: isSecRole });
@@ -539,7 +554,7 @@ function loadNativeMacBridge(): NativeMacBridge | null {
                 const useful = secure || role !== 'AXStaticText' || cleanTitle.length > 0;
                 if (useful) {
                   const nextId = elements.length + 1;
-                  if (!secure) {
+                  if (!readOnly && !secure) {
                     retainedAxElements.set(nextId, CFRetain(item.el));
                   }
                   elements.push({
@@ -582,7 +597,7 @@ function loadNativeMacBridge(): NativeMacBridge | null {
           const leftover = queue.shift()!;
           CFRelease(leftover.el);
         }
-        return { windowBounds, elements };
+        return { windowBounds, elements, windowTitle };
       } catch {
         return { elements: [] };
       } finally {
@@ -701,7 +716,13 @@ function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-async function queryFrontAppInfo(): Promise<{ name: string; pid: number }> {
+export function readOnlyAxWindow(pid:number):AxWindow | undefined {
+  const native = loadNativeMacBridge();
+  if (!native?.isAccessibilityTrusted()) return;
+  return native.inspectAxWindow?.(pid,true);
+}
+
+export async function queryFrontAppInfo(): Promise<{ name: string; pid: number }> {
   if (process.platform !== 'darwin') return { name: '', pid: 0 };
   try {
     const { stdout: asnRaw } = await execFileAsync('/usr/bin/lsappinfo', ['front'], { timeout: 1500 });
@@ -844,6 +865,8 @@ async function captureScreenJpeg(
 
 export interface ComputerUseControllerOptions {
   dataDir: string;
+  currentTask?: () => Promise<unknown>;
+  onObserved?: (obs:ComputerObservation,pid:number) => Promise<void>;
   getCompanionName?: () => string;
   getPetIconDataUrl?: () => Promise<string | null>;
   getScreenSize?: () => { width: number; height: number };
@@ -915,6 +938,9 @@ export class ComputerUseController {
     writeFileSync(tmp, JSON.stringify(this.config, null, 2), { mode: 0o600 });
     renameSync(tmp, this.configFile);
   }
+
+  get blockedApps() { return this.config.blockedApps; }
+  get canReadControls() { return this.config.enabled && Boolean(this.native?.isAccessibilityTrusted()); }
 
   getPermissions(): ComputerUsePermissions {
     const platformSupported = process.platform === 'darwin';
@@ -1053,7 +1079,7 @@ export class ComputerUseController {
     return queryFrontAppInfo();
   }
 
-  private async observeCurrent(includeImage: boolean): Promise<{ ok: true; obs: ComputerObservation } | { ok: false; blocked: boolean; text: string; frontApp: string }> {
+  private async observeCurrent(includeImage: boolean): Promise<{ ok: true; obs: ComputerObservation; pid:number } | { ok: false; blocked: boolean; text: string; frontApp: string }> {
     const front = await this.readFrontAppWithPid();
     const frontApp = front.name;
     if (isAppBlocked(frontApp, this.config.blockedApps)) {
@@ -1086,6 +1112,7 @@ export class ComputerUseController {
     // Extract AXUIElement tree + active window bounds directly in-process via koffi (no System Events Automation needed!)
     let elements: ObservedUiElement[] = [];
     let windowBounds: WindowBounds | undefined;
+    let windowTitle: string | undefined;
     if (this.options.probeAxElements) {
       elements = await this.options.probeAxElements();
       windowBounds = await this.options.probeWindowBounds?.();
@@ -1093,6 +1120,7 @@ export class ComputerUseController {
       const inspected = this.native.inspectAxWindow(front.pid);
       elements = inspected.elements;
       windowBounds = inspected.windowBounds;
+      windowTitle = inspected.windowTitle;
     }
     this.lastElements = elements;
 
@@ -1122,7 +1150,7 @@ export class ComputerUseController {
     });
 
     const obs: ComputerObservation = {
-      frontApp,
+      frontApp, windowTitle,
       ...(browserUrl ? { browserUrl } : {}),
       ...(browserTitle ? { browserTitle } : {}),
       ...(windowBounds ? { windowBounds } : {}),
@@ -1135,7 +1163,7 @@ export class ComputerUseController {
       ...(image ? { image: { dataBase64: image.dataBase64, mediaType: image.mediaType } } : {}),
       ...(note ? { note } : {}),
     };
-    return { ok: true, obs };
+    return { ok: true, obs, pid:front.pid };
   }
 
   async execute(input: ComputerUseActionInput): Promise<ComputerUseExecuteResponse> {
@@ -1175,6 +1203,9 @@ export class ComputerUseController {
         if (!res.ok) return { ok: false, blocked: res.blocked, frontApp: res.frontApp, text: res.text };
         const tookOver = checkTakeover();
         if (tookOver) return tookOver;
+        await this.options.onObserved?.(res.obs,res.pid).catch(() => undefined);
+        const interrupted = checkTakeover();
+        if (interrupted) return interrupted;
         return {
           ok: true,
           frontApp: res.obs.frontApp,
@@ -1486,6 +1517,8 @@ export class ComputerUseController {
         try {
           if (msg.method === 'status') {
             port.postMessage({ id, ok: true, result: this.getSnapshot() });
+          } else if (msg.method === 'currentTask') {
+            port.postMessage({ id, ok: true, result: await this.options.currentTask?.() });
           } else if (msg.method === 'execute') {
             const result = await this.execute(msg.params as ComputerUseActionInput);
             port.postMessage({ id, ok: true, result });

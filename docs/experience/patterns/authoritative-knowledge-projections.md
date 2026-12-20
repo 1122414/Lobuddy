@@ -1,5 +1,23 @@
 # Keep authoritative knowledge separate from its projections
 
+## Live task evidence (2026-12-20)
+
+“刚才” is about a short-lived observation. A day of app totals cannot establish it. The journal and live tasks use the same opt-out and engine retirement logic. `TaskObserver` keeps one previous change and a local salted scope token. Opening the chat preserves the last external observation for at most 45 seconds. No title, URL, AX handle or pixels cross the private task port. An approved computer action still has its own separate permission and observation path.
+
+[Freefall’s change gate](https://github.com/walidboulanouar/freefall/blob/v0.3.0/app/Sources/FreefallClient/FrameGate.swift) and [target resolution](https://github.com/walidboulanouar/freefall/blob/v0.3.0/src/freefall/live/resolve.py) informed this design. Here the background worker reads accessibility information with a time budget. It never asks for screenshots. Approved OCR can supplement a missing label. Apps can omit controls, and visible status text alone cannot prove user intent or completed work.
+
+| ID / priority | Problem and evidence | Before | Handling | Expected after | Risks | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| D1 / high | A synthetic expired desktop observation reached the daily question matcher in `JournalMemory`. | Observed a full day’s totals for “我刚才在忙什么”. | Resolve current questions separately and bind only freshly admitted labels. | Normal chat, expiry or withdrawal retire the derived context. | Stale claims without the change. A switch to chat lasting over 45 seconds can lose useful detail. | Verified with isolated inputs. |
+| D2 / high | A quoted test line on a PR page and “测试失败的例子” looked like terminal results. | Observed both errors in `task-observer.test.cjs`. | Exclude web results, filter ambiguous labels and recheck tab, process and permissions. | A PR can be identified as review without claiming tests ran. | False results otherwise. Omits genuine web CI results. | Verified with synthetic controls. |
+| D3 / high | The control driver retains AX handles by index and can enable Chromium accessibility. | Code inspection predicts a passive scan could disturb an approved action if both shared a cache. | Use an independent read-only worker and never retain its action handles. | Consent, foreground and security checks precede projection. | Shared handles could target the wrong control. Some apps expose little to a read-only client. | Verified in source and fixtures. Real app coverage pending. |
+
+| ID | Test and steps | Before | Expected after | Observed | Status |
+| --- | --- | --- | --- | --- | --- |
+| D1 | `packages/service/src/application.test.ts` test “only relevant and permitted” with expiry, opt-out, restart, invalid payloads and forgetting. | Observed stale daily fallback. | No daily substitution or stale assistant history. | All assertions passed. | Passed |
+| D2 | `node --test desktop/tests/task-observer.test.cjs` after build. Simulate a PR, negative examples, overlapping reads, a PID switch, secure fields and approved OCR. | Observed false results in two cases. | Drop uncertain results and late reads. | All five tests passed. | Passed |
+| D1, D3 | `node desktop/tests/journal-smoke.cjs --live-task` after build. Open quick chat with synthetic controls and exercise the checkbox. | Predicted no task data in older builds. | Only the relevant labels reach the existing engine. | Six loopback requests including a report. Two live answers, no raw title, zero native actions. | Passed once. No paid inference or third-party AX claims. |
+
 ## Daily evidence without manual feedback (2026-12-17)
 
 When a report exists but a new chat recalls only settings or explicit preferences, inspect the evidence actually sent to the engine. `activity.review` covers internal sessions and tasks. The desktop separately stores dated application and browser durations. Asking the user to rate an interaction misses days on which they never chatted.

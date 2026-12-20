@@ -1,5 +1,6 @@
-import { localTimestamp, type JournalPolicy, type TurnState } from '@lobuddy/contracts';
-import { dayFacts, journalQuestion, localDayDelta, reflectJournal, type ActivityDay, type JournalQuestion } from '@lobuddy/domain';
+import { LiveTaskSchema, type LiveTask, localTimestamp, type JournalPolicy, type TurnState } from '@lobuddy/contracts';
+import { asksAboutDesktop, describeLiveTask, dayFacts, journalQuestion, localDayDelta, reflectJournal, type ActivityDay, type JournalQuestion } from '@lobuddy/domain';
+import type { ComputerUseDriver } from '../tools/computer-use.js';
 import type { CompanionDialogue } from '../companion/dialogue.js';
 import { dateBefore, JournalSource } from './journal-source.js';
 
@@ -47,6 +48,7 @@ export class JournalMemory {
   private readonly source:JournalSource;
   private last?:{session:string; today:string; request:Question; until:number};
   private readonly active = new Set<string>();
+  private revision = 0;
   constructor(private readonly dialogue:CompanionDialogue,dataDir:string) {
     this.source = new JournalSource(dataDir);
   }
@@ -112,7 +114,30 @@ export class JournalMemory {
     return `\n电脑日报（本地日期 ${today}，当天记录可能未结束）\n${evidence}\n${advice}只看到了使用时长，未看到屏幕内容或成果。多日规律是可以修正的猜测，不能推断职业、动机、情绪或效率。用户的更正和当前要求优先。用一两句自然表达，不要提议保存、请用户确认、打分或填表。\n`;
   }
 
-  context(state:TurnState,allowed:boolean,admit:(value:string)=>boolean):string {
+  private allowsTask(state:TurnState) {
+    if (state.lane !== 'foreground' || state.image_id || state.delegation_id || state.workflow_version ||
+        Object.keys(state.workflow_input).length || !asksAboutDesktop(state.input_text)) return;
+    const policy = this.policy();
+    if (policy?.trackApps && policy.taskAwareness && localTimestamp().slice(0,10) > (policy.ignoreThrough ?? '')) return policy;
+  }
+
+  async readTask(state:TurnState,driver?:ComputerUseDriver):Promise<LiveTask | undefined> {
+    if (!driver?.currentTask || !this.allowsTask(state)) return;
+    const revision = this.revision;
+    try {
+      const result = LiveTaskSchema.safeParse(await driver.currentTask());
+      if (revision === this.revision && result.success) return result.data;
+    } catch { /* A slow or unavailable desktop reader cannot interrupt the conversation. */ }
+  }
+
+  private live(state:TurnState,task:LiveTask) {
+    const policy = this.allowsTask(state);
+    if (!policy || (!policy.trackWebsites && (task.now.web || task.before?.web))) return '';
+    const content = describeLiveTask(task,Date.now());
+    return content && !this.blocked(content) ? '\n'+content+'\n' : '';
+  }
+
+  context(state:TurnState,allowed:boolean,admit:(value:string)=>boolean,task?:LiveTask):string {
     if (state.lane !== 'foreground') return '';
     const today = localTimestamp().slice(0,10), text = state.input_text.trim();
     const previous = this.last;
@@ -125,15 +150,16 @@ export class JournalMemory {
       return admit(done) ? done : '';
     }
     const linked = previous?.session === state.session_id && previous.today === today && previous.until > Date.now();
-    const request = allowed && chat ? question(text,today,linked ? previous.request : undefined) : undefined;
-    const value = request ? this.describe(request,today) : '';
+    const realtime = allowed && chat && asksAboutDesktop(text);
+    const request = allowed && chat && !realtime ? question(text,today,linked ? previous.request : undefined) : undefined;
+    const value = realtime && task ? this.live(state,task) : request ? this.describe(request,today) : '';
     const accepted = value && admit(value) ? value : '';
     this.gateway.bindJournal(state.session_id,state.turn_id,accepted);
-    if (accepted && request) {
+    if (accepted) {
       this.active.add(state.turn_id);
       // Only keep the question type, never raw evidence or conversation. A short
       // follow-up re-reads the exact same sources under the current policy.
-      if (request.intent === 'activities' || request.intent === 'identity') {
+      if (!task && request && (request.intent === 'activities' || request.intent === 'identity')) {
         this.last = {session:state.session_id,today,request,until:Date.now()+15*60_000};
       }
     }
@@ -148,6 +174,7 @@ export class JournalMemory {
     this.gateway.releaseJournalSession(session);
   }
   revoke():string[] {
+    ++this.revision;
     this.last = undefined;
     this.source.clear();
     this.gateway.revokeJournal();
