@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetDockState, PetPresenceState, PetRoamState, PetTypingState, RestReminderEvent } from '../../shared/desktop-api';
+import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetDockState, PetPresenceState, PetRoamState, PetStageCue, PetTypingState, RestReminderEvent } from '../../shared/desktop-api';
 import type { CourtyardView } from '../../shared/courtyard';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
@@ -11,7 +11,19 @@ ipcRenderer.on('quick:open', (_event, compact: boolean) => {
   quickListeners.forEach(listener => listener(compact));
 });
 
+let currentStage:PetStageCue|undefined;
+const stageListeners=new Set<(cue:PetStageCue)=>void>();
+ipcRenderer.on('pet:stage',(_event,cue:PetStageCue)=>{
+  currentStage=cue;
+  stageListeners.forEach(listener=>listener(cue));
+});
+
 const api: DesktopAPI = {
+  onPetStage: listener=>{
+    stageListeners.add(listener);
+    if(currentStage) listener(currentStage);
+    return ()=>{ stageListeners.delete(listener); };
+  },
   onQuickOpen: listener => {
     quickListeners.add(listener);
     if (compactQuick !== undefined) listener(compactQuick);

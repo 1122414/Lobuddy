@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { CompanionPreferences } from '../../../shared/desktop-protocol';
 import type { PetRoamState, PetTypingIntensity } from '../../../shared/desktop-api';
 import { KEYBOARD_KEYS, keyAccent, keyboardPose, type KeyboardInput } from '../petKeyboard';
-import { isCodex8x11Atlas, readModelPreference, readPetAtlasConfig, subscribeUiPrefs, type PetAtlasConfig } from '../theme';
+import { usePastime } from '../usePastime';
+import { isCodex8x11Atlas, readModelPreference, readPastimePreference, readPetAtlasConfig, subscribeUiPrefs, type PetAtlasConfig } from '../theme';
 import type { Pose } from '../pet3d/stage';
 
 export type PetActivity = 'quiet' | 'listening' | 'thinking' | 'speaking' | 'executing' | 'approval' | 'error';
@@ -524,20 +525,25 @@ export function PetSprite({
 
 
 interface BodyProps extends Pose {
+  autonomous?: boolean;
   preferences: CompanionPreferences;
   atlasOverride?: PetAtlasConfig;
 }
 
-export function PetBody({preferences,atlasOverride,...pose}:BodyProps) {
+export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps) {
+  const [pastimes,setPastimes]=useState(readPastimePreference);
+  const idle=usePastime(autonomous!==undefined && pastimes && preferences.sprite!=='custom', !autonomous);
+  const frame=pose.pastime ?? idle;
   const [useModel,setUseModel]=useState(readModelPreference);
   const [failed,setFailed]=useState(false);
   const [ready,setReady]=useState(false);
   const canvas=useRef<HTMLCanvasElement>(null);
   const latest=useRef(pose);
-  latest.current=pose;
+  latest.current={...pose,pastime:frame};
   const classic=preferences.sprite==='skadi';
   const model=useModel && preferences.sprite!=='custom' && !failed;
   useEffect(()=>subscribeUiPrefs(()=>{
+    setPastimes(readPastimePreference());
     const enabled=readModelPreference();
     if (!enabled) setFailed(false);
     setUseModel(enabled);
@@ -555,10 +561,22 @@ export function PetBody({preferences,atlasOverride,...pose}:BodyProps) {
   },[classic,model]);
   const scale=preferences.scale ?? 1;
   const active=model && ready;
-  return <span className="pet-body" data-renderer={active?'model':failed?'fallback':'atlas'}
+  return <span className="pet-body" data-pastime={frame?.scene} data-renderer={active?'model':failed?'fallback':'atlas'}
     style={{width:144*scale,height:156*scale}}>
     {!active && <PetSprite preferences={preferences} activity={pose.activity} facing={pose.facing} roaming={pose.roaming}
       typingIntensity={pose.keyboard.active?pose.keyboard.intensity:'idle'} atlasOverride={atlasOverride} />}
+    {!active && frame && ['fold','launch','watch','read'].includes(frame.scene) &&
+      <svg className="atlas-pastime" viewBox="0 0 56 34" aria-hidden="true" stroke="#473046" strokeWidth="1.4" strokeLinejoin="round">
+        {frame.scene==='read' ? <>
+          <path d="M28 9Q16 3 2 4L4 29Q18 28 28 32Q40 28 52 29L54 4Q40 3 28 9Z" fill="#497784" />
+          <path d="M28 9V31M34 26l1 7" stroke="#f5c467" strokeWidth="3"/>
+          <path d="m39 11 2 4 5 1-5 2-2 4-1-4-4-2 4-1Z" fill="#fff2ad" />
+        </> : <>
+          <path d="M8 24 28 4 47 24Z" fill="#fff1c3"/>
+          <path d="m1 13 27 7 27-7-11 16H12Z" fill="#f8c777"/>
+          <path d="m12 29 16-9 16 9" fill="#eb965c"/>
+        </>}
+      </svg>}
     {model && <canvas ref={canvas} className="pet-model" role="img" aria-label="浊蒂" aria-hidden={!active}
       style={{opacity:ready?preferences.opacity ?? 1:0}} />}
     <PetDeskKeyboard {...pose.keyboard} effectsOnly={active} scale={scale}

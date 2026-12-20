@@ -143,6 +143,8 @@ const DEFAULT_TYPING_STATE: PetTypingState = {
 export function PetSurface() {
   const state = useCompanion();
   const presence = usePetPresence();
+  const [paused,setPaused]=useState(true);
+  useEffect(()=>window.lobuddy?.onPetStage?.(cue=>setPaused(cue.paused)),[]);
   const quietWork = Boolean(presence?.quietWork);
   const delivery = useNotificationBubble();
 
@@ -222,15 +224,14 @@ export function PetSurface() {
     let alive = true;
     const stop = window.lobuddy?.onPetRoam(next => {
       setRoamState(next);
-      const shouldSpeak = next.phase === 'peeking' || next.phase === 'musing';
-      if (quietWork || !shouldSpeak || Date.now() - lastCuriosityAt.current < 16_000) return;
+      // Walking and musing have their own gestures. Keep words for a real visit.
+      if (paused || quietWork || next.phase !== 'peeking' || !next.targetApp ||
+          (lastCuriosityAt.current && Date.now()-lastCuriosityAt.current < 300_000)) return;
       lastCuriosityAt.current = Date.now();
-      const kind = next.momentKind ?? (next.phase === 'peeking' ? 'app_peek' : 'idle_musing');
       const targetApp = next.targetApp;
       const recent = recentReactions.current.slice(-4);
       void request('companion.chatter', {
-        kind,
-        ...(targetApp ? { app_name: targetApp } : {}),
+        kind: 'app_peek', app_name: targetApp,
         recent_lines: recent,
       })
         .then(res => {
@@ -238,14 +239,12 @@ export function PetSurface() {
         })
         .catch(() => {
           if (!alive) return;
-          const fallback = targetApp
-            ? pickAppCuriosityLine(targetApp, personaRef.current, recentReactions.current)
-            : pickReaction('poke', personaRef.current, recentReactions.current);
+          const fallback = pickAppCuriosityLine(targetApp, personaRef.current, recentReactions.current);
           showTransientBubble(fallback, 4400, null);
         });
     });
     return () => { alive = false; stop?.(); };
-  }, [quietWork]);
+  }, [quietWork,paused]);
 
   useEffect(() => {
     let alive = true;
@@ -525,6 +524,10 @@ export function PetSurface() {
   const isRichCard = !!offer || hasButlerCard || (hasOfficialBubble && (isBriefingNotice || hasFooterControls || bubbleText.length > 34 || Boolean(delivery)));
   const displayActivity: PetActivity = state.activity === 'quiet' && reactionAnim ? reactionAnim : state.activity;
 
+  const sleepy=presence?.mood==='sleepy';
+  const autonomous=state.ready && !paused && !bubbleVisible && !isEdgePeeking && !isDragging && !hovered &&
+    !quietWork && !typingActive && !sleepy && state.focus.state!=='focusing' && displayActivity==='quiet' &&
+    (effectiveRoam==='idle' || effectiveRoam==='musing');
   const openDailyReportFromCard = (entry: DailyReportEntry) => {
     markDailyReportSeen(entry.day);
     setPendingDailyReport(null);
@@ -800,10 +803,10 @@ export function PetSurface() {
         >
           <PetBody preferences={state.preferences} activity={displayActivity}
             roaming={effectiveRoam} facing={effectiveFacing} dragging={isDragging} peek={isEdgePeeking}
-            sleepy={presence?.mood==='sleepy' || presence?.circadian==='late_night'} pat={pat}
+            sleepy={sleepy} pat={pat} autonomous={autonomous}
             focus={quietWork || state.focus.state==='focusing'}
             keyboard={{ ...typingState, active:typingActive, intensity:effectiveTypingIntensity }} />
-          {(presence?.mood === 'sleepy' || presence?.circadian === 'late_night') && !typingActive && <span className="pet-sleep-mark" aria-hidden="true">zZ</span>}
+          {sleepy && !typingActive && <span className="pet-sleep-mark" aria-hidden="true">zZ</span>}
         </button>
 
         {hovered && !drag.current && (

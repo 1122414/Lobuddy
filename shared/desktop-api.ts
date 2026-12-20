@@ -49,6 +49,7 @@ export interface PetPresenceState {
   updatedAt: string;
 }
 export type PetPresenceHandoff = { kind: 'work'; text:string } | { kind: 'text'; text: string } | { kind: 'image'; base64Data: string };
+export interface PetStageCue { paused: boolean }
 export interface PetDockState {
   edge: PetDockEdge;
 }
@@ -242,6 +243,7 @@ export interface DesktopAPI {
   voicePermission(): Promise<boolean>;
   pickSource(options: Omit<SourceShare, "kind" | "locator" | "text">): Promise<SourceView | null>;
   windowAction(action: WindowAction, handoffToken?: string): Promise<void>;
+  onPetStage(listener: (cue: PetStageCue) => void): () => void;
   onQuickOpen(listener: (compact: boolean) => void): () => void;
   fitQuick(layout: QuickLayout): Promise<void>;
   windowStatus(): Promise<WindowStatus>;

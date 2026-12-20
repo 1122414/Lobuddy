@@ -966,3 +966,20 @@
 @media (prefers-reduced-motion: reduce) {
   .pet-body .pet-keyboard-prop, .pet-body .pet-keyboard-prop * { animation: none; }
 }
+
+.pet-idle-choice { display:flex; gap:8px; align-items:center; font-size:13px; }
+.pet-idle-choice input { accent-color:var(--accent); }
+.atlas-pastime {
+  position:absolute;
+  left:33%;
+  bottom:14%;
+  width:34%;
+  pointer-events:none;
+}
+[data-pastime="watch"] .atlas-pastime { left:77%; bottom:0; width:22%; }
+[data-pastime="launch"] .atlas-pastime { animation:pet-boat-settle 4.5s ease-in-out both; }
+@keyframes pet-boat-settle {
+  from { left:33%; bottom:14%; }
+  48% { bottom:20%; }
+  to { left:77%; bottom:0; width:22%; }
+}

@@ -235,6 +235,15 @@ export const DEFAULT_INTENSITY = 0.8;
 
 const UI_PREFS_KEY = 'lobuddy-ui-prefs-v1';
 const ATLAS_PREFS_KEY = 'lobuddy-pet-atlas-v1';
+const PASTIME_PREF_KEY = 'lobuddy-pet-pastime';
+export function readPastimePreference() {
+  try { return localStorage.getItem(PASTIME_PREF_KEY) !== 'off'; }
+  catch { return true; }
+}
+export function setPastimePreference(enabled:boolean) {
+  localStorage.setItem(PASTIME_PREF_KEY,enabled?'on':'off');
+  window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
+}
 const BODY_PREF_KEY = 'lobuddy-pet-body-v1';
 export function readModelPreference() {
   try { return localStorage.getItem(BODY_PREF_KEY) !== 'atlas'; }
@@ -302,7 +311,7 @@ export function writePetAtlasConfig(imageId: string, config: Partial<PetAtlasCon
 
 export function subscribeUiPrefs(listener: () => void): () => void {
   const onStorage = (event: StorageEvent) => {
-    if (!event.key || event.key === UI_PREFS_KEY || event.key === ATLAS_PREFS_KEY || event.key === BODY_PREF_KEY) listener();
+    if (!event.key || event.key === UI_PREFS_KEY || event.key === ATLAS_PREFS_KEY || event.key === BODY_PREF_KEY || event.key === PASTIME_PREF_KEY) listener();
   };
   const onCustom = () => listener();
   window.addEventListener('storage', onStorage);

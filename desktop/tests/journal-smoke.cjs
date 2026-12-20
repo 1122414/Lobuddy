@@ -150,6 +150,18 @@ async function surface(app,name) {
     };
     stage = 'report, no conversation';
     let page = await launch();
+    if (process.argv.includes('--pet-life')) {
+      stage='pet life';
+      const restart=async()=>{
+        await app.close(); app=undefined;
+        page=await launch();
+        return {app,page};
+      };
+      await require('./pastime-checks.cjs')({app,page,preview,surface,restart});
+      assert.equal(calls.length,0);
+      console.log('PASS native pet pastimes across interruptions and restart, zero model calls');
+      return;
+    }
     if (process.argv.includes('--pet-model')) {
       stage = 'pet model';
       await require('./model-checks.cjs')({app,page,preview,surface,root});

@@ -5,6 +5,8 @@ import type { KeyboardInput } from '../petKeyboard';
 import { atlasColors, batchPaintedParts, joint, sculptor } from './sculpt';
 import { makeHead } from './head';
 import { makeBody } from './body';
+import { makePastimes } from './pastimes';
+import type { PastimeFrame } from '../pastime';
 import { makeKeyboard } from './keyboard';
 
 export interface Pose {
@@ -18,6 +20,7 @@ export interface Pose {
   peek?: boolean;
   turn?: number;
   pat?: number;
+  pastime?: PastimeFrame;
 }
 
 function disposeScene(scene:T.Scene) {
@@ -58,6 +61,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   const {arms,legs,chest,cape}=makeBody(actor,tools,palette);
   batchPaintedParts(actor);
   const type=makeKeyboard(scene,tools);
+  const life=makePastimes(scene,tools);
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   const hands=[new T.Vector3(-30,46,10),new T.Vector3(30,46,10)];
   const target=new T.Vector3(),inverse=new T.Quaternion();
@@ -119,6 +123,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     const joy=calm?0:Math.max(0,1-(t-patAt)/1.25);
     const snuggle=Math.min(1,joy*2.5);
     const damp=(v:number,dest:number,rate=9)=>calm?dest:T.MathUtils.damp(v,dest,rate,dt);
+    const hobby=life(calm || typing || drag || !quiet ? undefined : s.pastime,t,dt);
     const {sin,PI}=Math;
     stride=damp(stride,walking?1:0);
     lift=damp(lift,drag?1:0,17);
@@ -127,13 +132,13 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     const bob=typing ? Math.sin(t*pace)*.86 : 0;
     const breath=calm?0:sin(t*2.22)*1.08;
     const look=hover&&!calm;
-    gazeX=damp(gazeX,look?x:typing?sin(t*4)*.4:thinking?-.72:peek?dir:sin(t*.73)*.18,15);
-    gazeY=damp(gazeY,look?y:typing?.9:thinking?-.9:listening?-.35:0,15);
+    gazeX=damp(gazeX,hobby?hobby.x:look?x:typing?sin(t*4)*.4:thinking?-.72:peek?dir:sin(t*.73)*.18,15);
+    gazeY=damp(gazeY,hobby?hobby.y:look?y:typing?.9:thinking?-.9:listening?-.35:0,15);
     const nod=calm?0:.022*sin(t*1.68);
     const oldYaw=yaw;
     yaw=damp(yaw,typing?gazeX*.09:look?gazeX*.53:peek?dir*.45:thinking?-.19:gazeX*.23+nod,6.4);
     pitch=damp(pitch,.03+gazeY*.22+drowse*.42+.12*snuggle+(typing?bob*.023:nod*.4));
-    tilt=damp(tilt,(look?-.19*gazeX:alert?.11:listening?-.16:thinking?.1:nod)+.08*lift+snuggle*.14-drowse*.17);
+    tilt=damp(tilt,(hobby?hobby.tilt:look?-.19*gazeX:alert?.11:listening?-.16:thinking?.1:nod)+.08*lift+snuggle*.14-drowse*.17);
     lean=damp(lean,typing ? 0 : walking?dir*.73:look?gazeX*.19:-.065,7);
     sway=damp(sway,(oldYaw-yaw)*5,5);
     actor.rotation.set(0,lean+(s.turn ?? 0),.07*lift+.028*stride*sin(t*8));
@@ -153,8 +158,8 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
       const d=i===0?-1:1;
       const step=sin(t*8+PI*i)*stride;
       legs[i].rotation.set(step*.69-lift*(.32+.12*d*sin(t*6)),d*.09,d*(.07+.14*lift+.1*snuggle));
-      if (typing) {
-        target.copy(palms[i]).applyQuaternion(inverse.copy(actor.quaternion).invert());
+      if (typing || hobby?.hands) {
+        target.copy(hobby?.hands?.[i] ?? palms[i]).applyQuaternion(inverse.copy(actor.quaternion).invert());
         target.y-=actor.position.y+chest.position.y;
       } else {
         target.set(d*34,40+breath+5*Math.abs(step),14+step*20);

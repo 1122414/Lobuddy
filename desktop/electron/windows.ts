@@ -2,7 +2,7 @@ import { app, BrowserWindow, clipboard, powerMonitor, globalShortcut, Menu, nati
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TaskFocus,TaskResult,TaskSupport,CompanionPreferences } from '../../shared/desktop-protocol';
-import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, QuickLayout, WindowAction, WindowStatus } from '../../shared/desktop-api';
+import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, PetStageCue, QuickLayout, WindowAction, WindowStatus } from '../../shared/desktop-api';
 import { clampWindow, quickBounds, resolvePetEdgeDock, type Rect } from './geometry';
 import { Courtyard } from './courtyard';
 import type { TaskObserver } from './task-observer';
@@ -243,6 +243,12 @@ export class Windows {
   broadcast(channel: string, value: unknown) {
     for (const window of this.windows.values()) if (!window.isDestroyed()) window.webContents.send(channel, value);
   }
+  private emitPetStage(quickVisible?:boolean) {
+    const pet=this.windows.get('pet'), quick=this.windows.get('quick');
+    if (!pet || pet.isDestroyed() || pet.webContents.getURL()!==windowURL('pet')) return;
+    const paused=this.interruptions.size>0 || (quickVisible ?? Boolean(quick && !quick.isDestroyed() && quick.isVisible()));
+    pet.webContents.send('pet:stage',{paused} satisfies PetStageCue);
+  }
   private positionQuick() {
     const quick = this.windows.get('quick'), pet = this.windows.get('pet');
     if (quick && !quick.isDestroyed() && pet && !pet.isDestroyed()) {
@@ -271,6 +277,7 @@ export class Windows {
         }
         if (compact) window.showInactive();
         else { window.show(); window.focus(); }
+        if (surface==='quick') this.emitPetStage(true);
       }
       return window;
     }
@@ -312,16 +319,25 @@ export class Windows {
     window.webContents.on('did-start-loading', () => { if (pet) this.petAcceptsOffers = false; if (loaded) { void this.service.denyApprovals(); endVoice(); } });
     window.webContents.on('did-finish-load', () => {
       loaded = true;
+      if (pet) this.emitPetStage();
       if (surface === 'quick') owned.webContents.send('quick:open', this.quickLayout !== 'reader');
     });
     window.webContents.on('render-process-gone', () => { void this.service.denyApprovals(); endVoice(); });
     if (!pet) window.on('focus', () => { void this.service.request('companionship.trigger', { event: 'app_returned' }, crypto.randomUUID()).catch(() => undefined); });
     window.on('close', () => { endVoice(); void this.service.denyApprovals(); if (pet) this.savePosition(); });
     window.on('closed', () => { this.windows.delete(surface); });
+    if (surface === 'quick') {
+      // A native hide callback can run before isVisible() flips on macOS.
+      window.on('show',()=>this.emitPetStage(true));
+      window.on('hide',()=>this.emitPetStage(false));
+      window.on('closed',()=>this.emitPetStage(false));
+    }
     window.once('ready-to-show', () => {
       if (pet) { owned.showInactive(); this.emitDockState(); void this.refresh(); }
       else if (surface === 'quick' && this.quickLayout !== 'reader') owned.showInactive();
       else owned.show();
+      // On macOS showInactive may not emit "show" for the first presentation.
+      if (surface==='quick') this.emitPetStage(true);
     });
     if (pet) { window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); window.setIgnoreMouseEvents(true, { forward: true }); }
     void window.loadURL(windowURL(surface));
@@ -331,6 +347,11 @@ export class Windows {
     if (this.trusted(event) !== 'pet' || typeof interactive !== 'boolean') throw Error('Invalid hit test');
     this.windows.get('pet')!.setIgnoreMouseEvents(!interactive, { forward: true });
   }
+  private hide(surface: Surface) {
+    this.windows.get(surface)?.hide();
+    // A non-activating macOS panel need not emit a hide event.
+    if (surface==='quick') this.emitPetStage(false);
+  }
   action(event: Electron.IpcMainInvokeEvent, action: WindowAction) {
     const surface = this.trusted(event);
     switch (action) {
@@ -338,14 +359,14 @@ export class Windows {
         if (surface !== 'pet') throw Error('Only the pet can toggle its input');
         this.roam.notifyUserInteraction(15_000);
         const quick = this.windows.get('quick');
-        if (quick?.isVisible() && this.quickLayout !== 'reader') quick.hide();
+        if (quick?.isVisible() && this.quickLayout !== 'reader') this.hide('quick');
         else this.show('quick', true);
         break;
       }
       case 'chat': this.roam.notifyUserInteraction(15_000); this.show('quick'); break;
       case 'manage': this.show('manage'); break;
       case 'pet': this.show('pet'); break;
-      case 'hide': this.windows.get(surface)!.hide(); void this.service.denyApprovals(); break;
+      case 'hide': this.hide(surface); void this.service.denyApprovals(); break;
       case 'drag-start':
         if (surface !== 'pet') throw Error('Only pet can drag');
         this.roam.notifyUserInteraction(18_000);
@@ -425,6 +446,7 @@ export class Windows {
   interrupt(reason:'sleep'|'lock',active:boolean) {
     if (active) { this.interruptions.add(reason); this.courtyard.stop(); } else this.interruptions.delete(reason);
     this.presence.interrupt();
+    this.emitPetStage();
   }
   recordTask(value:TaskResult,at:number) {
     if (this.canObserveTasks) this.journal.recordTaskResult(value,at);

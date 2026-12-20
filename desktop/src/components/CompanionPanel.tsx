@@ -10,6 +10,8 @@ import {
   atmospherePreviewBackground,
   isCodex8x11Atlas,
   readModelPreference,
+  readPastimePreference,
+  setPastimePreference,
   setModelPreference,
   readPetAtlasConfig,
   readUiThemePrefs,
@@ -48,6 +50,7 @@ export function CompanionPanel() {
   const [busy, setBusy] = useState(false);
   const [previewActivity, setPreviewActivity] = useState<PetActivity>('quiet');
   const [previewTyping, setPreviewTyping] = useState(false);
+  const [pastimes,setPastimes]=useState(readPastimePreference);
   const [model,setModel]=useState(readModelPreference);
   const [turn,setTurn]=useState(0);
   const [tier,setTier]=useState<PetTypingTier>(2);
@@ -79,7 +82,7 @@ export function CompanionPanel() {
     void window.lobuddy?.windowStatus().then(value => { if (alive) setStatus(value); });
     void window.lobuddy?.typingStatus().then(value => { if (alive) setTypingStatus(value); }).catch(() => undefined);
     const stopTyping = window.lobuddy?.onPetTyping(value => { if (alive) setTypingStatus(value); });
-    const unsub = subscribeUiPrefs(() => { setUiPrefs(readUiThemePrefs()); setModel(readModelPreference()); });
+    const unsub = subscribeUiPrefs(() => { setUiPrefs(readUiThemePrefs()); setModel(readModelPreference()); setPastimes(readPastimePreference()); });
     const stopEvents = window.lobuddy?.subscribe(event => {
       if (event.kind === 'config.changed') loadAppearance();
     });
@@ -302,6 +305,11 @@ export function CompanionPanel() {
                 {value?'立体 3D':'原画 2D'}
               </button>)}
             </div>}
+            {draft.sprite!=='custom' && <label className="pet-idle-choice">
+              <input type="checkbox" checked={pastimes} onChange={event=>{
+                try {setPastimePreference(event.target.checked);} catch {setNotice('暂时无法保存小动作设置。');}
+              }} />空闲时做自己的小事
+            </label>}
             <Field label="宠物外观">
               <select
                 aria-label="宠物外观"
