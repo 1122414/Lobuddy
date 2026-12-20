@@ -69,7 +69,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   // Rotate the whole scene around her feet. Hands and props share the same local space.
   const turntable=joint(scene);
   const actor=joint(turntable);
-  const {head,cascade,expression,locks,tail}=makeHead(actor,tools,palette);
+  const {head,cascade,expression,locks,tassels}=makeHead(actor,tools,palette);
   const {arms,legs,chest,cape}=makeBody(actor,tools,palette);
   batchPaintedParts(actor);
   const type=makeKeyboard(turntable,tools);
@@ -197,7 +197,10 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     head.rotation.set(pitch-elevation*forward,yaw,tilt,'YXZ');
     cascade.rotation.set(-pitch*.64+elevation*forward*.83-.05*stride,.04*sin(t*1.5)+sway,-tilt*.57+stride*dir*.21);
     locks.forEach((lock,i)=>{lock.rotation.z=.022*sin(t*2+i*1.8)+sway*.14;});
-    tail.rotation.z=nod*1.8+.14*snuggle+sway*.4;
+    tassels.forEach((part,i)=>{
+      part.rotation.z=classic ? nod*1.8+.14*snuggle+sway*.4 :
+        -tilt*.8+sway*.34+(calm ? 0 : .042*sin(2.6*t+i*.75)+.07*stride*sin(7*t));
+    });
     cape.rotation.set(.03*sin(t*1.6)+stride*.48,0,dir*stride*.28);
     const blink=calm ? 0 : Math.max(0,1-Math.abs((t+1.1)%4.13-.12)*8.4,1-Math.abs((t+.74)%8.26-.12)*9.8);
     const voice=s.activity==='speaking' ? .56+.41*sin(t*17) : 0;

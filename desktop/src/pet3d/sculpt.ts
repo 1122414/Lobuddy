@@ -77,7 +77,7 @@ export async function atlasColors(classic: boolean) {
     const [r,g,b]=c.getImageData(x,y,1,1).data;
     return '#'+new T.Color().setRGB(r/255,g/255,b/255,T.SRGBColorSpace).getHexString();
   };
-  return { hat:pigment(85,34), hair:pigment(64,69), iris:pigment(69,101), coat:pigment(57,173) };
+  return { classic, hat:pigment(85,34), hair:pigment(64,69), iris:pigment(69,101), coat:pigment(57,173) };
 }
 export type Palette = Awaited<ReturnType<typeof atlasColors>>;
 

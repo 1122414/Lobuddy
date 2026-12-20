@@ -55,3 +55,33 @@ test('rounded profiles preserve a dished top and a closed, smooth rim at both de
     for(const n of normal.array) assert.ok(Number.isFinite(n));
   }
 });
+
+test('the swept hat and its lining meet around the entire asymmetric seam',async()=>{
+  const {crown,panel}=await import('../src/pet3d/tideFit.ts');
+  for(let i=0;i<=360;i++) {
+    const u=i/360;
+    const hem=panel(u,1);
+    assert.ok(hem.distanceTo(crown((u-(u>.5?1:0))*Math.PI*2,1))<1e-6);
+    assert.ok(hem.distanceTo(panel(u,0))>3);
+  }
+  assert.ok(panel(13/18,0).x< -55 && panel(13/18,0).y>76);
+  assert.ok(panel(4/18,0).x>65 && panel(4/18,0).y<35);
+  assert.ok(crown(0,0).x<0);
+});
+
+test('roots stay below the hat edge with distinct radii while the free ends keep their width',async()=>{
+  const {panel,tuck}=await import('../src/pet3d/tideFit.ts');
+  const {grid}=await import('../src/pet3d/surfaces.ts');
+  const {Vector3}=await import('three');
+  const points=grid(144,2,(u,v)=>{
+    const p=panel(u,1);
+    return new Vector3(p.x*(1.08+v*.16),v===1?-46:p.y,p.z*(1.08+v*.16));
+  },true);
+  const vertices=tuck(points).attributes.position;
+  const r=i=>Math.hypot(vertices.getX(i),vertices.getZ(i));
+  for(let i=0;i<=144;i++) {
+    const edge=panel(i/144,1),radius=Math.hypot(edge.x,edge.z);
+    assert.ok(r(i)<r(i+145) && r(i+145)<radius);
+    assert.ok(Math.abs(r(i+290)-radius*1.24)<1e-4);
+  }
+});

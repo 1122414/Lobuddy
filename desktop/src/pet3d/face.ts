@@ -96,13 +96,13 @@ function cheeks(detail:boolean) {
   return geo;
 }
 
-export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris}:Palette) {
+export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris,classic}:Palette) {
   const canvas=document.createElement('canvas');
   canvas.width=detail?1024:512;
   canvas.height=canvas.width/2;
   const c=canvas.getContext('2d')!;
   const {oval,fill,line,wash}=brush(c);
-  const ruby=rubyIris('#'+new T.Color(iris).lerp(new T.Color('#bd0b32'),.69).getHexString());
+  const ruby=rubyIris('#'+new T.Color(iris).lerp(new T.Color(classic?'#bd0b32':'#cb0327'),classic?.69:.88).getHexString());
   const texture=new T.CanvasTexture(canvas);
   texture.colorSpace=T.SRGBColorSpace;
   texture.generateMipmaps=false;
@@ -122,12 +122,16 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris}:Palette) {
       skinTone.addColorStop(stop,color);
     c.fillStyle=skinTone;
     c.fillRect(-55,-11,110,56);
+    if(!classic) {
+      c.fillStyle='rgba(254,237,236,.29)';
+      c.fillRect(-55,-11,110,56);
+    }
     wash(0,22,23,15,'#fff6edcc');
     for(const d of sides) {
       c.save();
       c.scale(d,1);
-      wash(35,22,17,18,'#e8657080');
-      wash(26,29.4,14+smile*3,7.4,'#ff746e99');
+      wash(35,22,17,18,classic?'#e8657080':'#d5587248');
+      wash(26,29.4,14+smile*3,7.4,classic?'#ff746e99':'#ff74707d');
       for(let i=0;i<6;i++) {
         const q=i*1.35;
         line('M'+(21.8+q)+' '+(27.5+.3*Math.sin(i))+' l1.35 2.6','#ff6f7257',.22);
@@ -136,12 +140,12 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris}:Palette) {
       c.translate(21,17);
       c.save();
       c.translate(0,1.31-shy*2);
-      c.rotate(.09*shy);
+      c.rotate(.09*shy+(classic?0:.096));
       fill('M-11 -11 Q-4 -17 10 -10 Q-5 -14.4 -11 -11','#a16f8377');
       fill('M-11 -12 Q-5 -17.2 10 -10.8 Q-6 -15 -11 -12','#a793a2');
       c.restore();
 
-      const lid=5-12.5*open, bend=smile*4-shy*1.8;
+      const lid=5-12.5*open, bend=smile*4-shy*1.8+(classic?0:open*.83);
       const upper='M-11.7 '+(lid+3.25)+' C-8 '+(lid-.12-bend)+' 10 '+(lid-.63-bend)+' 17.3 '+lid;
       if(open>.08) {
         c.save();
@@ -153,7 +157,8 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris}:Palette) {
         c.fillStyle=sclera;
         c.fillRect(-14,-13,35,27);
         const gx=x*d*3.63-.55, gy=y*1.81+.43;
-        c.drawImage(ruby,gx-10.8,gy-11,21.6,22);
+        const radius=classic?10.8:10.45;
+        c.drawImage(ruby,gx-radius,gy-11,2*radius,22);
         const shade=c.createLinearGradient(0,lid,0,lid+6.6);
         shade.addColorStop(0,'#2d081b99');shade.addColorStop(1,'#3d011000');
         c.fillStyle=shade;
@@ -162,6 +167,10 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris}:Palette) {
           oval(gx,gy-4.5,.72,.96,'#fff8f3');
           oval(-5.89+gx*.43,gy-3.71,.42,.27,'#fff0e9ca');
           wash(gx,gy-4.5,1.71,1.69,'#ffffff64');
+        }
+        if(!classic && open>.83) {
+          oval(gx-d*3.58,gy-3.32,1.02,.79,'#fff7f4',-.36*d);
+          oval(gx+d*1.65,gy+5.15,.44,.32,'#ffdfc9');
         }
         c.restore();
         line('M-6.5 7.52 Q1 8.42 6.6 7.83','#cf4f61ad',.38);
@@ -183,6 +192,10 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris}:Palette) {
     if(speech>.12) {
       oval(0,33.2,3.8,1.05+speech*3.14,'#8b2039');
       oval(0,33.4+speech*1.84,2.62,speech*1.53,'#ff9992');
+    } else if(!classic) {
+      const h=34.35+smile*3.05-shy*3.87;
+      line('M-3.85 33.12 Q-2.5 '+h+' 0 33.46 Q2.5 '+h+' 3.85 33.12','#92243b',.53);
+      wash(0,34.34,3.72,1.38,'#f091902f');
     } else {
       const h=34.88+smile*1.62-shy*4;
       line('M-5.9 32.67 Q-3.56 '+h+' 0 33.34 Q3.56 '+h+' 5.9 32.67','#af3039',.53);

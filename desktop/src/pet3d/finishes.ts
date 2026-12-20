@@ -2,7 +2,7 @@ import * as T from 'three';
 
 // Encoded once into the vertex buffer of each rigid part. The hands, cap
 // stitching and jewellery can all move without a draw call per material.
-export const finish = { matte:0, silk:1, grain:2, leather:3, foil:4, porcelain:5, velvet:6, skin:7, brocade:8, satin:9 } as const;
+export const finish = { matte:0, silk:1, grain:2, leather:3, foil:4, porcelain:5, velvet:6, skin:7, brocade:8, satin:9, silver:10, tide:11, ocean:12 } as const;
 export type Finish = keyof typeof finish;
 export type Pigment = { color:string; surface:Finish };
 export const metal=(color:string):Pigment=>({color,surface:'foil'});
@@ -88,7 +88,7 @@ export function studioPaint() {
             +vec3(.24,.18,.17)*max(0.,-N.y)+lilac*edge*.37;
         vec3 c=base*light;
         float fresnel=.095;
-        if(surface==1.) {
+        if(surface==1. || surface==10. || surface==11.) {
           // Longitudinal highlight lobes on each curved lock. The strand
           // axis is the constant-u direction on the swept surface.
           vec3 strand=normalize(fiber+vec3(0.,1.e-7,0.));
@@ -105,11 +105,30 @@ export function studioPaint() {
           float cold=exp(-b*b*21.)*gloss(N,halfStrip,5.);
           float tips=smoothstep(.53,1.,flow.y);
           vec3 root=mix(vec3(.46,.33,.55),vec3(1.),smoothstep(.0,.56,flow.y));
+          // The rear locks darken towards the ocean-blue ends. Fade along
+          // the strand so a tip curling upwards still carries the dark dye.
+          bool cool=surface!=1.;
+          float ink=surface==11. ?smoothstep(.3,.936,flow.y+.037*groove+.022*fibers):0.;
+          if(cool) {
+            root=mix(vec3(.48,.5,.63),vec3(1.),smoothstep(0.,.44,flow.y));
+            c=mix(c,vec3(.008,.021,.062)*light,ink*(1.68-.68*ink));
+          }
           c*=root*(.953+fibers*.091+groove*.059+strands*.15+split*.062);
-          c+=white*(band*(.405+.175*fibers+.11*strands+.062*split)+.084*glint+.065*tips)
-            +lilac*(cold*.24+edge*.085)+vec3(.139,.072,.114)*pow(1.-face,1.8);
-          c+=white*(.22+.076*fibers)*pow(1.-face,2.3);
-          fresnel=.15;
+          vec3 sheen=cool?vec3(.93,.97,1.):white;
+          sheen*=1.-.82*ink;
+          c+=sheen*(band*(.405+.175*fibers+.11*strands+.062*split)+.084*glint+.065*tips)
+            +lilac*(cold*.24+edge*.085)*(1.-.59*ink)
+            +(cool?vec3(.068,.088,.132):vec3(.139,.072,.114))*pow(1.-face,1.8)*(1.-.68*ink);
+          c+=sheen*(.22+.076*fibers)*pow(1.-face,2.3);
+          fresnel=.15-.066*ink;
+        } else if(surface==12.) {
+          vec2 p=flow*vec2(516.,138.);
+          float stitch=twill(p)+threadDust(p*1.45);
+          float crest=gloss(N,halfKey,17.)+.4*gloss(N,halfStrip,23.);
+          c*=mix(vec3(.4,.47,.71),vec3(.94,1.36,1.41),smoothstep(.25,.87,flow.y));
+          c+=vec3(.53,.9,1.)*(.27*crest+.14*glint+.074*edge);
+          c*=1.+.095*stitch;
+          fresnel=.114;
         } else if(surface==6. || surface==8. || surface==9.) {
           // The cap is woven across the crown. Slender fins follow the
           // length of the nap instead. Both patterns turn with the mesh.

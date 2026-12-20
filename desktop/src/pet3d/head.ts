@@ -3,6 +3,8 @@ import { joint, sides, type Palette, type Point, type Sculptor } from './sculpt'
 import { hair } from './finishes';
 import { comb, sweep, loft, type Section } from './surfaces';
 import { makeFace } from './face';
+import { makeTideHair } from './tideHair';
+import { makeTideHat } from './tideHat';
 import { makeHat, tuckRoots } from './hat';
 
 type Tress = (sections:Section[],tone?:number,side?:number,flyaway?:boolean)=>void;
@@ -116,6 +118,11 @@ export function makeHead(parent:T.Group,tools:Sculptor,colors:Palette) {
   const {detail}=tools;
   const head=joint(parent,0,119,0);
   const expression=makeFace(head,tools,colors);
+  if (!colors.classic) {
+    const {cascade,locks}=makeTideHair(head,tools,colors);
+    const tassels=makeTideHat(head,cascade,tools);
+    return {head,expression,cascade,locks,tassels};
+  }
   const tint=(rgb:string,mix:number)=>'#'+new T.Color(colors.hair).lerp(new T.Color(rgb),mix).getHexString();
   const tones=[tint('#f3dfed',.76),tint('#d9bbd3',.85),tint('#b899b0',.87),'#8c708c'];
   const locks:T.Group[]=[];
@@ -163,5 +170,5 @@ export function makeHead(parent:T.Group,tools:Sculptor,colors:Palette) {
   }
   fringe(strand(head));
   const tail=makeHat(head,tools,colors);
-  return {head,expression,cascade,locks,tail};
+  return {head,expression,cascade,locks,tassels:[tail]};
 }
