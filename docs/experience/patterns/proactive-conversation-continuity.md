@@ -16,6 +16,8 @@ The new work offer has separate history from the break offer below. The split be
 
 The development fixture substitutes time, category and input signals. It does not verify macOS classification in a person's real workday. Packaged builds omit the fixture.
 
+**D2 follow-up, 2026-12-20.** In two packaged runs, [growth-smoke.cjs](../../../desktop/tests/growth-smoke.cjs) observed an unchecked box immediately after enabling the setting. A third run traced a disabled, unchecked input while saving, a true presence event, then a checked, enabled input and a true persisted flag. In the pinned Playwright 1.64.1, the polling loop in `waitForFunctionExpression` treats a returned Promise as truthy before it resolves. An async predicate could stop on the first poll. Use a synchronous predicate for the enabled control and its value. Separately assert the service value, the saved flag in both directions and sample deletion on withdrawal. Verified with isolated development and packaged Electron. This only establishes the timing of this fixture.
+
 ## Desktop pause offers (2026-12-16)
 
 At `b1824d5`, `desktop/electron/companion-presence.ts` records cooldown and counts when it offers a break. `dismissOffer` clears the current offer. The two-unanswered pause in `packages/service/src/companion/care.ts` applies separately to tracked follow-ups.

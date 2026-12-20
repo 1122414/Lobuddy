@@ -312,10 +312,22 @@ async function surface(app, name) {
     await learn.waitFor();
     assert.equal(await learn.isChecked(),false);
     await assert.rejects(petWindow.evaluate(()=>window.lobuddy.petPresenceConfigure({workRhythmEnabled:true})),/陪伴设置/);
+    // The page predicate must be synchronous. A promise is truthy while
+    // React is still restoring the old checkbox value during the IPC save.
+    const verifyRhythm = async enabled => {
+      await page.waitForFunction(expected=>{
+        const input=document.querySelector('[aria-label="学习工作节奏"]:enabled');
+        return input?.checked===expected;
+      },enabled);
+      assert.equal(await learn.isChecked(),enabled);
+      const state=await page.evaluate(()=>window.lobuddy.petPresenceStatus());
+      assert.equal(state.config.workRhythmEnabled,enabled);
+      const saved=JSON.parse(readFileSync(join(data,'presence-config.json'),'utf8'));
+      assert.equal(saved.config.workRhythmEnabled,enabled);
+      if(!enabled) assert.equal(saved.rhythm,undefined);
+    };
     await learn.click();
-    await page.waitForFunction(async()=> (await window.lobuddy.petPresenceStatus()).config.workRhythmEnabled &&
-      document.querySelector('[aria-label="学习工作节奏"]:checked:enabled'));
-    assert.equal(await learn.isChecked(),true);
+    await verifyRhythm(true);
     await page.getByText('等待工作',{exact:true}).waitFor();
     await snapshot('rhythm');
     if (!packaged) {
@@ -341,10 +353,7 @@ async function surface(app, name) {
     await page.bringToFront();
     await learn.click();
     await page.locator('.rhythm-status').waitFor({state:'detached'});
-    await page.waitForFunction(async()=> !(await window.lobuddy.petPresenceStatus()).config.workRhythmEnabled &&
-      document.querySelector('[aria-label="学习工作节奏"]:not(:checked):enabled'));
-    assert.equal(await learn.isChecked(),false,'visible toggle is off after the status clears');
-    assert.equal(JSON.parse(readFileSync(join(data,'presence-config.json'),'utf8')).rhythm,undefined);
+    await verifyRhythm(false);
     assert.deepEqual(rendererIssues,[]);
     console.log('PASS native growth: quiet chat, compact layout, verified work without review, private history, legacy notes, restart, forget and linked profile');
   } catch (error) {
