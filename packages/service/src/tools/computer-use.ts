@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ComputerUseArguments } from '@lobuddy/contracts';
+import type { ComputerUseArguments, GuideRequest } from '@lobuddy/contracts';
 
 export interface ComputerUseImage {
   dataBase64: string;
@@ -33,6 +33,8 @@ export interface ComputerUseDriverResult {
 
 export interface ComputerUseDriver {
   currentTask?(): Promise<unknown>;
+  guide?(request:GuideRequest,signal:AbortSignal):Promise<unknown>;
+  stopGuide?(id:string):void;
   status(): Promise<ComputerUseDriverStatus>;
   execute(args: ComputerUseArguments, signal: AbortSignal): Promise<ComputerUseDriverResult>;
   endSession(): Promise<void>;
@@ -276,6 +278,21 @@ export class PortComputerUseDriver implements ComputerUseDriver {
       signal?.addEventListener('abort', onAbort, { once: true });
       this.port.postMessage({ id, method, params });
     });
+  }
+
+  stopGuide(id:string):void {
+    try { this.port.postMessage({id:randomUUID(),method:'stopGuide',params:id}); }
+    catch { /* The native owner also dismisses the overlay on port close. */ }
+  }
+
+  async guide(request:GuideRequest,signal:AbortSignal):Promise<unknown> {
+    try {
+      return await this.call('guide',request,signal,55_000);
+    } catch (error) {
+      // Cancelling the RPC alone would leave a late native read free to draw.
+      this.stopGuide(request.id);
+      throw error;
+    }
   }
 
   currentTask(): Promise<unknown> {

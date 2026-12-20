@@ -76,6 +76,19 @@
   color: var(--text-secondary);
   justify-content: center;
 }
+.approval.approval-guide {
+  margin: auto;
+  width: min(344px, calc(100vw - 36px));
+  padding: 20px;
+  overflow-wrap: anywhere;
+}
+.approval.approval-guide h2 { font-size: 16px; margin-bottom: 6px; }
+.approval.approval-guide p { font-size: 13px; }
+.composer .composer-left-tools > .guide-toggle[aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: 50%;
+}
 .composer .project-pill-btn svg { width: 17px; height: 17px; }
 .empty-friend-hero .starter-chips { margin-top: 4px; gap: 7px; }
 .starter-chips .starter-chip {

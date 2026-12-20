@@ -149,3 +149,44 @@ test('slow playback backpressures PCM without retaining unbounded audio or persi
     assert.equal(f.store.connection.prepare("SELECT count(*) n FROM app_settings WHERE value LIKE '%pcm%'").get()!.n,0);
   }finally{await f.close();}
 });
+
+test('a new utterance retires even a displayed guide after the foreground turn finished',async()=>{
+  const {createApplicationService} = await import('./application-service.js');
+  const {TurnSendSchema,ChatSessionSchema} = await import('@lobuddy/contracts');
+  const {ChatRepository} = await import('./storage/chat.js');
+  const root = await mkdtemp(join('/private/tmp','lobuddy-spoken-guide-'));
+  const speech = new Driver(),stopped:string[]=[];
+  const shown:string[]=[];
+  let voice:VoiceService|undefined;
+  const service=await createApplicationService({
+    kind:'connect',storage:{data:join(root,'data'),workspace:join(root,'workspace'),logs:join(root,'logs'),create:true},
+  },event=>{
+    if (event.turn_id && voice?.active) voice.turnEvent(event.turn_id,event.kind,service.tasks.turns.get(event.turn_id).output_text);
+  },undefined,undefined,{
+    status:async()=>({config:{enabled:true,approvalMode:'task',visionMode:'ax_only',blockedApps:[],maxActionsPerTurn:10},
+      permissions:{accessibility:true,screenRecording:false,platformSupported:true}}),
+    guide:async request=>{assert.deepEqual(request.targets,['导出']);shown.push(request.id);return 'shown';},
+    stopGuide:id=>{stopped.push(id);},execute:async()=>{throw Error('No control');},endSession:async()=>{},
+  });
+  try {
+    new ChatRepository(service.store).saveSession(ChatSessionSchema.parse({id:'s',title:'语音指路'}));
+    voice=new VoiceService(service.store,speech,()=>'local-placeholder',{
+      submit:(session_id,text,id)=>service.tasks.submit(id,TurnSendSchema.parse({session_id,text})),
+      cancel:id=>service.tasks.cancel(id),prepare:async()=>{},
+    },async function*(){yield Buffer.alloc(2048);});
+    await voice.initialize();
+    voice.start('s');
+    await until(()=>voice?.view().state==='listening');
+    speech.emit('speech',1);
+    speech.emit('transcript',1,'指给我看导出按钮');
+    await until(()=>service.tasks.approvals.list().length===1);
+    assert.equal(shown.length,0);
+    const [entry]=service.tasks.approvals.list();
+    assert.ok(service.tasks.approvals.resolve(entry!.approval_id,true));
+    await until(()=>shown.length===1 && !service.tasks.busy);
+    assert.equal(service.tasks.turns.get(shown[0]!).status,'completed');
+    speech.emit('speech',2);
+    await until(()=>stopped.length===1);
+    assert.deepEqual(stopped,shown);
+  } finally {await voice?.close();await service.close();await rm(root,{recursive:true,force:true});}
+});

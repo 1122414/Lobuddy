@@ -1434,3 +1434,67 @@ test('only relevant and permitted turns get current desktop labels, never raw or
     assert.doesNotMatch(await ask(),/本地近期任务线索/);
   } finally { await f.close(); }
 });
+
+test('a guide stays local through denial, typed steps, unsupported requests and cancellation',async()=>{
+  const {guideTargets} = await import('@lobuddy/domain');
+  const {GuideRequestSchema} = await import('@lobuddy/contracts');
+  assert.deepEqual(guideTargets('指给我看「导出」按钮。'),['导出']);
+  assert.deepEqual(guideTargets('设置按钮在哪里？'),['设置']);
+  assert.deepEqual(guideTargets('只指路：设置 → 导出'),['设置','导出']);
+  assert.deepEqual(guideTargets('打开按钮在哪儿'),['打开']);
+  assert.deepEqual(guideTargets('maki，帮我指一下导出按钮'),['导出']);
+  assert.equal(guideTargets('帮我圈出文中的错别字'),undefined);
+  assert.equal(guideTargets('点击设置'),undefined);
+  assert.equal(guideTargets('帮我分析这个项目'),undefined);
+  const requests:string[][] = [];
+  let effects=0, stopped=false;
+  const f = await fixture({
+    status:async()=>({config:{enabled:true,approvalMode:'task',visionMode:'auto',blockedApps:[],maxActionsPerTurn:10},
+      permissions:{accessibility:true,screenRecording:false,platformSupported:true}}),
+    execute:async()=>{ effects++; throw Error('no actions'); },endSession:async()=>{},
+    guide:async(request,signal)=>{
+      const parsed = GuideRequestSchema.parse(request);
+      requests.push(parsed.targets);
+      if (parsed.targets[0] === '分享') {
+        await new Promise<void>(resolve=>signal.addEventListener('abort',()=>{ stopped=true; resolve(); },{once:true}));
+      }
+      return 'shown';
+    },
+  });
+  try {
+    const session_id = (await f.call('session.create',{title:'指路'})).id;
+    const wait = async (ready:()=>boolean) => {
+      const end=Date.now()+3000;
+      while (!ready()) { assert.ok(Date.now()<end); await delay(5); }
+    };
+    const begin = async (text:string,approved:boolean) => {
+      const turn = await f.call('turn.send',{session_id,text});
+      await wait(()=>f.service().tasks.approvals.list().length === 1);
+      const [entry] = await f.call('approval.list');
+      assert.match(entry!.command,/^只指路/);
+      assert.equal((await f.call('approval.resolve',{approval_id:entry!.approval_id,approved})).accepted,true);
+      return turn.turn_id;
+    };
+    const idle = () => wait(()=>!f.service().tasks.busy);
+    const denied = await begin('只指路：导出',false);
+    await idle();
+    assert.equal(f.service().tasks.turns.get(denied).output_text,'已停止指路。');
+    assert.equal(requests.length,0);
+    const shown = await begin('只指路：设置 → 导出',true);
+    await idle();
+    assert.match(f.service().tasks.turns.get(shown).output_text,/圈出来/);
+    assert.deepEqual(requests.at(-1),['设置','导出']);
+    for (const text of ['只指路：','指给我看密码','只指路：<script>','只指路：a → b → c → d']) await f.turn(session_id,text);
+    const cancelled = await begin('帮我指一下分享按钮',true);
+    await wait(()=>requests.length === 2);
+    await f.call('turn.cancel',{turn_id:cancelled});
+    await idle();
+    assert.equal(stopped,true);
+    assert.equal(f.service().tasks.turns.get(cancelled).status,'cancelled');
+    assert.equal(effects,0);
+    assert.equal(f.engine().turns.length,0);
+    assert.equal(f.engine().sessions.length,0);
+    await f.turn(session_id,'帮我分析这个项目');
+    assert.equal(f.engine().turns.length,1);
+  } finally { await f.close(); }
+});

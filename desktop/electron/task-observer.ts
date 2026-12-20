@@ -22,7 +22,9 @@ interface Options {
   now?: () => number;
 }
 
-function validWindow(view:AxWindow) {
+export function isBrowser(name:string) { return browser.test(name) || /(?:Chrome|Chromium|Browser|Safari|Firefox|Opera|Vivaldi|Brave|浏览器)/iu.test(name); }
+
+export function validWindow(view:AxWindow) {
   const box = view.windowBounds;
   return box && Number.isFinite(box.x+box.y+box.width+box.height) && box.width>0 && box.height>0 &&
     !isPrivate(view.windowTitle ?? '') && !view.elements.some(el => isSecureElement(el) || isPrivate(el.title));
@@ -112,7 +114,7 @@ export class TaskObserver {
     }
     const {taskApplication,inferTask} = await import('@lobuddy/domain');
     if (!active()) return reject();
-    const web = browser.test(front.name);
+    const web = isBrowser(front.name);
     const tab = web ? await this.options.tab(front.name) : undefined;
     const app = web && !tab ? undefined : taskApplication(front.name,tab?.host);
     if (!active() || !app || (tab && isPrivate(tab.title)) || isAppBlocked(app,this.options.blockedApps())) return reject();
@@ -137,7 +139,7 @@ export class TaskObserver {
   // sampling loop cannot request a screen capture, tool execution or a model.
   async observed(obs:ComputerObservation,pid:number) {
     if (!this.options.allowed() || !obs.ocrLines?.length || !validWindow(obs) ||
-      isAppBlocked(obs.frontApp,this.options.blockedApps()) || browser.test(obs.frontApp)) return;
+      isAppBlocked(obs.frontApp,this.options.blockedApps()) || isBrowser(obs.frontApp)) return;
     const epoch = this.generation;
     const {taskApplication,inferTask} = await import('@lobuddy/domain');
     const app = taskApplication(obs.frontApp);

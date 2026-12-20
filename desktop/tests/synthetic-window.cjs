@@ -3,6 +3,12 @@
 module.exports = function syntheticWindow() {
   const base = '../dist-electron/desktop/electron/';
   const computer = require(base+'computer-use');
+  const {BrowserWindow} = require('electron');
+  const ignore = BrowserWindow.prototype.setIgnoreMouseEvents;
+  BrowserWindow.prototype.setIgnoreMouseEvents = function (flag,...args) {
+    this.testPassthrough = flag;
+    return ignore.call(this,flag,...args);
+  };
   const { AxReader } = require(base+'ax-reader');
   const { DailyJournalService } = require(base+'daily-journal');
   const { Windows } = require(base+'windows');

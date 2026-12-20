@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-20. [Read-only guide ownership](patterns/multiwindow-ownership.md#read-only-guide-ownership-2026-12-20) covers moving controls, interruption after speech completion, negative display origins and a non-focusable marker. Verified with synthetic controls, actual Electron windows and simulated speech.
+
 - 2026-12-20. [Live task evidence](patterns/authoritative-knowledge-projections.md#live-task-evidence-2026-12-20) covers expired snapshots falling back to daily totals, status quotes in web pages, worker boundaries and isolated Electron to DSH verification.
 
 - 2026-12-17. [Daily evidence without manual feedback](patterns/authoritative-knowledge-projections.md#daily-evidence-without-manual-feedback-2026-12-17) covers report-to-chat continuity, evidence changes and idle DSH handles. Verified with isolated service and packaged Electron runs using synthetic activity and a loopback model fixture.

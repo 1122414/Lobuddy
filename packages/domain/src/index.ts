@@ -26,3 +26,4 @@ export * from './continuity.js';
 export * from './character.js';
 export * from './journal.js';
 export * from './desktop-task.js';
+export * from './guide.js';

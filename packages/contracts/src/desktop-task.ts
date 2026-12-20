@@ -26,3 +26,13 @@ export const LiveTaskSchema = z.strictObject({
   sameWindow: z.boolean(),
 });
 export type LiveTask = z.infer<typeof LiveTaskSchema>;
+
+// This request carries only user-named controls. It has no coordinates, action
+// field, URL, key event, executable payload or replacement text.
+export const GuideRequestSchema = z.strictObject({
+  id:z.uuid(),
+  targets:z.array(z.string().trim().min(1).max(64).regex(/^[^\p{Cc}\p{Cf}<>]+$/u)).min(1).max(3),
+});
+export type GuideRequest = z.infer<typeof GuideRequestSchema>;
+export const GuideResultSchema = z.enum(['shown','missing','ambiguous','blocked','stopped','changed','unavailable','busy','timeout']);
+export type GuideResult = z.infer<typeof GuideResultSchema>;

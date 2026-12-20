@@ -10,7 +10,8 @@ const { tmpdir } = require('node:os');
 const { setTimeout:delay } = require('node:timers/promises');
 const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
 
-const live = process.argv.includes('--live-task');
+const guide = process.argv.includes('--guide');
+const live = guide || process.argv.includes('--live-task');
 const answers = {
   running:'窗口里有语音测试在跑。',
   finished:'刚才还在跑的语音测试，已经显示通过了。',
@@ -242,6 +243,12 @@ async function surface(app,name) {
       await submit('测试通过了吗？',answers.finished);
       await snap(quick,'task');
       assert.equal(calls.at(-1).finished,true);
+      if (guide) {
+        stage = 'guide';
+        const before = calls.length;
+        await require('./guide-checks.cjs')({app,quick,snap,preview});
+        assert.equal(calls.length,before);
+      }
       assert.ok(await app.evaluate(()=>globalThis.lobuddyTestWindow.reads >= 2 && globalThis.lobuddyTestWindow.actions === 0));
       await quick.evaluate(()=>window.lobuddy.windowAction('hide'));
     }
@@ -249,6 +256,7 @@ async function surface(app,name) {
     stage = 'turn off journal';
     // Controlled input reflects the committed IPC result, not the optimistic click.
     await check.click();
+    await page.waitForFunction(async () => !(await window.lobuddy.dailyJournalStatus()).config.learnFromActivity);
     await page.getByRole('status').filter({hasText:'已保存'}).waitFor();
     assert.equal(await check.isChecked(),false);
     assert.equal((await page.evaluate(()=>window.lobuddy.dailyJournalStatus())).config.learnFromActivity,false);

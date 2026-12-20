@@ -408,6 +408,7 @@ export function DailyReportPanel({
   const updateConfig = async (patch: Partial<DailyJournalConfig>) => {
     if (!window.lobuddy?.dailyJournalConfigure) return;
     setSavingConfig(true);
+    setNotice('');
     setError('');
     try {
       const updated = await window.lobuddy.dailyJournalConfigure(patch);

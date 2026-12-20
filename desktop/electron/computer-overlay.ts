@@ -1,4 +1,6 @@
 import { BrowserWindow, screen } from 'electron';
+import type { GuideVisual } from './guide';
+import { guideLayout } from './guide-layout';
 
 function escapeHtml(text: string): string {
   return text
@@ -25,6 +27,7 @@ export type ClickEffectKind = 'click' | 'double_click' | 'right_click' | 'drag' 
  * All windows enable `setContentProtection(true)` so screenshots never capture the overlays.
  */
 export class ComputerUseOverlay {
+  private guideWin?: BrowserWindow;
   private barWin?: BrowserWindow;
   private barVisible = false;
   private badgeWin?: BrowserWindow;
@@ -36,6 +39,66 @@ export class ComputerUseOverlay {
   private clickHideTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly onStopClick: () => void) {}
+
+  hideGuide():void {
+    if (this.guideWin && !this.guideWin.isDestroyed()) this.guideWin.destroy();
+    this.guideWin = undefined;
+  }
+
+  async prepareGuide({target,pet}:GuideVisual):Promise<()=>boolean> {
+    this.hideGuide();
+    const area = target ? screen.getDisplayMatching(target).workArea : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    const layout = target && guideLayout(target,area);
+    if (target && !layout) return () => false;
+    const bounds = layout?.bounds ?? {x:Math.round(area.x+(area.width-208)/2),y:area.y+18,width:208,height:50};
+    const win = this.guideWin = new BrowserWindow({
+      ...bounds,frame:false,transparent:true,focusable:false,skipTaskbar:true,show:false,
+      resizable:false,movable:false,hasShadow:false,alwaysOnTop:true,acceptFirstMouse:false,
+      webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false,javascript:false},
+    });
+    win.setIgnoreMouseEvents(true);
+    win.setContentProtection(true);
+    win.setAlwaysOnTop(true,'screen-saver');
+    win.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true});
+    win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    win.webContents.on('will-navigate',event=>event.preventDefault());
+    const url = safeDataImageUrl(pet);
+    const icon = url ? `<img alt="" src="${url}">` : '<i></i>';
+    const ring = layout?.ring, avatar = layout?.pet;
+    const graphic = ring && avatar ? `
+      <div id="ring" style="left:${ring.x}px;top:${ring.y}px;width:${ring.width}px;height:${ring.height}px"></div>
+      <div id="companion" style="left:${avatar.x}px;top:${avatar.y}px;width:${avatar.size}px;height:${avatar.size}px">
+        <div id="pointer" style="transform:rotate(${avatar.angle}deg)"></div>${icon}
+      </div>` : `<div id="wait">${icon}<b>切回目标窗口</b><kbd>Esc</kbd></div>`;
+    const html = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+      <title>Lobuddy Guide</title><style>
+      *{box-sizing:border-box}html,body{margin:0;background:transparent;overflow:hidden;pointer-events:none}
+      #ring{position:absolute;border:3px solid #ffbf4a;border-radius:14px;
+        box-shadow:0 0 0 1.5px #452f18bd,inset 0 0 0 1px #452f18ad,0 0 0 3px #fff9;
+        animation:mark .32s cubic-bezier(.2,.8,.3,1)}
+      #companion{position:absolute;display:grid;place-items:center;border-radius:50%;background:#fffbec;
+        box-shadow:0 0 0 2px #ffbf4a,0 0 0 3px #452f18bd,0 3px 6px #0003;animation:arrive .34s ease-out}
+      img{display:block;width:92%;height:92%;object-fit:contain;image-rendering:pixelated}
+      i{display:block;width:19px;height:17px;border-radius:60% 60% 50% 50%;background:#264a42}
+      #pointer{position:absolute;inset:0}
+      #pointer:before{content:"";position:absolute;top:calc(50% - 5px);left:-11px;width:10px;height:10px;
+        background:#ffbf4a;clip-path:polygon(0 50%,100% 0,100% 100%)}
+      #wait{margin:4px auto;width:194px;height:40px;display:flex;align-items:center;justify-content:center;gap:10px;
+        font:13px -apple-system,sans-serif;background:#18382ff2;color:#fff;border:1px solid #ffffff45;border-radius:20px}
+      #wait img{width:28px;height:28px}kbd{padding:1px 5px;font:11px -apple-system,sans-serif;border:1px solid #fff6;border-radius:5px}
+      @keyframes mark{from{transform:scale(1.12);opacity:.5}}@keyframes arrive{from{transform:translateY(7px);opacity:.25}}
+      @media(prefers-reduced-motion:reduce){#ring,#companion{animation:none}}
+      </style></head><body>${graphic}</body></html>`;
+    await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
+    return () => {
+      if (this.guideWin !== win || win.isDestroyed()) return false;
+      const actual = win.getBounds();
+      if (actual.x !== bounds.x || actual.y !== bounds.y) return false;
+      win.showInactive();
+      return true;
+    };
+  }
 
   show(params: { companionName?: string; appName?: string; reason?: string; petIconDataUrl?: string | null }): void {
     const label = params.companionName || 'Lobuddy';
@@ -596,6 +659,7 @@ export class ComputerUseOverlay {
   }
 
   destroy(): void {
+    this.hideGuide();
     if (this.clickHideTimer) {
       clearTimeout(this.clickHideTimer);
       this.clickHideTimer = null;

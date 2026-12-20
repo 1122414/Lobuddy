@@ -32,10 +32,12 @@ export function Composer({
   const [text, setText] = useState('');
   const [lane, setLane] = useState<'foreground' | 'background'>('foreground');
   const [sending, setSending] = useState(false);
+  const [guide, setGuide] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
   const locked = useRef(false);
 
   useEffect(() => {
-    if (!compact || disabled || sending) return;
+    if (!compact || disabled || sending || guide) return;
     let live = true;
     let latest = 0;
     const receive = async () => {
@@ -64,12 +66,13 @@ export function Composer({
     window.addEventListener('storage', onStorage);
     void receive();
     return () => { live = false; window.removeEventListener('storage', onStorage); };
-  }, [compact, disabled, sending]);
+  }, [compact, disabled, sending, guide]);
 
-  const tooLong = [...text.trim()].length > 4000;
+  const tooLong = guide ? text.trim().length > 220 : [...text.trim()].length > 4000;
   const canSend = !tooLong && !disabled && !sending && !imageLoading && (Boolean(text.trim()) || Boolean(image || clipboardImage));
 
   const importBlob = async (file: File) => {
+    if (guide) return;
     if (!window.lobuddy?.importImageData) {
       setImageError('请在桌面应用中使用图片功能');
       return;
@@ -117,7 +120,7 @@ export function Composer({
     locked.current = true;
     setSending(true);
     try {
-      const outgoingText = text.trim() || '请帮我看看这张图片';
+      const outgoingText = guide ? '只指路：'+text.trim() : text.trim() || '请帮我看看这张图片';
       let attachment = image;
       if (clipboardImage) {
         try {
@@ -131,6 +134,7 @@ export function Composer({
         }
       }
       await onSend(outgoingText, lane, attachment?.image_id);
+      setGuide(false);
       setText('');
       setImage(null);
       setImageError('');
@@ -158,16 +162,23 @@ export function Composer({
         </div>
       )}
       {imageLoading && <p className="quiet" role="status">正在处理图片…</p>}
-      {tooLong && <p role="status">单条消息最多 4000 字，请缩短草稿后发送。</p>}
+      {tooLong && <p role="status">{guide ? '指路只需控件名。' : '单条消息最多 4000 字，请缩短草稿后发送。'}</p>}
       {imageError && <p className="error" role="alert">{imageError}</p>}
       <textarea
         aria-label="消息"
-        placeholder="说点什么…"
+        ref={input}
+        placeholder={guide ? '控件名，如 设置 → 导出' : '说点什么…'}
         value={text}
         maxLength={4000}
         onPaste={handlePaste}
         onChange={event => setText(event.target.value)}
         onKeyDown={event => {
+          if (guide && event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            event.stopPropagation();
+            setGuide(false);
+            return;
+          }
           if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
             void send().catch(() => undefined);
@@ -180,7 +191,7 @@ export function Composer({
             type="button"
             aria-label="添加图片"
             title="添加图片，也可按 Cmd+V 粘贴"
-            disabled={disabled || sending || imageLoading}
+            disabled={guide || disabled || sending || imageLoading}
             onClick={() => {
               setImageError('');
               setImageLoading(true);
@@ -192,13 +203,28 @@ export function Composer({
           >
             <Icon name="attach" size={17} />
           </button>
+          <button
+            type="button"
+            className="guide-toggle"
+            aria-label="只指路"
+            aria-pressed={guide}
+            title={guide ? '退出指路 · Esc' : '只指路，圈出控件位置'}
+            disabled={disabled || sending || imageLoading || Boolean(image || clipboardImage)}
+            onClick={() => {
+              setLane('foreground');
+              setGuide(!guide);
+              input.current?.focus();
+            }}
+          >
+            <Icon name="target" size={17} />
+          </button>
           {projectSlot}
         </div>
         <div className={compact ? 'mode compact-mode' : 'mode'} role="group" aria-label="对话模式">
           <button type="button" aria-pressed={lane === 'foreground'} onClick={() => setLane('foreground')}>
             <Icon name="chat" size={14} />聊天
           </button>
-          <button type="button" aria-pressed={lane === 'background'} onClick={() => setLane('background')}>
+          <button type="button" aria-pressed={lane === 'background'} disabled={guide} onClick={() => setLane('background')}>
             <Icon name="work" size={14} />后台任务
           </button>
         </div>

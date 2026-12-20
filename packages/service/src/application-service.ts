@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { mkdirSync, lstatSync } from 'node:fs';
+import { guideTargets } from '@lobuddy/domain';
 import { ServiceConnectSchema, type ServiceEvent } from '@lobuddy/contracts';
 import { createStorageService } from './storage-service.js';
 import { TaskCoordinator } from './tasks/coordinator.js';
@@ -309,7 +310,7 @@ export async function createApplicationService(input: unknown, publish: (event: 
       'service.health': () => ({ protocol: 2, engine: configured ? 'dsh' : 'ts-unconfigured',
         connected: coordinator.connected, voice_available: Boolean(speechDriver), model_configured: configured }),
       'turn.send': async (params, context) => {
-        if (schedule.suspended || !configured && !params.workflow_id) throw new RpcFault('unavailable');
+        if (schedule.suspended || !configured && !params.workflow_id && !guideTargets(params.text)) throw new RpcFault('unavailable');
         await companionship.learning.activity(); companionship.start();
         return coordinator.submit(context.requestId, params);
       },

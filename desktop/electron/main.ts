@@ -13,6 +13,7 @@ import { ServiceClient } from './service-client';
 import { desktopStartup } from './startup';
 import { configureCredential } from './credential-vault';
 import { AppUpdater } from './updater';
+import { Guide } from './guide';
 import { TaskObserver } from './task-observer';
 import { ComputerUseController } from './computer-use';
 import { ComputerUseOverlay } from './computer-overlay';
@@ -60,7 +61,19 @@ app.whenReady().then(async () => {
     blockedApps: () => computerUse?.blockedApps ?? [],
     tab: name => windows.permittedBrowserTab(name),
   });
+  const { GuideRequestSchema } = await import('@lobuddy/contracts');
+  const guide = new Guide({
+    allowed: () => windows.screenAvailable && Boolean(computerUse?.canGuide),
+    esc: () => Boolean(computerUse?.escPressed),
+    blockedApps: () => computerUse?.blockedApps ?? [],
+    tab: name => windows.permittedBrowserTab(name),
+    pet: () => windows.appIconPreview(),
+    prepare: visual => computerOverlay!.prepareGuide(visual),
+    hide: () => computerOverlay?.hideGuide(),
+  });
   computerUse = new ComputerUseController({
+    guide: request => guide.run(GuideRequestSchema.parse(request)),
+    stopGuide: id => guide.stop(id),
     currentTask: () => observer.snapshot(),
     onObserved: (obs,pid) => observer.observed(obs,pid),
     dataDir: data,
@@ -257,6 +270,7 @@ app.whenReady().then(async () => {
       throw Error('请先在「桌面操作」中开启辅助功能');
     }
     observer.reset();
+    guide.stop();
     return windows.dailyJournalConfigure(patch as Record<string, unknown>);
   });
   ipcMain.handle('journal:reportList', event => { trusted(event); return windows.dailyReportList(); });
@@ -345,6 +359,7 @@ app.whenReady().then(async () => {
     if (event.kind === 'config.changed') windows.refreshNow();
   });
   service.on('status', connected => {
+    guide.stop();
     observer.reset();
     windows.broadcast('business:status', connected);
     void windows.refreshRhythmPolicy();
@@ -355,13 +370,15 @@ app.whenReady().then(async () => {
   });
   windows.start();
   observer.start();
-  app.on('will-quit',()=>observer.close());
+  app.on('will-quit',()=>{ guide.stop(); observer.close(); });
+  screen.on('display-metrics-changed',()=>guide.stop());
+  screen.on('display-removed',()=>guide.stop());
   if (app.isPackaged && process.env.LOBUDDY_DISABLE_UPDATE_CHECK !== '1') {
     setTimeout(() => { void updater.checkForUpdates(); }, 15_000).unref();
   }
-  powerMonitor.on('lock-screen',()=>{ observer.reset(); windows.interrupt('lock',true); });
+  powerMonitor.on('lock-screen',()=>{ observer.reset(); guide.stop(); windows.interrupt('lock',true); });
   powerMonitor.on('unlock-screen',()=>windows.interrupt('lock',false));
-  powerMonitor.on('suspend', () => { observer.reset(); windows.interrupt('sleep',true); void service.request('runtime.power', { suspended: true }, crypto.randomUUID()).catch(() => undefined); });
+  powerMonitor.on('suspend', () => { observer.reset(); guide.stop(); windows.interrupt('sleep',true); void service.request('runtime.power', { suspended: true }, crypto.randomUUID()).catch(() => undefined); });
   powerMonitor.on('resume', () => { windows.interrupt('sleep',false); void service.request('runtime.power', { suspended: false }, crypto.randomUUID()).catch(() => undefined); });
   const handshake = service.handshake();
   void watchdog.monitorStartup(handshake, () => service.connected).then(async outcome => {

@@ -385,7 +385,7 @@ function loadNativeMacBridge(): NativeMacBridge | null {
     const cfArrayTypeId = CFArrayGetTypeID();
     const wantedRoles = new Set([
       'AXButton', 'AXTextField', 'AXTextArea', 'AXSecureTextField', 'AXLink',
-      'AXCheckBox', 'AXRadioButton', 'AXPopUpButton', 'AXMenuButton', 'AXTab',
+      'AXCheckBox', 'AXSwitch', 'AXRadioButton', 'AXPopUpButton', 'AXMenuButton', 'AXTab',
       'AXComboBox', 'AXMenuItem', 'AXOutlineRow', 'AXRow', 'AXCell', 'AXStaticText',
     ]);
 
@@ -866,6 +866,8 @@ async function captureScreenJpeg(
 export interface ComputerUseControllerOptions {
   dataDir: string;
   currentTask?: () => Promise<unknown>;
+  guide?: (request:unknown) => Promise<string>;
+  stopGuide?: (id?:string) => void;
   onObserved?: (obs:ComputerObservation,pid:number) => Promise<void>;
   getCompanionName?: () => string;
   getPetIconDataUrl?: () => Promise<string | null>;
@@ -939,6 +941,8 @@ export class ComputerUseController {
     renameSync(tmp, this.configFile);
   }
 
+  get canGuide() { return !this.live.active && this.canReadControls; }
+  get escPressed() { return Boolean(this.native?.isEscPressed()); }
   get blockedApps() { return this.config.blockedApps; }
   get canReadControls() { return this.config.enabled && Boolean(this.native?.isAccessibilityTrusted()); }
 
@@ -962,6 +966,7 @@ export class ComputerUseController {
   }
 
   configure(patch: Partial<ComputerUseConfig>): ComputerUseSnapshot {
+    this.options.stopGuide?.();
     this.config = normalizeComputerUseConfig({ ...this.config, ...patch });
     this.saveConfig();
     if (!this.config.enabled && this.live.active) {
@@ -1013,6 +1018,7 @@ export class ComputerUseController {
   }
 
   stopByUser(reason = '用户手动停止了桌面操作'): void {
+    this.options.stopGuide?.();
     this.takeoverReason = reason;
     this.stopKillSwitch();
     this.options.hideOverlay?.();
@@ -1182,6 +1188,7 @@ export class ComputerUseController {
       };
     }
 
+    this.options.stopGuide?.();
     const reason = input.reason?.trim() || input.action;
     const preApp = (await this.readFrontAppWithPid()).name;
     await this.beginActiveSession(input.app_name || preApp, input.action, reason);
@@ -1508,8 +1515,11 @@ export class ComputerUseController {
   }
 
   attachPort(port: Electron.MessagePortMain): void {
+    this.options.stopGuide?.();
     this.port = port;
+    port.on('close',()=>{ if (this.port === port) this.options.stopGuide?.(); });
     port.on('message', event => {
+      if (this.port !== port) return;
       const msg = event.data as { id?: string; method?: string; params?: unknown } | undefined;
       if (!msg?.id || !msg?.method) return;
       const id = msg.id;
@@ -1517,6 +1527,11 @@ export class ComputerUseController {
         try {
           if (msg.method === 'status') {
             port.postMessage({ id, ok: true, result: this.getSnapshot() });
+          } else if (msg.method === 'guide') {
+            const result = this.live.active ? 'busy' : await this.options.guide?.(msg.params);
+            port.postMessage({ id, ok: true, result: result ?? 'unavailable' });
+          } else if (msg.method === 'stopGuide') {
+            if (typeof msg.params === 'string' && msg.params) this.options.stopGuide?.(msg.params);
           } else if (msg.method === 'currentTask') {
             port.postMessage({ id, ok: true, result: await this.options.currentTask?.() });
           } else if (msg.method === 'execute') {
@@ -1537,6 +1552,7 @@ export class ComputerUseController {
   }
 
   close(): void {
+    this.options.stopGuide?.();
     this.endSession();
     try { this.port?.close(); } catch { /* ignore */ }
     this.port = undefined;

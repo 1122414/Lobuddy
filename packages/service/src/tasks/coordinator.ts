@@ -1,4 +1,6 @@
 import { TurnStateSchema, TurnSendSchema, type TurnState, type TurnSend, type RuntimeSettings, type ServiceEvent, type BridgeEvent } from '@lobuddy/contracts';
+import { guideTargets } from '@lobuddy/domain';
+import { guideReply } from './guide.js';
 import { TurnRepository } from '../storage/turns.js';
 import { RuntimeLedger } from '../storage/ledger.js';
 import { Store } from '../storage/database.js';
@@ -15,7 +17,7 @@ import { WorkflowRepository } from '../storage/workflows.js';
 import { DelegationRepository } from '../storage/delegations.js';
 import { WorkflowExecution } from './workflows.js';
 
-type Job = { state: TurnState; abort: AbortController; result: Promise<TurnState['status']>;
+type Job = { state: TurnState; guide?:string[]; abort: AbortController; result: Promise<TurnState['status']>;
   complete: (status: TurnState['status']) => void; fail: (error: unknown) => void;
   terminal: Promise<void>; stopped: () => void; submitted: boolean; tools?: GovernedTools; effects: Set<Promise<void>> };
 export type CoordinatorOptions = {
@@ -36,6 +38,7 @@ export class TaskCoordinator {
   readonly workflows: WorkflowRepository;
   readonly delegations: DelegationRepository;
   readonly workflowExecution: WorkflowExecution;
+  private visibleGuide?:string;
   private readonly jobs = new Map<string, Job>();
   private readonly auxiliarySources = new Map<string, string>();
   private readonly lanes: Record<TurnState['lane'], string[]> = { foreground: [], background: [] };
@@ -120,7 +123,7 @@ export class TaskCoordinator {
       }
     });
     if (!result.created) return result.state;
-    if (this.engineFailed && !this.jobs.size) {
+    if (this.engineFailed && !this.jobs.size && !guideTargets(params.text)) {
       this.restarting ??= (async () => {
         await this.engine?.close(); await this.consumer;
         this.engine = undefined; this.engineStarting = undefined; this.engineFailed = false;
@@ -149,7 +152,8 @@ export class TaskCoordinator {
     void promise.catch(() => {});
     let stopped!: () => void;
     const terminal = new Promise<void>(resolve => { stopped = resolve; });
-    const job: Job = { state, abort: new AbortController(), result: promise, complete, fail, terminal, stopped, submitted: false, effects: new Set() };
+    const guide = state.workflow_version || state.delegation_id ? undefined : guideTargets(state.input_text);
+    const job: Job = { state, guide, abort: new AbortController(), result: promise, complete, fail, terminal, stopped, submitted: false, effects: new Set() };
     this.jobs.set(job.state.turn_id, job); this.lanes[job.state.lane].push(job.state.turn_id);
     this.emit(job.state, 'turn.queued', {}); this.processLane(job.state.lane);
     return TurnStateSchema.parse(job.state);
@@ -193,7 +197,7 @@ export class TaskCoordinator {
       const error = new EngineError('引擎连接中断，未自动重试'); fail(error);
       this.engineFailed = true; this.approvals.deny();
       for (const job of this.jobs.values()) {
-        if (job.state.workflow_version) continue;
+        if (job.state.workflow_version || job.guide) continue;
         if (!this.closed) this.turns.blockEngine(job.state.engine_id);
         job.abort.abort(error); job.fail(error); job.stopped();
       }
@@ -207,7 +211,7 @@ export class TaskCoordinator {
       return;
     }
     const job = this.jobs.get(event.turnId), state = job?.state;
-    if (!job || !state || state.task_id !== event.taskId || state.engine_id !== event.sessionId) return;
+    if (!job || !state || job.guide || state.task_id !== event.taskId || state.engine_id !== event.sessionId) return;
     if (event.kind === 'usage' && event.data.usage && typeof event.data.usage === 'object') this.ledger.usage(state, event.sequence, event.data.usage);
     const terminal = ['turn.completed','turn.cancelled','turn.failed'].includes(event.kind);
     if (terminal) {
@@ -260,6 +264,23 @@ export class TaskCoordinator {
     const state = job.state; let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       if (state.status === 'cancelled' || this.closed) { state.status = 'cancelled'; return; }
+      if (state.lane === 'foreground' && this.visibleGuide) {
+        this.options.computerUse?.stopGuide?.(this.visibleGuide);
+        this.visibleGuide = undefined;
+      }
+      if (job.guide) {
+        state.status = 'running';
+        this.turns.save(state);
+        const active = () => !this.closed && state.status === 'running' && !job.abort.signal.aborted;
+        const reply = await guideReply(state,job.guide,this.options.computerUse,this.approvals,
+          this.options.settings().hitl_approval_timeout_seconds * 1000,job.abort.signal,active);
+        if (!active()) { state.status = 'cancelled'; return; }
+        if (state.lane === 'foreground') this.visibleGuide = state.turn_id;
+        state.output_text = reply;
+        state.status = 'completed';
+        this.emit(state,'text.final',{text:reply});
+        return;
+      }
       this.options.beforeStart?.(state);
       if (state.workflow_version) {
         this.workflows.begin(state.workflow_version,state.turn_id);
@@ -325,7 +346,7 @@ export class TaskCoordinator {
         state.status === 'cancelled' ? null : state.status === 'completed' && this.ledger.outcomes.get(state.turn_id).verdict === 'verified');
       this.jobs.delete(state.turn_id);
       for (const event of settled.events) this.options.publish(event);
-      this.options.settled?.(state);
+      if (!job.guide) this.options.settled?.(state);
     }
   }
   private async stopTurn(job: Job): Promise<void> {
@@ -341,7 +362,12 @@ export class TaskCoordinator {
     finally { clearTimeout(timer); }
   }
   async cancel(id: string): Promise<TurnState> {
-    const saved = this.turns.get(id), job = this.jobs.get(id); if (!job) return saved;
+    const saved = this.turns.get(id), job = this.jobs.get(id);
+    if (this.visibleGuide === id) {
+      this.options.computerUse?.stopGuide?.(id);
+      this.visibleGuide = undefined;
+    }
+    if (!job) return saved;
     job.state.status = 'cancelled'; job.state.error = ''; this.turns.save(job.state);
     this.approvals.deny(id); job.abort.abort(new RpcFault('cancelled'));
     if (!job.submitted) job.complete('cancelled');
@@ -350,6 +376,7 @@ export class TaskCoordinator {
   close(): Promise<void> {
     this.closing ??= (async () => {
       this.closed = true; this.approvals.deny();
+      if (this.visibleGuide) this.options.computerUse?.stopGuide?.(this.visibleGuide);
       for (const job of this.jobs.values()) { job.state.status = 'cancelled'; job.abort.abort(); job.complete('cancelled'); }
       await this.engine?.close(); await this.consumer; await Promise.allSettled(this.processors.values());
     })(); return this.closing;
