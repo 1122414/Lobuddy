@@ -109,7 +109,7 @@ app.whenReady().then(async () => {
     const result = computerUse!.configure(patch ?? {});
     if (service.connected && windows.dailyJournalStatus().config.taskAwareness &&
       (patch?.enabled === false || patch?.blockedApps !== undefined || patch?.visionMode === 'ax_only')) {
-      await service.request('journal.revoke',{},crypto.randomUUID());
+      await service.request('journal.revoke',{},crypto.randomUUID()).finally(()=>windows.refreshCharacter(true));
     }
     return result;
   });
@@ -202,6 +202,12 @@ app.whenReady().then(async () => {
     if (['source.import_file', 'runtime.power', 'companionship.trigger', 'companionship.visibility', 'companion.import', 'companion.import_avatar', 'image.import', 'credential.configure'].includes(method)) throw new Error('Use native configuration entry');
     if (method === 'turn.send') windows.flushJournal();
     const result = service.request(method, params, id);
+    if (['growth.save','growth.forget','learning.configure','relationship.configure','care.preset','care.update',
+         'relationship.forget','relationship.edit','relationship.resolve','session.delete','session.update',
+         'memory.delete','memory.save','source.forget','source.correct','source.move','project.edit','project.bind',
+         'preference.save','profile.onboarding.save','dialogue.boundary.remove'].includes(method)) {
+      void result.then(()=>windows.refreshCharacter(true)).catch(()=>undefined);
+    }
     if (method === 'learning.configure' || method === 'relationship.configure' || method === 'care.preset') {
       observer.reset();
       void result.then(()=>windows.refreshRhythmPolicy()).catch(()=>undefined);
@@ -366,11 +372,13 @@ app.whenReady().then(async () => {
   service.on('event', event => {
     windows.broadcast('business:event', event);
     if (event.kind === 'config.changed') windows.refreshNow();
+    if (['turn.completed','turn.cancelled','turn.failed','config.changed'].includes(event.kind)) windows.refreshCharacter();
   });
   service.on('status', connected => {
     guide.stop();
     observer.reset();
     windows.broadcast('business:status', connected);
+    windows.refreshCharacter(true);
     void windows.refreshRhythmPolicy();
   });
   service.start({

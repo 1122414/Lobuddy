@@ -29,6 +29,9 @@ export class Windows {
   private rhythmAllowed = false;
   taskMonitor?:Pick<TaskObserver,'recentResult'|'sample'>;
   private policyGeneration = 0;
+  private character: PetStageCue['character'] = null;
+  private characterGeneration = 0;
+  private nextCharacterCheck = 0;
   private readonly interruptions = new Set<'sleep'|'lock'>();
   private careLimit = 0;
   private careInterval = 0;
@@ -243,11 +246,26 @@ export class Windows {
   broadcast(channel: string, value: unknown) {
     for (const window of this.windows.values()) if (!window.isDestroyed()) window.webContents.send(channel, value);
   }
+  // Only the native owner reads the personal projection. No renderer access to
+  // growth records, no durable copy, and a late reply cannot undo a withdrawal.
+  refreshCharacter(withdraw = false) {
+    const generation = ++this.characterGeneration;
+    this.nextCharacterCheck = performance.now() + 60_000;
+    const set = (value: PetStageCue['character']) => {
+      if (generation !== this.characterGeneration || (this.character?.manner === value?.manner &&
+          this.character?.interest === value?.interest)) return;
+      this.character = value ? {manner:value.manner, interest:value.interest} : null;
+      this.emitPetStage();
+    };
+    if (withdraw || !this.service.connected || this.interruptions.size) set(null);
+    if (!this.service.connected || this.interruptions.size || !this.windows.has('pet')) return;
+    void this.service.request('growth.character',{},crypto.randomUUID()).then(set).catch(()=>set(null));
+  }
   private emitPetStage(quickVisible?:boolean) {
     const pet=this.windows.get('pet'), quick=this.windows.get('quick');
-    if (!pet || pet.isDestroyed() || pet.webContents.getURL()!==windowURL('pet')) return;
+    if (!pet || pet.isDestroyed() || pet.webContents.isDestroyed() || pet.webContents.getURL()!==windowURL('pet')) return;
     const paused=this.interruptions.size>0 || (quickVisible ?? Boolean(quick && !quick.isDestroyed() && quick.isVisible()));
-    pet.webContents.send('pet:stage',{paused} satisfies PetStageCue);
+    pet.webContents.send('pet:stage',{paused,character:this.character} satisfies PetStageCue);
   }
   private positionQuick() {
     const quick = this.windows.get('quick'), pet = this.windows.get('pet');
@@ -319,13 +337,16 @@ export class Windows {
     window.webContents.on('did-start-loading', () => { if (pet) this.petAcceptsOffers = false; if (loaded) { void this.service.denyApprovals(); endVoice(); } });
     window.webContents.on('did-finish-load', () => {
       loaded = true;
-      if (pet) this.emitPetStage();
+      if (pet) { this.emitPetStage(); this.refreshCharacter(); }
       if (surface === 'quick') owned.webContents.send('quick:open', this.quickLayout !== 'reader');
     });
     window.webContents.on('render-process-gone', () => { void this.service.denyApprovals(); endVoice(); });
     if (!pet) window.on('focus', () => { void this.service.request('companionship.trigger', { event: 'app_returned' }, crypto.randomUUID()).catch(() => undefined); });
     window.on('close', () => { endVoice(); void this.service.denyApprovals(); if (pet) this.savePosition(); });
-    window.on('closed', () => { this.windows.delete(surface); });
+    window.on('closed', () => {
+      this.windows.delete(surface);
+      if (pet) this.refreshCharacter(true);
+    });
     if (surface === 'quick') {
       // A native hide callback can run before isVisible() flips on macOS.
       window.on('show',()=>this.emitPetStage(true));
@@ -446,6 +467,7 @@ export class Windows {
   interrupt(reason:'sleep'|'lock',active:boolean) {
     if (active) { this.interruptions.add(reason); this.courtyard.stop(); } else this.interruptions.delete(reason);
     this.presence.interrupt();
+    this.refreshCharacter();
     this.emitPetStage();
   }
   recordTask(value:TaskResult,at:number) {
@@ -497,7 +519,7 @@ export class Windows {
     if (this.service.connected && (prior.enabled !== next.enabled || prior.learnFromActivity !== next.learnFromActivity ||
       prior.taskAwareness !== next.taskAwareness ||
       prior.trackApps !== next.trackApps || prior.trackWebsites !== next.trackWebsites)) {
-      await this.service.request('journal.revoke',{},crypto.randomUUID());
+      await this.service.request('journal.revoke',{},crypto.randomUUID()).finally(()=>this.refreshCharacter(true));
       await this.refreshRhythmPolicy();
     }
     return next;
@@ -596,6 +618,8 @@ export class Windows {
     if (this.refreshing) return;
     this.refreshing = true;
     try {
+      // Midnight and background outcomes can change the projection without a UI event.
+      if (performance.now() >= this.nextCharacterCheck) this.refreshCharacter();
       const [preferences, focus, policy] = await Promise.all([this.service.request('companion.get', {}, crypto.randomUUID()), this.service.request('focus.get', {}, crypto.randomUUID()), this.service.request('companionship.get', {}, crypto.randomUUID())]);
       this.careLimit = policy.daily_limit;
       this.careInterval = policy.interval_minutes*60_000;

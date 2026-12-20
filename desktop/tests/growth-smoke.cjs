@@ -268,6 +268,19 @@ async function surface(app, name) {
     } finally { seed.close(); }
     page = await launch(true);
     await page.locator('html[data-atmosphere="galaxy"]').waitFor({state:'attached'});
+    const petWindow = await surface(app,'pet');
+    const learned=petWindow.locator('.pet-body[data-interest="drawing"][data-manner="craft"]');
+    const neutral=petWindow.locator('.pet-body:not([data-interest]):not([data-manner])');
+    await learned.waitFor({timeout:8000});
+    stage='learning withdrawal also reaches the real desktop pet';
+    const policy=(await call('learning.get')).policy;
+    await call('learning.configure',{...policy,enabled:false});
+    await neutral.waitFor({timeout:5000});
+    assert.equal(await call('growth.character'),null);
+    await call('learning.configure',policy);
+    await learned.waitFor({timeout:5000});
+    await assert.rejects(petWindow.evaluate(()=>window.lobuddy.request('growth.character',{},crypto.randomUUID())),/main window/);
+    stage='character and theme persistence';
     await button('新对话').click();
     await page.locator('.desk-corner[data-interest="drawing"][data-manner="craft"]').waitFor();
     await snapshot('night');
@@ -287,8 +300,10 @@ async function surface(app, name) {
     assert.equal(await dialog().locator('.character-line').count(),0);
     await button('关闭相处记录').click();
     await page.locator('.desk-corner:not([data-interest])').waitFor();
+    await neutral.waitFor({timeout:5000});
+    await petWindow.reload();
+    await neutral.waitFor({timeout:5000});
     stage = 'work rhythm permission and quiet settings';
-    const petWindow = await surface(app,'pet');
     const prefsNow = await call('companionship.get');
     await call('companionship.configure',{...prefsNow,enabled:true,do_not_disturb:false,daily_limit:3});
     await button('桌宠与专注').click();

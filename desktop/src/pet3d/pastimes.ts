@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { batchPaintedParts, joint, sides, type Sculptor } from './sculpt';
-import type { PastimeFrame } from '../pastime';
+import type { Disposition, PastimeFrame } from '../pastime';
+import { makeCrafts } from './crafts';
 
 const smooth=(v:number)=>T.MathUtils.smoothstep(v,0,1);
 const tau=Math.PI*2;
@@ -60,23 +61,25 @@ export function makePastimes(scene:T.Scene, tools:Sculptor) {
   const {boat,pose}=makeBoat(props,tools);
   const {book,covers,page}=makeBook(props,tools);
   batchPaintedParts(props);
+  const craft=makeCrafts(props,tools);
   const hands=[new T.Vector3(),new T.Vector3()];
   let previous='',p=0;
-  return (frame:PastimeFrame|undefined, t:number,dt:number)=>{
+  return (frame:PastimeFrame|undefined, t:number,dt:number, character?:Disposition)=>{
     const {scene:phase,progress=0}=frame ?? {};
     const reading=phase==='read', folding=phase==='fold', launching=phase==='launch', watching=phase==='watch';
-    book.visible=reading;
+    book.visible=reading && !character?.interest;
     boat.visible=folding || launching || watching;
-    if (!frame || (!book.visible && !boat.visible)) {previous='';return;}
     p=previous===phase ? T.MathUtils.damp(p,progress,12,dt) : progress;
-    previous=phase!;
+    previous=phase ?? '';
+    const working=craft(reading ? character?.interest ?? null : null,p,t);
+    if (working || (!book.visible && !boat.visible)) return working;
     if (reading) {
       const open=smooth(Math.min(p,1-p)*15);
       const flip=smooth(Math.max(0,(p*5%1-.84)/.16));
       book.position.set(0,31+22*open+Math.sin(2*t),34);
       book.rotation.set(.35+.11*Math.sin(t),-.09+.04*Math.sin(.7*t),Math.sin(t)*.04);
       book.scale.setScalar(.24+.76*open);
-      page.rotation.y=flip*Math.PI;
+      page.rotation.y=.36+flip*(Math.PI-.72);
       page.position.y=2*Math.sin(flip*Math.PI);
       for(const [i,d] of sides.entries()){
         covers[i].rotation.y=d*(1.23-.92*open+.03*Math.sin(1.1*t));
@@ -86,16 +89,19 @@ export function makePastimes(scene:T.Scene, tools:Sculptor) {
     }
     const opening=folding?smooth(p*8):1;
     const launch=launching?smooth((p-.18)*1.8):watching?1:0;
+    const direction=character?.manner==='explore' ? -1 : 1;
     const bob=Math.sin(t*1.9);
     pose(folding?p:1);
     boat.scale.setScalar((.34+.66*opening)*(1-launch*.41)*(watching?smooth((1-p)*9):1));
-    boat.position.set(launch*76,29+18*opening-37*launch+15*Math.sin(launch*Math.PI)+bob,32-launch*22);
-    boat.rotation.set(.64-.39*(folding?p:1),-.22+.1*bob,-.08+.09*Math.sin(t*1.5)+.17*launch);
+    boat.position.set(direction*launch*74,29+18*opening-37*launch+15*Math.sin(launch*Math.PI)+bob,32-launch*22);
+    boat.rotation.set(.64-.39*(folding?p:1),-.22+.1*bob,-.08+.09*Math.sin(t*1.5)+.17*launch*direction);
     const hold=launching?1-smooth((p-.16)*3.6):folding?1:0;
     for (const [i,d] of sides.entries()) {
-      const press=folding?Math.sin(tau*(p*4+i*.5)):0;
-      hands[i].set(d*(32-hold*(10-press*5))+15*hold*launch,41+hold*(boat.position.y+5*press-41),14+hold*26);
+      const presses=character?.manner==='craft'?7:4;
+      const press=folding ? Math.sin(tau*(p*presses+i*.5)) :
+        launching && character?.manner==='test' && p<.17 ? Math.sin(p*tau*10)*.5 : 0;
+      hands[i].set(d*(32-hold*(10-press*5))+15*hold*launch*direction,41+hold*(boat.position.y+5*press-41),14+hold*26);
     }
-    return {hands:hold?hands:undefined,x:.23*bob+launch*.72,y:1,tilt:.09*bob-launch*.11};
+    return {hands:hold?hands:undefined,x:.23*bob+direction*launch*.72,y:1,tilt:.09*bob-direction*launch*.11};
   };
 }

@@ -983,3 +983,26 @@
   48% { bottom:20%; }
   to { left:77%; bottom:0; width:22%; }
 }
+.pat-mark {
+  position:absolute; top:24%; right:6%; color:#e25870;
+  font-size:18px; text-shadow:0 0 4px #fff; opacity:0;
+  animation:pet-pat .94s ease-out;
+}
+@keyframes pet-pat {
+  15% { opacity:1; transform:scale(1.15); }
+  100% { opacity:0; transform:translateY(-16px) rotate(10deg); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .pat-mark { animation-name:pet-pat-still; }
+  @keyframes pet-pat-still { 20%,80% { opacity:1; } }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .pet-body[data-renderer="model"] .pat-mark {display:none;}
+}
+.pet-body[data-manner="explore"][data-pastime="watch"] .atlas-pastime {left:1%;}
+.pet-body[data-manner="explore"][data-pastime="launch"] .atlas-pastime {animation-name:pet-boat-left;}
+@keyframes pet-boat-left {
+  from {left:33%; bottom:14%;}
+  48% {bottom:20%;}
+  to {left:1%; bottom:0; width:22%;}
+}

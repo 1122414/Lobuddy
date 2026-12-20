@@ -532,7 +532,7 @@ interface BodyProps extends Pose {
 
 export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps) {
   const [pastimes,setPastimes]=useState(readPastimePreference);
-  const idle=usePastime(autonomous!==undefined && pastimes && preferences.sprite!=='custom', !autonomous);
+  const idle=usePastime(autonomous!==undefined && pastimes && preferences.sprite!=='custom', !autonomous, pose.character?.manner ?? null);
   const frame=pose.pastime ?? idle;
   const [useModel,setUseModel]=useState(readModelPreference);
   const [failed,setFailed]=useState(false);
@@ -561,13 +561,28 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
   },[classic,model]);
   const scale=preferences.scale ?? 1;
   const active=model && ready;
-  return <span className="pet-body" data-pastime={frame?.scene} data-renderer={active?'model':failed?'fallback':'atlas'}
+  const interest=pose.character?.interest;
+  const working=frame?.scene==='read' && interest;
+  return <span className="pet-body" data-interest={interest} data-manner={pose.character?.manner}
+    data-pastime={working || frame?.scene} data-renderer={active?'model':failed?'fallback':'atlas'}
     style={{width:144*scale,height:156*scale}}>
     {!active && <PetSprite preferences={preferences} activity={pose.activity} facing={pose.facing} roaming={pose.roaming}
       typingIntensity={pose.keyboard.active?pose.keyboard.intensity:'idle'} atlasOverride={atlasOverride} />}
     {!active && frame && ['fold','launch','watch','read'].includes(frame.scene) &&
       <svg className="atlas-pastime" viewBox="0 0 56 34" aria-hidden="true" stroke="#473046" strokeWidth="1.4" strokeLinejoin="round">
-        {frame.scene==='read' ? <>
+        {working==='drawing' ? <>
+          <path d="M4 31V2h45v29Z" fill="#fff4ca"/><circle cx="35" cy="10" r="5" fill="#fb9852"/>
+          <path d="M5 27 17 12 25 22 32 17 48 28Z" fill="#4b948b" />
+        </> : working==='writing' ? <>
+          <path d="M5 5h46v25H5z" fill="#ffe7bf"/><path d="M5 5 28 21 51 5" fill="#fff5d7"/>
+          <circle cx="28" cy="20" r="4" fill="#b02f41" />
+        </> : working==='collecting' ? <>
+          <path d="M5 6h46v24H5z" fill="#437787"/>
+          {[14,28,42].map(x=><path key={x} transform={'translate('+x+' 16)'} d="M0-7 2-2 7 0 2 2 0 7-2 2-7 0-2-2Z" fill="#ffcf65"/>)}
+        </> : working==='making' ? <>
+          <path d="M28 16v17" stroke="#704233" strokeWidth="4"/>
+          <path d="M28 16 13 6 23 2 28 16 38 1 43 11 28 16 43 26 33 30 28 16 18 31 13 21Z" fill="#ffb954"/>
+        </> : frame.scene==='read' ? <>
           <path d="M28 9Q16 3 2 4L4 29Q18 28 28 32Q40 28 52 29L54 4Q40 3 28 9Z" fill="#497784" />
           <path d="M28 9V31M34 26l1 7" stroke="#f5c467" strokeWidth="3"/>
           <path d="m39 11 2 4 5 1-5 2-2 4-1-4-4-2 4-1Z" fill="#fff2ad" />
@@ -577,6 +592,7 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
           <path d="m12 29 16-9 16 9" fill="#eb965c"/>
         </>}
       </svg>}
+    {!!pose.pat && <span aria-hidden="true" key={pose.pat} className="pat-mark">♥</span>}
     {model && <canvas ref={canvas} className="pet-model" role="img" aria-label="浊蒂" aria-hidden={!active}
       style={{opacity:ready?preferences.opacity ?? 1:0}} />}
     <PetDeskKeyboard {...pose.keyboard} effectsOnly={active} scale={scale}

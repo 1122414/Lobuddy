@@ -12,7 +12,8 @@ const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
 
 const guide = process.argv.includes('--guide');
 const live = guide || process.argv.includes('--live-task');
-const historical = process.argv.includes('--task-history') && !live;
+const mannerCase = process.argv.includes('--pet-manner');
+const historical = (process.argv.includes('--task-history') || mannerCase) && !live;
 const answers = {
   running:'窗口里有语音测试在跑。',
   finished:'刚才还在跑的语音测试，已经显示通过了。',
@@ -69,7 +70,9 @@ function seed(dir) {
     const day = date(n);
     const apps = [[n < 7 ? 'Codex' : 'Figma','系统其他',3600],['Obsidian','效率写作',1200],['Safari','浏览调研',1200]];
     writeFileSync(join(dir,day+'.json'), JSON.stringify({ day, activeSeconds:6000, totalKeystrokes:0,peakKpm:0,
-      ...(historical && n<7 ? {taskResults:[{app:'Codex',kind:'测试',subject:'语音',last:'failed',hadFailure:true,guided:false}]} : {}),
+      ...(historical && n<7 ? {taskResults:(mannerCase?['记忆','语音']:['语音']).map(subject=>({
+        app:'Codex',kind:'测试',subject,last:'failed',hadFailure:true,guided:false,
+      }))} : {}),
       hourlySeconds:Array.from({length:24},(_,i) => i === 14 ? 3600 : i === 15 ? 2400 : 0),
       hourlyKeystrokes:Array(24).fill(0),updatedAt:new Date().toISOString(),
       apps:apps.map(([name,category,seconds])=>({name,category,seconds,keystrokes:0})),
@@ -150,7 +153,22 @@ async function surface(app,name) {
     };
     stage = 'report, no conversation';
     let page = await launch();
-    if (process.argv.includes('--pet-life')) {
+    if (mannerCase) {
+      stage='daily journal manner, private and revocable';
+      const pet=await surface(app,'pet');
+      const character=()=>page.evaluate(()=>window.lobuddy.request('growth.character',{},crypto.randomUUID()));
+      assert.deepEqual(await character(),{manner:'test',interest:null});
+      await pet.locator('.pet-body[data-manner="test"]:not([data-interest])').waitFor({timeout:6000});
+      assert.deepEqual(await pet.evaluate(()=>new Promise(resolve=>window.lobuddy.onPetStage(resolve))),
+        {paused:false,character:{manner:'test',interest:null}});
+      await page.evaluate(()=>window.lobuddy.dailyJournalConfigure({learnFromActivity:false}));
+      assert.equal(await character(),null);
+      await pet.locator('.pet-body:not([data-manner]):not([data-interest])').waitFor({timeout:4000});
+      assert.equal(calls.length,0);
+      console.log('PASS cross-topic daily activity and opt-out on the pet, no model calls');
+      return;
+    }
+    if (process.argv.includes('--pet-life') || process.argv.includes('--pet-character')) {
       stage='pet life';
       const restart=async()=>{
         await app.close(); app=undefined;
@@ -159,7 +177,8 @@ async function surface(app,name) {
       };
       await require('./pastime-checks.cjs')({app,page,preview,surface,restart});
       assert.equal(calls.length,0);
-      console.log('PASS native pet pastimes across interruptions and restart, zero model calls');
+      console.log(process.argv.includes('--pet-life') ? 'PASS native pet pastimes across interruptions and restart, zero model calls' :
+        'PASS native pet crafts and withdrawal, zero model calls');
       return;
     }
     if (process.argv.includes('--pet-model')) {

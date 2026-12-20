@@ -1,7 +1,7 @@
 import { PetBody, PET_ACTIVITY_LABELS, type PetActivity } from './components/PetBody';
 import { useEffect, useRef, useState } from 'react';
 import type { ActivityReview, BriefingCard, CompanionNotice, CompanionPreferences, DelegationView, NotificationView, OnboardingView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
-import type { DailyReportEntry, Focus, PetDockEdge, PetRoamState, PetTypingIntensity, PetTypingState, PetTypingTier } from '../../shared/desktop-api';
+import type { DailyReportEntry, Focus, PetDockEdge, PetRoamState, PetTypingIntensity, PetTypingState, PetTypingTier, PetStageCue } from '../../shared/desktop-api';
 import { errorText, request } from './api';
 import { ApprovalDialog } from './components/ApprovalDialog';
 import { Composer, composerDraftKey } from './components/Composer';
@@ -16,7 +16,7 @@ import {
   subscribeUiPrefs,
   writeUiThemePrefs,
 } from './theme';
-import { isLateNight, pickAppCuriosityLine, pickReaction, type ReactionKind } from './petReactions';
+import { pickAppCuriosityLine, pickReaction, type ReactionKind } from './petReactions';
 import { useDesktop } from './useDesktop';
 import { usePetPresence } from './usePetPresence';
 import { useEngagement } from './useEngagement';
@@ -143,8 +143,9 @@ const DEFAULT_TYPING_STATE: PetTypingState = {
 export function PetSurface() {
   const state = useCompanion();
   const presence = usePetPresence();
-  const [paused,setPaused]=useState(true);
-  useEffect(()=>window.lobuddy?.onPetStage?.(cue=>setPaused(cue.paused)),[]);
+  const [{paused,character},setStage]=useState<PetStageCue>({paused:true,character:null});
+  useEffect(()=>window.lobuddy?.onPetStage?.(setStage),[]);
+  const reserved=character?.manner==='quiet';
   const quietWork = Boolean(presence?.quietWork);
   const delivery = useNotificationBubble();
 
@@ -200,7 +201,7 @@ export function PetSurface() {
   };
 
   const triggerReaction = (kind: ReactionKind) => {
-    if (kind==='poke' || kind==='late_night') setPat(value=>value+1);
+    if (kind==='shake' && reserved) return;
     const text = pickReaction(kind, personaRef.current, recentReactions.current);
     showTransientBubble(text, 3800, 'speaking');
   };
@@ -225,7 +226,7 @@ export function PetSurface() {
     const stop = window.lobuddy?.onPetRoam(next => {
       setRoamState(next);
       // Walking and musing have their own gestures. Keep words for a real visit.
-      if (paused || quietWork || next.phase !== 'peeking' || !next.targetApp ||
+      if (paused || quietWork || reserved || next.phase !== 'peeking' || !next.targetApp ||
           (lastCuriosityAt.current && Date.now()-lastCuriosityAt.current < 300_000)) return;
       lastCuriosityAt.current = Date.now();
       const targetApp = next.targetApp;
@@ -244,7 +245,7 @@ export function PetSurface() {
         });
     });
     return () => { alive = false; stop?.(); };
-  }, [quietWork,paused]);
+  }, [quietWork,paused,reserved]);
 
   useEffect(() => {
     let alive = true;
@@ -789,8 +790,7 @@ export function PetSurface() {
             if (clickTimer.current) {
               clearTimeout(clickTimer.current);
               clickTimer.current = null;
-              const rhythm = state.onboarding?.profile.schedule_rhythm ?? 'regular';
-              triggerReaction(isLateNight(new Date().getHours(), rhythm) ? 'late_night' : 'poke');
+              setPat(value=>value+1);
             } else {
               clickTimer.current = setTimeout(() => {
                 clickTimer.current = null;
@@ -803,7 +803,7 @@ export function PetSurface() {
         >
           <PetBody preferences={state.preferences} activity={displayActivity}
             roaming={effectiveRoam} facing={effectiveFacing} dragging={isDragging} peek={isEdgePeeking}
-            sleepy={sleepy} pat={pat} autonomous={autonomous}
+            sleepy={sleepy} pat={pat} autonomous={autonomous} character={character}
             focus={quietWork || state.focus.state==='focusing'}
             keyboard={{ ...typingState, active:typingActive, intensity:effectiveTypingIntensity }} />
           {sleepy && !typingActive && <span className="pet-sleep-mark" aria-hidden="true">zZ</span>}

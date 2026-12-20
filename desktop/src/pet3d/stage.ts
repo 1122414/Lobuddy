@@ -6,7 +6,7 @@ import { atlasColors, batchPaintedParts, joint, sculptor } from './sculpt';
 import { makeHead } from './head';
 import { makeBody } from './body';
 import { makePastimes } from './pastimes';
-import type { PastimeFrame } from '../pastime';
+import type { Disposition, PastimeFrame } from '../pastime';
 import { makeKeyboard } from './keyboard';
 
 export interface Pose {
@@ -21,6 +21,7 @@ export interface Pose {
   turn?: number;
   pat?: number;
   pastime?: PastimeFrame;
+  character?: Disposition;
 }
 
 function disposeScene(scene:T.Scene) {
@@ -123,15 +124,15 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     const joy=calm?0:Math.max(0,1-(t-patAt)/1.25);
     const snuggle=Math.min(1,joy*2.5);
     const damp=(v:number,dest:number,rate=9)=>calm?dest:T.MathUtils.damp(v,dest,rate,dt);
-    const hobby=life(calm || typing || drag || !quiet ? undefined : s.pastime,t,dt);
+    const hobby=life(calm || typing || drag || !quiet ? undefined : s.pastime,t,dt,s.character);
     const {sin,PI}=Math;
     stride=damp(stride,walking?1:0);
     lift=damp(lift,drag?1:0,17);
     drowse=damp(drowse,!typing && quiet && !hover && !walking && !drag && s.sleepy?1:0,3);
     const pace=s.keyboard.intensity==='fever'?22:s.keyboard.intensity==='steady'?15:10;
     const bob=typing ? Math.sin(t*pace)*.86 : 0;
-    const breath=calm?0:sin(t*2.22)*1.08;
-    const look=hover&&!calm;
+    const breath=calm?0:sin(t*2.22)*(s.character?.manner==='quiet' ? .68 : 1.08);
+    const look=hover && !calm && !s.focus;
     gazeX=damp(gazeX,hobby?hobby.x:look?x:typing?sin(t*4)*.4:thinking?-.72:peek?dir:sin(t*.73)*.18,15);
     gazeY=damp(gazeY,hobby?hobby.y:look?y:typing?.9:thinking?-.9:listening?-.35:0,15);
     const nod=calm?0:.022*sin(t*1.68);

@@ -1,3 +1,8 @@
+import type { PetStageCue } from '../../shared/desktop-api';
+export type Disposition = PetStageCue['character'];
+export type Manner = NonNullable<Disposition>['manner'];
+export type Hobby = NonNullable<Disposition>['interest'];
+
 // A single bounded cursor represents the visible action. No wall-clock time,
 // key, application name or inferred preference belongs in this checkpoint.
 const scenes = [
@@ -19,9 +24,14 @@ export function restoreCursor(raw:string|null) {
   return ms<cycleMs ? ms : 0;
 }
 
-export function advanceCursor(current:number,elapsed:number,paused:boolean) {
+export function advanceCursor(current:number,elapsed:number,paused:boolean,manner:Manner=null) {
   if (paused || !Number.isFinite(elapsed) || elapsed<0 || elapsed>1500) return current;
-  return (current+elapsed)%cycleMs;
+  const {scene,progress}=currentFrame(current);
+  let speed=1;
+  if (manner==='quiet') speed=scene==='rest' || scene==='settle' ? .47 : .82;
+  if (manner==='craft' && scene==='fold') speed=.73;
+  if (manner==='test' && scene==='launch' && progress<.17) speed=.4;
+  return (current+elapsed*speed)%cycleMs;
 }
 
 export function currentFrame(ms:number):PastimeFrame {

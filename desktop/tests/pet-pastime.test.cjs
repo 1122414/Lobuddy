@@ -27,3 +27,16 @@ test('the same paper becomes a boat before a book and a real pause',async()=>{
   }
   assert.deepEqual(phases,['settle','fold','launch','watch','rest','read','rest']);
 });
+
+test('manner changes timing without persisting any inference in the cursor',async()=>{
+  const {advanceCursor,currentFrame}=await load();
+  for (const [manner,ms] of [['craft',14000],['quiet',72000],['test',27000]]) {
+    const slow=advanceCursor(ms,500,false,manner);
+    assert.ok(ms<slow && slow<advanceCursor(ms,500,false));
+    assert.equal(advanceCursor(ms,500,true,manner),ms);
+    assert.deepEqual(Object.keys(currentFrame(slow)),['scene','progress']);
+    assert.equal(advanceCursor(ms,500,false,null),ms+500);
+  }
+  assert.equal(advanceCursor(36000,500,false,'test'),36500);
+  assert.equal(advanceCursor(14000,500,false,'explore'),14500);
+});

@@ -1,5 +1,11 @@
 # Task rewards and personality
 
+## Visible habits without a second memory (2026-12-20)
+
+The same projection that guides dialogue can guide the hands. The native owner asks for the unscoped `growth.character`, passes only the nullable manner and interest to the local pet, and discards older reads when the policy, source, lock or service changes. The renderer still cannot call growth methods. Only animation time survives locally. Deriving a hobby from raw app counts or writing inferred interests to local storage would bypass the source's withdrawal path.
+
+Verified once in isolated native runs. `desktop/tests/growth-smoke.cjs` seeds three dated examples via the memory gateway, checks withdrawal on pause, restoration, and loss of the hobby after forgetting a day. `desktop/tests/journal-smoke.cjs --pet-manner` checks two matching task topics and journal opt-out. `--pet-character` feeds synthetic cues to inspect the four props and the return to a book. These visual checks do not establish that a particular real person shares a preference.
+
 ## Desktop outcomes and private manners (2026-12-20)
 
 At `7ff2488`, opening a guide or seeing a status could answer a current question. Neither establishes what the person did. Keep [current evidence](authoritative-knowledge-projections.md#live-task-evidence-2026-12-20), [displayed markers](multiwindow-ownership.md#read-only-guide-ownership-2026-12-20) and externally observed outcomes separate. A repeated UI result is still a hint. Never use it as a task receipt, a skill rating or proof that guidance caused success.

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { advanceCursor, currentFrame, restoreCursor, type PastimeFrame } from './pastime';
+import { advanceCursor, currentFrame, restoreCursor, type Manner, type PastimeFrame } from './pastime';
 
 const key='lobuddy-pet-animation-v1';
 function load() {
@@ -7,7 +7,7 @@ function load() {
   catch { return 0; }
 }
 
-export function usePastime(enabled:boolean, paused:boolean) {
+export function usePastime(enabled:boolean, paused:boolean, manner:Manner) {
   const [frame,setFrame]=useState<PastimeFrame>();
   const position=useRef<number|null>(null);
   useEffect(()=>{
@@ -35,7 +35,7 @@ export function usePastime(enabled:boolean, paused:boolean) {
         const now=performance.now();
         if (now<previous) return;
         const before=position.current!;
-        const ms=advanceCursor(before,now-previous,false);
+        const ms=advanceCursor(before,now-previous,false,manner);
         position.current=ms;
         previous=now;
         const next=currentFrame(ms);
@@ -53,6 +53,6 @@ export function usePastime(enabled:boolean, paused:boolean) {
       window.removeEventListener('pagehide',stop);
       reduced.removeEventListener('change',resume);
     };
-  },[enabled,paused]);
+  },[enabled,paused,manner]);
   return enabled && !paused ? frame : undefined;
 }

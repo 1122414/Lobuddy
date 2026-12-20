@@ -42,6 +42,24 @@ module.exports = async function checkPastimes({app,page,preview,surface,restart}
   let stage='let her start';
   try {
     await pet.mouse.move(0,0);
+    if (process.argv.includes('--pet-character')) {
+      stage='arm contact and withdrawal across four synthetic interests';
+      await reset(104000);
+      await phase('read');
+      for (const [interest,manner] of [['drawing','craft'],['writing','quiet'],['making','test'],['collecting','explore'],[null,null]]) {
+        await app.evaluate(({BrowserWindow},character)=>{
+          const win=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('surface=pet'));
+          win.webContents.send('pet:stage',{paused:false,character});
+        },interest?{interest,manner}:null);
+        await phase(interest || 'read');
+        await pet.locator('[data-renderer="model"]').waitFor();
+        await delay(540);
+        await snap(interest || 'book-again');
+      }
+      assert.equal(await pet.locator('[data-manner],[data-interest]').count(),0);
+      assert.deepEqual(errors,[]);
+      return;
+    }
     await phase('fold');
     await snap('fold-first');
     stage='a key interrupts folding';

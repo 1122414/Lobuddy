@@ -49,7 +49,11 @@ export interface PetPresenceState {
   updatedAt: string;
 }
 export type PetPresenceHandoff = { kind: 'work'; text:string } | { kind: 'text'; text: string } | { kind: 'image'; base64Data: string };
-export interface PetStageCue { paused: boolean }
+export interface PetStageCue {
+  paused: boolean;
+  /** Only the two optional, validated enums of the personal (non-project) character. */
+  character: ResultsByMethod['growth.character'];
+}
 export interface PetDockState {
   edge: PetDockEdge;
 }
