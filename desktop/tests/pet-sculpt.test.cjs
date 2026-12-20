@@ -35,3 +35,23 @@ test('the front of the shoe loft follows the toe offset and has outward normals'
   assert.equal(position.getZ(49),17);
   assert.ok(normal.getZ(82)>.95);
 });
+
+test('rounded profiles preserve a dished top and a closed, smooth rim at both detail levels',async()=>{
+  const {roundedProfile}=await import('../src/pet3d/surfaces.ts');
+  const sections=[[4,.03,.03,.01],[4.5,8,5,1],[3,10,7,1],[.2,.03,.03,.01]];
+  for(const steps of [2,5]) {
+    const {position,normal}=roundedProfile(sections,steps).attributes;
+    const row=4*(steps+1)+1;
+    assert.equal(position.count,row*sections.length);
+    assert.ok(normal.getY(0)>.97);
+    assert.ok(position.getY(0)<position.getY(row));
+    assert.ok(position.getX(row)<position.getX(row*2));
+    for(let i=0;i<position.count;i+=row) {
+      const end=i+row-1;
+      for(const attr of [position,normal]) {
+        assert.deepEqual([attr.getX(i),attr.getY(i),attr.getZ(i)],[attr.getX(end),attr.getY(end),attr.getZ(end)]);
+      }
+    }
+    for(const n of normal.array) assert.ok(Number.isFinite(n));
+  }
+});

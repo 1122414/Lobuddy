@@ -20,6 +20,7 @@ export interface Pose {
   focus?: boolean;
   peek?: boolean;
   turn?: number;
+  inspectDesk?: boolean;
   pat?: number;
   pastime?: PastimeFrame;
   character?: Disposition;
@@ -33,6 +34,10 @@ function disposeScene(scene:T.Scene) {
     resources.add(object.geometry);
     resources.add(object.material);
     if (object.material.map) resources.add(object.material.map);
+    if (object.material instanceof T.ShaderMaterial) {
+      for(const uniform of Object.values(object.material.uniforms))
+        if(uniform.value instanceof T.Texture) resources.add(uniform.value);
+    }
   });
   for (const resource of resources) resource.dispose();
 }
@@ -42,7 +47,8 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   const palette=await atlasColors(classic);
   if (signal.aborted) return;
   const renderer=new T.WebGLRenderer({
-    canvas,alpha:true,antialias:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true,
+    // contactLight already multisamples colour and depth. The canvas only receives a full-screen quad.
+    canvas,alpha:true,antialias:false,depth:false,powerPreference:'low-power',failIfMajorPerformanceCaveat:true,
   });
   renderer.setClearColor(0,0);
   const scene=new T.Scene();
@@ -89,7 +95,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     previous=0;
   };
   const observer=new ResizeObserver(resize);
-  let shown=true;
+  let shown=true,inspect=false,seated=false;
   const visible=new IntersectionObserver(entries=>{
     shown=entries[0]?.isIntersecting ?? true;
     restart();
@@ -97,13 +103,24 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   function resize(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
     if (!w || !h) return;
-    renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));
+    renderer.setPixelRatio(Math.min(2,window.devicePixelRatio,2304/w,1728/h));
     renderer.setSize(w,h,false);
-    camera.left=-109*w/h;
+    frameCamera(w,h);
+    restart();
+  }
+  function frameCamera(w:number,h:number) {
+    if(!w || !h) return;
+    const side=Math.abs(Math.sin(turntable.rotation.y));
+    // The high fin is on the left and moves up fastest when turning
+    // away from it. Add headroom without losing the near desk corner.
+    const lift=seated?17*Math.max(0,-Math.sin(turntable.rotation.y))*Math.max(0,Math.cos(turntable.rotation.y)):0;
+    camera.position.y=inspect?26.9:106-(seated?side*5:0)+lift;
+    camera.top=inspect?Math.max(54+side*26,113*h/w) : 109+(seated?side*19:0)+lift;
+    camera.bottom=-camera.top;
+    camera.left=-camera.top*w/h;
     camera.right=-camera.left;
     camera.updateProjectionMatrix();
     contact.resize(canvas.width,canvas.height);
-    restart();
   }
   function restart(){
     stop();
@@ -150,19 +167,33 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     sway=damp(sway,(oldYaw-yaw)*5,5);
     const turning=turntable.rotation.y!==(s.turn ?? 0);
     turntable.rotation.y=s.turn ?? 0;
+    const closeup=detail && typing && !!s.inspectDesk;
+    if(closeup!==inspect || typing!==seated || (typing && turning)) {
+      inspect=closeup;
+      seated=typing;
+      actor.visible=!inspect;
+      frameCamera(canvas.clientWidth,canvas.clientHeight);
+    }
+    // Keep the cup, keys and fingertips on a level desk. Pitch the entire
+    // turntable after yawing it, and lower the camera towards a profile.
+    const azimuth=turntable.rotation.y;
+    const forward=Math.max(0,Math.cos(azimuth));
+    const elevation=inspect?.667:typing?.18+.487*forward*(1-.68*Math.abs(sin(azimuth))):0;
+    turntable.rotation.x=elevation;
+    turntable.position.y=26.9*(1-Math.cos(elevation))+(inspect ? 0 : 34.5*sin(elevation)*Math.cos(azimuth));
     actor.rotation.set(0,lean,.07*lift+.028*stride*sin(t*8));
     actor.position.y=breath*.48+stride*Math.abs(sin(t*8))*3.3+lift*5+joy*Math.abs(sin((t-patAt)*10))*4;
     chest.position.y=breath*.55+bob*.32;
     head.position.y=119+breath*.44+bob-drowse*3;
-    head.rotation.set(pitch,yaw,tilt,'YXZ');
-    cascade.rotation.set(-pitch*.64-.05*stride,.04*sin(t*1.5)+sway,-tilt*.57+stride*dir*.21);
+    head.rotation.set(pitch-elevation*forward,yaw,tilt,'YXZ');
+    cascade.rotation.set(-pitch*.64+elevation*forward*.83-.05*stride,.04*sin(t*1.5)+sway,-tilt*.57+stride*dir*.21);
     locks.forEach((lock,i)=>{lock.rotation.z=.022*sin(t*2+i*1.8)+sway*.14;});
     tail.rotation.z=nod*1.8+.14*snuggle+sway*.4;
     cape.rotation.set(.03*sin(t*1.6)+stride*.48,0,dir*stride*.28);
     const blink=calm ? 0 : Math.max(0,1-Math.abs((t+1.1)%4.13-.12)*8.4,1-Math.abs((t+.74)%8.26-.12)*9.8);
     const voice=s.activity==='speaking' ? .56+.41*sin(t*17) : 0;
     expression(gazeX,gazeY,(1-blink)*(1-drowse)*(1-snuggle)+.16*lift,snuggle,Math.max(voice,lift*.7),s.activity==='error'?1:0);
-    const palms=type(s.keyboard,t,dt,calm);
+    const palms=type(s.keyboard,t,dt,calm,inspect);
     for (let i=0;i<2;i++) {
       const d=i===0?-1:1;
       const step=sin(t*8+PI*i)*stride;

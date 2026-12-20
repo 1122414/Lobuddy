@@ -565,7 +565,7 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
   const working=frame?.scene==='read' && interest;
   return <span className="pet-body" data-interest={interest} data-manner={pose.character?.manner}
     data-pastime={working || frame?.scene} data-renderer={active?'model':failed?'fallback':'atlas'}
-    style={{width:144*scale,height:156*scale}}>
+    style={active && pose.inspectDesk ? {width:'100%',height:'100%'} : {width:144*scale,height:156*scale}}>
     {!active && <PetSprite preferences={preferences} activity={pose.activity} facing={pose.facing} roaming={pose.roaming}
       typingIntensity={pose.keyboard.active?pose.keyboard.intensity:'idle'} atlasOverride={atlasOverride} />}
     {!active && frame && ['fold','launch','watch','read'].includes(frame.scene) &&

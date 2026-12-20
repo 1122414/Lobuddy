@@ -92,3 +92,21 @@ export function sweep(sections:Section[],front:[number,number,number]=[0,0,1],si
       .addScaledVector(depth,Math.cos(angle)*Math.max(.018,size.y)*r);
   },true);
 }
+
+export type RectSection = [height:number,width:number,depth:number,radius:number];
+
+// A series of rounded rectangular sections. Extra rings turn the top
+// into a dish or a bevel without scaling the radius with the width.
+export function roundedProfile(rings:RectSection[],steps=5) {
+  const corners=4*(steps+1);
+  return grid(corners,rings.length-1,(u,v)=>{
+    const [y,w,d,r]=rings[Math.round(v*(rings.length-1))];
+    const i=Math.round(corners*u)%corners, side=Math.floor(i/(steps+1));
+    const a=(side+(i%(steps+1))/steps)*Math.PI/2;
+    return new T.Vector3(
+      (side<2?1:-1)*(w/2-r)+Math.sin(a)*r,
+      y,
+      (side===0||side===3?1:-1)*(d/2-r)+Math.cos(a)*r,
+    );
+  },true);
+}

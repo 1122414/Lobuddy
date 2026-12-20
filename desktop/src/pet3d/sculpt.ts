@@ -6,7 +6,6 @@ import { finish, studioPaint, type Pigment } from './finishes';
 export type Point = [number, number, number];
 export type Paint = string | Pigment | T.Material;
 export const sides = [-1, 1] as const;
-export const ink = '#242133';
 
 export function joint(parent: T.Object3D, x = 0, y = 0, z = 0) {
   const node = new T.Group();

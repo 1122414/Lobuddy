@@ -48,8 +48,9 @@ function shoes(root:T.Group,d:number,tools:Sculptor) {
   return leg;
 }
 
-function palm(root:T.Group,d:number,{mesh}:Sculptor) {
+function palm(root:T.Group,d:number,{mesh,egg}:Sculptor) {
   const hand=joint(root);
+  egg(hand,flesh,0,4.36,-.29,4.47,4.46,4.59);
   mesh(hand,flesh,loft([[6.5,3.82,3.44],[4.6,4.36,4.16],[1,5.04,4.4],
     [-1.26,4.8,4.21],[-3,3.96,3.3],[-3.86,.32,.22]],.81,22));
   for(let i=0;i<4;i++) {
@@ -94,7 +95,7 @@ function sleeve(parent:T.Group,d:number,tools:Sculptor,colors:Palette) {
   puff.computeVertexNormals();
   mesh(lower,linen,puff);
   mesh(lower,boot,loft([[-7.91,6.94,7.53],[-8.52,8.21,8.5],[-9.72,8.31,8.59],
-    [-13.69,7.24,7.51],[-15.27,7.43,7.73],[-15.96,7.32,7.61],[-16,3.62,4.29]]));
+    [-13.69,7.24,7.51],[-15.13,7.36,7.63],[-15.58,7.18,7.21],[-15.72,3.34,3.51]]));
   mesh(lower,coat,loft([[-9.45,8.41,8.74],[-9.91,8.49,8.87],[-13.87,7.53,7.98],[-14.6,7.54,7.91]]));
   cord(lower,red,[[0,-8.93,8.71],[.47*d,-11.93,8.53],[1.22*d,-14.2,7.82]],1.28);
   buckle(lower,tools,.54*d,-11.76,9.32,4.72,3.4,.04*d);
@@ -110,7 +111,7 @@ function sleeve(parent:T.Group,d:number,tools:Sculptor,colors:Palette) {
     // Separate the hand from the forearm so the wrist stays inside the
     // cuff, even on the far keyboard rows and during the book animation.
     hand.position.copy(target);
-    hand.rotation.set(-.46*extension,-.15*d,.24*d*(1-extension));
+    hand.rotation.set(-.787*extension,-.15*d,.24*d*(1-extension));
     wrist.set(0,4.61,0).applyQuaternion(hand.quaternion).add(target);
     const reach=shoulder.distanceTo(wrist);
     const bend=Math.sqrt(Math.max(0,15**2-reach**2*.25));

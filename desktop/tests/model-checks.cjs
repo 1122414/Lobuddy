@@ -2,6 +2,43 @@ const assert = require('node:assert/strict');
 const { join } = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 
+// Read one synthetic frame from the actual instance buffer, without
+// exposing a renderer debug API or sampling the user's keyboard.
+async function depressedKeys(pet) {
+  const {KEYBOARD_KEYS}=await import('../src/petKeyboard.ts');
+  const offsets=await pet.locator('.pet-model').evaluate(async (canvas,count)=>{
+    const gl=canvas.getContext('webgl2');
+    const original=gl.drawElementsInstanced;
+    let timer;
+    try {
+      return await new Promise((resolve,reject)=>{
+        timer=setTimeout(()=>reject(new Error('No instanced keyboard frame')),2800);
+        gl.drawElementsInstanced=function(...args) {
+          if(args[4]===count) {
+            const program=gl.getParameter(gl.CURRENT_PROGRAM);
+            const location=gl.getAttribLocation(program,'instanceMatrix');
+            const saved=gl.getParameter(gl.COPY_READ_BUFFER_BINDING);
+            const transforms=new Float32Array(count*16);
+            try {
+              gl.bindBuffer(gl.COPY_READ_BUFFER,gl.getVertexAttrib(location,gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING));
+              gl.getBufferSubData(gl.COPY_READ_BUFFER,0,transforms);
+            } finally {
+              gl.bindBuffer(gl.COPY_READ_BUFFER,saved);
+            }
+            resolve(Array.from({length:count},(_,i)=>transforms[16*i+13]));
+          }
+          return original.apply(gl,args);
+        };
+      });
+    } finally {
+      clearTimeout(timer);
+      gl.drawElementsInstanced=original;
+    }
+  },KEYBOARD_KEYS.length);
+  assert.ok(offsets.every(y=>Number.isFinite(y) && y<=0 && y>=-1.53));
+  return KEYBOARD_KEYS.filter((_,i)=>offsets[i]<-.1).map(k=>k.code);
+}
+
 module.exports = async function checkModel({app,page,preview,surface,root}) {
   const pet=await surface(app,'pet');
   const errors=[];
@@ -45,12 +82,14 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     console.log('Idle render, 1150 ms',rendering);
     assert.ok(rendering.calls>0 && rendering.calls<48 && rendering.frames>0 && rendering.frames<26);
     assert.equal(rendering.glError,0);
+    assert.ok(rendering.triangles>0 && rendering.triangles<120000);
     await snap(pet,'body3d');
     await pet.mouse.move(105,213);
     await delay(560);
     await snap(pet,'hover3d');
     await pet.mouse.move(1,1);
     stage='native keys';
+    await pet.emulateMedia({reducedMotion:'no-preference'});
     const pulse=state=>app.evaluate(({BrowserWindow},state)=>{
       const win=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('surface=pet'));
       win.webContents.send('pet:typing',state);
@@ -61,9 +100,11 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await pet.locator('.pet-kb-keypop').getByText('L',{exact:true}).waitFor();
     await delay(260);
     await snap(pet,'typing3d');
+    assert.deepEqual(await depressedKeys(pet),['A','L']);
     await pulse({...keys,keyDetailAccess:false,pulseId:22});
     await pet.locator('.pet-kb-keypop').waitFor({state:'detached'});
     await pet.locator('.pet-kb-tier-4.pet-kb-fever').waitFor();
+    assert.deepEqual(await depressedKeys(pet),['W']); // Synthetic pulse 22, no remaining A/L travel.
     await pulse({...keys,enabled:false});
     await pet.locator('.pet-keyboard-prop').waitFor({state:'detached'});
     stage='rotate';
@@ -87,6 +128,69 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
       const canvas=studio.locator('.pet-model');
       if (preview) await canvas.screenshot({path:join(preview,name+'.png'),scale:'device'});
     };
+    stage='inspection';
+    const inlineWidth=(await studio.locator('.pet-model').boundingBox()).width;
+    await button('放大预览').click();
+    const gallery=page.getByRole('dialog',{name:'立体预览'});
+    const model=gallery.locator('[data-renderer=model] .pet-model');
+    await model.waitFor();
+    await page.waitForFunction(w=>document.querySelector('.studio-gallery .pet-model')?.clientWidth>w*1.3,inlineWidth);
+    await delay(330);
+    await snap(page,'gallery');
+    await change(rotation,-39);
+    await button('敲键盘').click();
+    await button('键盘特写').click();
+    const grades=gallery.getByRole('slider',{name:'键盘等级预览'});
+    await gallery.locator('[data-closeup=true]').waitFor();
+    for(let i=0;i<5;i++) {
+      await change(grades,i);
+      await gallery.locator('.pet-kb-tier-'+i).waitFor({state:'attached'});
+      await delay(455);
+      assert.equal(await model.evaluate(c=>c.getContext('webgl2').getError()),0);
+      if(preview) {
+        const {x,y,width,height}=await model.boundingBox();
+        const h=Math.min(height,width*.39);
+        await page.screenshot({path:join(preview,'key-detail-'+i+'.png'),scale:'device',
+          clip:{x,y:y+(height-h)*.5,width,height:h}});
+      }
+    }
+    await snap(page,'gallery-keys');
+    assert.equal(await pet.locator('.pet-keyboard-prop').count(),0);
+    const view=gallery.locator('.appearance-preview');
+    const frame=await view.boundingBox();
+    await page.mouse.move(frame.x+frame.width/2,frame.y+frame.height/2);
+    await page.mouse.down();
+    await page.mouse.move(frame.x+frame.width/2+45,frame.y+frame.height/2,{steps:5});
+    await page.mouse.up();
+    await button('查看全身').click();
+    await gallery.locator('.pet-kb-tier-4').waitFor();
+    await button('敲键盘').click();
+    assert.equal(await rotation.inputValue(),'-39');
+    await change(rotation,0);
+    await button('敲键盘').click();
+    await delay(455);
+    await snap(page,'gallery-typing');
+    if(preview) {
+      const b=frame;
+      let last=0;
+      for(const angle of [-48,48,90,140,180]) {
+        await page.mouse.move(b.x+b.width/2,b.y+b.height*.32);
+        await page.mouse.down();
+        await page.mouse.move(b.x+b.width/2+(angle-last)/1.1,b.y+b.height*.32,{steps:5});
+        await page.mouse.up();
+        await page.mouse.move(8,8);
+        await delay(425);
+        await page.screenshot({path:join(preview,'typing-turn'+angle+'.png'),scale:'css'});
+        last=angle;
+      }
+      await view.dblclick();
+    }
+    await page.keyboard.press('Escape');
+    await gallery.waitFor({state:'detached'});
+    await studio.locator('[data-renderer=model]').waitFor();
+    assert.equal(await page.getByRole('slider',{name:'键盘等级预览'}).inputValue(),'4');
+    await button('敲键盘').click();
+    await change(rotation,0);
     if (preview) {
       // Neutral gaze and no mid-blink frames on the inspection sheet.
       await page.emulateMedia({reducedMotion:'reduce'});

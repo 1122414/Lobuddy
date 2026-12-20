@@ -108,6 +108,48 @@
 }
 .appearance-preview[data-turn="true"] { cursor:grab; }
 .appearance-preview[data-turn="true"]:active { cursor:grabbing; }
+.studio-lens {
+  position:absolute; top:10%; right:8%; z-index:2;
+  display:flex; gap:8px; opacity:.75;
+}
+.appearance-preview .studio-lens button {
+  width:32px; height:32px; padding:0; color:#fff;
+  border-radius:50%; background:#1923327d; border:1px solid #ffffff4a;
+}
+.studio-lens:is(:hover,:focus-within) { opacity:1; }
+.studio-gallery {
+  --text-secondary:#e5e1ed;
+  --accent:#a7e2ea;
+  --line-strong:#e4e1eb44;
+  --accent-soft:#a7e2ea1f;
+  width:min(1360px, 96vw); height:min(1140px, 95vh);
+  max-width:none; max-height:none; padding:0; overflow:hidden; inset:0; margin:auto;
+  border:1px solid #ebf3ff33; border-radius:22px; color:#f5f2ff;
+  background:radial-gradient(ellipse 54% 75% at 44% 43%,#646478 0%,#3c3f53 56%,#212335 100%);
+}
+.studio-gallery::backdrop { background:#0a0e1ad9; backdrop-filter:blur(12px); }
+.studio-gallery .pet-stage { position:relative; height:100%; padding-bottom:18px; }
+.studio-gallery .appearance-preview {
+  flex:1; aspect-ratio:auto; min-height:0; max-height:none; padding:0;
+  align-items:center; box-shadow:none; border-radius:0; background:transparent;
+}
+.studio-gallery .appearance-preview::after, .studio-gallery .lake-view,
+.studio-gallery .room-floor::before { display:none; }
+.studio-gallery .room-floor::after {
+  bottom:-.7%; left:24%; width:52%; height:11%; filter:blur(5px);
+  background:radial-gradient(ellipse closest-side,#110d28b0,transparent);
+}
+.studio-gallery .studio-lens { top:20px; right:20px; }
+.studio-gallery .appearance-preview .sample-action { left:4%; bottom:3%; }
+.studio-gallery .turn-controls { width:min(420px,74%); height:48px; }
+.studio-gallery .state-preview-bar { width:min(440px,80%); gap:12px; }
+.studio-gallery .state-preview-bar button { color:#efe9f7; background:#29293e7a; }
+.studio-gallery .state-preview-bar button[aria-pressed="true"] { background:#38505e; color:#c0eff5; }
+.studio-gallery [data-closeup="true"] .pet-body[data-renderer="model"] .pet-model {
+  width:100%; height:100%; inset:0;
+}
+.studio-gallery [data-closeup="true"] .room-floor,
+.studio-gallery [data-closeup="true"] .pet-body[data-renderer="model"] .pet-keyboard-prop { display:none; }
 .appearance-preview .lake-view { opacity:calc(.62 + .38 * var(--room-light, .8)); }
 .room-floor {
   position:absolute; bottom:0; left:0; width:100%; height:100%;

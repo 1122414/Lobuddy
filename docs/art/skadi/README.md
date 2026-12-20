@@ -32,3 +32,7 @@
 ## 制作与回看
 
 用现有 Three.js 和本地素材制作。发束沿曲线生成，发丝高光参考 [Scheuermann 的实时头发渲染](https://history.siggraph.org/wp-content/uploads/2022/12/2004-Talks-Scheuermann_Practical-Real-Time-Hair-Rendering-and-Shading.pdf)。金属和粗糙度的取舍参考 [Three.js 材质文档](https://threejs.org/docs/pages/MeshPhysicalMaterial.html)。检查正面、两侧、背面、转身中间角度和真实桌面大小，尤其留意发尾与袖子穿插、手指接触键帽、不同等级切换及图形上下文丢失后的回退。
+
+在小屋的外观预览选「立体 3D」，点右上角的放大图标。拖动转身，双击回正。点键盘图标预演打字，拖动滑杆看五档，点放大镜单看键盘。全身和特写分开记录角度，预览不会改变当天的按键次数。按 Esc 回到小屋。
+
+键帽由同一套 [实例网格](https://threejs.org/docs/pages/InstancedMesh.html) 绘制，每个实例有独立的字形区域、下压行程和颜色。大图与桌宠共用[深度纹理](https://threejs.org/docs/pages/DepthTexture.html)做接触阴影，小屋中额外从光源方向投影，桌面常驻时省去这一步。
