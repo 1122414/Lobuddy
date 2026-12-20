@@ -147,3 +147,17 @@ test('only checked local dates and labels enter the journal, warmed sources expi
     assert.equal(source.policy(),undefined);
   } finally { rmSync(root,{recursive:true,force:true}); }
 });
+
+test('desktop result history requires an eligible app, matching foreground evidence and all source permissions',()=>{
+  const result = {app:'Codex',kind:'测试',subject:'语音',last:'passed',hadFailure:false,guided:false} as const;
+  const raw = {...record(0),taskResults:[result]};
+  const enabled = {...policy,taskAwareness:true};
+  assert.deepEqual(activityDay(raw,enabled)?.taskResults,[result]);
+  for (const patch of [{trackApps:false},{taskAwareness:false},{enabled:false},{learnFromActivity:false}]) {
+    assert.equal(activityDay(raw,{...enabled,...patch})?.taskResults,undefined);
+  }
+  for (const app of ['Figma','Steam'] as const) {
+    assert.equal(activityDay({...record(0,app),taskResults:[{...result,app}]},enabled)?.taskResults,undefined);
+  }
+  assert.equal(activityDay({...record(0,'Cursor'),taskResults:[result]},enabled)?.taskResults,undefined);
+});

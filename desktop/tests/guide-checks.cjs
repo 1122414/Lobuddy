@@ -1,9 +1,9 @@
 const assert = require('node:assert/strict');
 const { setTimeout:delay } = require('node:timers/promises');
-const { writeFileSync } = require('node:fs');
+const { writeFileSync,readFileSync } = require('node:fs');
 const { join } = require('node:path');
 
-module.exports = async function checkGuide({app,quick,snap,preview}) {
+module.exports = async function checkGuide({app,quick,snap,preview,dir,date}) {
   const errors=[];
   quick.on('pageerror',err=>errors.push(err.name));
   const box = quick.getByRole('textbox',{name:'消息',exact:true});
@@ -11,8 +11,8 @@ module.exports = async function checkGuide({app,quick,snap,preview}) {
   const dialog = quick.getByRole('dialog');
   const approve = dialog.getByRole('button',{name:'允许本次'});
   const configure = patch=>app.evaluate((_,patch)=>{Object.assign(globalThis.lobuddyTestWindow,patch);},patch);
-  const sleepUntil = async fn => {
-    const end=Date.now()+6000;
+  const sleepUntil = async (fn,timeout=6000) => {
+    const end=Date.now()+timeout;
     do {
       const value=await fn();
       if (value) return value;
@@ -23,7 +23,8 @@ module.exports = async function checkGuide({app,quick,snap,preview}) {
   const shown = () => app.evaluate(({BrowserWindow})=>{
     const overlay=BrowserWindow.getAllWindows().find(win=>win.getTitle()==='Lobuddy Guide' && win.isVisible());
     if (!overlay) return null;
-    return {bounds:overlay.getBounds(),focused:overlay.isFocused(),focusable:overlay.isFocusable(),
+    const style=decodeURIComponent(overlay.webContents.getURL()).match(/<body class="(brief|step|normal)">/u)?.[1];
+    return {style,bounds:overlay.getBounds(),focused:overlay.isFocused(),focusable:overlay.isFocusable(),
       inputTransparent:overlay.testPassthrough,alwaysOnTop:overlay.isAlwaysOnTop()};
   });
   const capture = async name => {
@@ -45,6 +46,10 @@ module.exports = async function checkGuide({app,quick,snap,preview}) {
     assert.equal(await toggle.getAttribute('aria-pressed'),'false');
     assert.ok(await quick.evaluate(()=>document.visibilityState==='visible'));
     const selfPid=await app.evaluate(()=>process.pid);
+    stage='native foreground metadata';
+    const native=await app.evaluate(()=>globalThis.lobuddyTestWindow.checkOwnApp());
+    assert.ok(native.valid);
+    console.log('PASS AppKit identity and PID check',native.own?'self':'other foreground rejected');
     const control = {id:3,role:'AXButton',title:'Export…',x:320,y:260,w:114,h:34,cx:377,cy:277,secure:false};
     await configure({controls:[control],pid:selfPid,app:'Lobuddy'});
     stage='decline';
@@ -85,6 +90,37 @@ module.exports = async function checkGuide({app,quick,snap,preview}) {
     await configure({controls:[{...control,x:530,cx:587}]});
     await sleepUntil(async()=>!(await shown()));
     assert.equal(await toggle.getAttribute('aria-pressed'),'false');
+    stage='adaptive guide';
+    const focus={app:'Codex',kind:'测试',subject:'语音'};
+    const dayFile=n=>join(dir,date(n)+'.json');
+    const read=n=>JSON.parse(readFileSync(dayFile(n),'utf8'));
+    const source=read(1);
+    await configure({app:'Codex',phase:'Ready',controls:[{...control,title:'Run tests'}]});
+    for (const [last,style] of [['passed','brief'],['failed','step']]) {
+      for (const n of [1,2,3]) writeFileSync(dayFile(n),JSON.stringify({...source,day:date(n),
+        taskResults:[{...focus,last,hadFailure:last==='failed',guided:false}]}));
+      await box.fill('只指路：运行测试'); await box.press('Enter');
+      await approve.click();
+      const current=await sleepUntil(shown);
+      assert.equal(current.style,style);
+      await capture(style);
+      await configure({esc:true});
+      await sleepUntil(async()=>!(await shown()));
+      await configure({esc:false});
+    }
+    stage='observe a stable task after pointing';
+    const after=await app.evaluate(()=>{
+      const state=globalThis.lobuddyTestWindow;
+      state.phase='Running tests';
+      return state.reads;
+    });
+    await sleepUntil(()=>app.evaluate((_,after)=>globalThis.lobuddyTestWindow.reads>=after+3,after),11_000);
+    await configure({phase:'All tests passed'});
+    const result=await sleepUntil(()=>read(0).taskResults?.find(item=>item.app==='Codex'),11_000);
+    assert.deepEqual(result,{...focus,last:'passed',hadFailure:false,guided:true});
+    assert.doesNotMatch(JSON.stringify(read(0)),/voice\.ts|DO_NOT_FORWARD_TITLES|private-project-209/);
+    assert.equal(await quick.evaluate(async()=>Object.hasOwn((await window.lobuddy.dailyJournalStatus()).today,'taskResults')),false);
+    console.log('PASS task history: quiet and extended guides, gated labels on disk, no raw controls');
     assert.deepEqual(errors,[]);
     console.log('PASS guide: declined, local-only, no focus or mouse capture, Esc, moved control',mark.bounds);
   } catch (error) {

@@ -1,3 +1,4 @@
+import { TaskSupportSchema } from './desktop-task.js';
 import { AlbumSchema } from './courtyard.js';
 import { z } from "zod";
 import * as models from "./models.js";
@@ -80,6 +81,7 @@ export const responseSchemas = {
   "companion.chatter": CompanionChatterResponseSchema,
   "butler.daily_narrative": ButlerDailyNarrativeResponseSchema,
   "journal.revoke": z.strictObject({ accepted: z.literal(true) }),
+  "journal.task_support": TaskSupportSchema,
   "dialogue.get": z.strictObject({ "state": z.union([models.DialogueStateSchema, z.null()]), "boundaries": z.array(models.QuietBoundarySchema) }),
   "dialogue.boundary.remove": z.strictObject({ "changed": z.boolean() }),
   "companionship.source": z.strictObject({ "label": z.string(), "reason": z.string() }),

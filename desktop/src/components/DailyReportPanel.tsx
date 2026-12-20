@@ -677,7 +677,7 @@ export function DailyReportPanel({
               <input type="checkbox" checked={snapshot.config.learnFromActivity} disabled={savingConfig || !snapshot.config.enabled || (!snapshot.config.trackApps && !snapshot.config.trackWebsites)} onChange={e => { void updateConfig({ learnFromActivity: e.target.checked }); }} />
               <span>从日报了解我</span>
             </label>
-            <label title="需辅助功能权限。只在本机读前台控件，相关对话和日报只使用任务标签。关闭后立即停止。">
+            <label title="需辅助功能权限。本机读取前台控件，按天记下任务和结果标签。相关对话可将标签交给所选模型。关闭后停止读取和引用。">
               <input type="checkbox" checked={snapshot.config.taskAwareness} disabled={savingConfig || !snapshot.config.enabled || !snapshot.config.trackApps || !snapshot.config.learnFromActivity} onChange={e => { void updateConfig({ taskAwareness: e.target.checked }); }} />
               <span>实时感知（本机读控件）</span>
             </label>

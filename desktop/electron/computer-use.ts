@@ -536,7 +536,7 @@ function loadNativeMacBridge(): NativeMacBridge | null {
           visited += 1;
           try {
             const role = readAxString(item.el, 'AXRole');
-            if (wantedRoles.has(role)) {
+            if (wantedRoles.has(role) || (readOnly && (role === 'AXSlider' || role === 'AXIncrementor'))) {
               const bounds = readAxBounds(item.el);
               if (bounds) {
                 const isSecRole = role === 'AXSecureTextField' ||

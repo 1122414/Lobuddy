@@ -2,7 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DailyActivityCategory, PetCircadianPhase, PetPresenceConfig, PetPresenceHandoff, PetPresenceMood, PetPresenceOffer, PetPresenceOfferKind, PetPresenceState } from '../../shared/desktop-api';
-import { WorkRhythm, RhythmHistorySchema, dismissWork, workKind, type WorkKind, type RhythmHistory } from './work-rhythm';
+import type { TaskFocus, TaskSupport } from '../../shared/desktop-protocol';
+import type { RecentResult } from './task-outcomes';
+import { WorkRhythm, RhythmHistorySchema, dismissWork, snoozed, workKind, type WorkKind, type RhythmHistory } from './work-rhythm';
 import { localDayKey } from './typing-tracker';
 
 export function resolveCircadianPhase(hour: number): PetCircadianPhase {
@@ -49,6 +51,7 @@ export function classifyClipboardCandidate({ text, hasImage, frontApp }: { text?
 export interface ClipboardObservation { revision: number; bundleId: string; frontApp: string; handlesWebUrls?: boolean }
 export interface ClipboardSample { text?: string; png?: Buffer }
 interface Signals extends PauseInput {
+  recent?:RecentResult;
   currentApp?: string;
   rhythmAllowed?:boolean;
   careLimit?:number;
@@ -61,6 +64,7 @@ interface Signals extends PauseInput {
 interface Options {
   dataDir: string;
   signals(): Signals;
+  taskSupport?(focus:TaskFocus):Promise<TaskSupport>;
   observeClipboard(): ClipboardObservation | null;
   browserAllowed(appName: string): Promise<boolean>;
   readClipboard(): Promise<ClipboardSample | null>;
@@ -98,7 +102,9 @@ export class CompanionPresenceService {
   private readonly rhythm = new WorkRhythm();
   private rhythmState:PetPresenceState['rhythm'] = 'off';
   private hold = false;
-  private workDraft?: {token:string;kind:WorkKind;expires:number};
+  private workDraft?: {token:string;kind:WorkKind;expires:number;issue?:TaskFocus['kind']};
+  private considered?:RecentResult;
+  private taskOffer?:{id:string;recent:RecentResult};
   private history: History = { lastMorningBriefDay: '', careAt: 0, careCount: 0, clipAt: 0, clipCount: 0 };
   private state: PetPresenceState;
   private offer?: PetPresenceOffer;
@@ -167,6 +173,7 @@ export class CompanionPresenceService {
   private workOffer() { return this.offer?.kind === 'work_code' || this.offer?.kind === 'work_writing'; }
   private resetWork() {
     this.rhythm.reset(); this.hold = false; this.workDraft = undefined;
+    this.considered = this.taskOffer = undefined;
     if (this.workOffer()) this.offer = undefined;
     this.rhythmState = this.config.workRhythmEnabled ? 'waiting' : 'off';
   }
@@ -243,7 +250,11 @@ export class CompanionPresenceService {
   async acceptHandoff(token: string) {
     const entry = this.handoff, offer = this.offer;
     if (this.workOffer() && offer?.handoffToken === token && this.history.rhythm) {
+      const task = this.taskOffer?.id===offer.id ? this.taskOffer.recent : undefined;
+      if (task && (this.options.signals().recent!==task ||
+          await this.options.taskSupport?.(task.focus)!=='step' || this.offer!==offer)) return false;
       const s = this.options.signals();
+      if (task && !this.matches(s,task)) return false;
       const kind = workKind(s.category);
       // A pointer click itself resets macOS idle time. Recheck all the other gates.
       if (!this.config.workRhythmEnabled || !s.rhythmAllowed || !s.visible || s.protectedScreen || s.focusing ||
@@ -253,7 +264,7 @@ export class CompanionPresenceService {
       const rhythm = {...this.history.rhythm,skips:0};
       delete rhythm.dismissed;
       this.save(this.config,{...this.history,rhythm});
-      this.workDraft = {token,kind,expires:this.now()+HANDOFF_TTL};
+      this.workDraft = {token,kind,expires:this.now()+HANDOFF_TTL,issue:task?.focus.kind};
       this.offer = undefined;
       this.publish();
       return true;
@@ -272,10 +283,11 @@ export class CompanionPresenceService {
   }
   consumeHandoff(token: string): PetPresenceHandoff | null {
     if (this.workDraft?.token === token) {
-      const {kind,expires} = this.workDraft;
+      const {kind,expires,issue} = this.workDraft;
       this.workDraft = undefined;
       const s = this.options.signals();
       if (this.now()>=expires || !this.config.workRhythmEnabled || !s.rhythmAllowed || s.protectedScreen) return null;
+      if (issue) return {kind:'work',text:`刚才的${issue}报错，我先查哪一步？`};
       return {kind:'work',text:kind === 'code' ? '帮我看看下面的代码，先找一个能验证的改进点。' : '帮我看看下面这段文字，先挑一处最值得改的地方。'};
     }
     const entry = this.handoff;
@@ -338,6 +350,12 @@ export class CompanionPresenceService {
     return copy.morning_brief[0];
   }
 
+  private matches(s:Signals,task:RecentResult) {
+    if (s.recent!==task || !s.rhythmAllowed || !s.currentApp || sensitiveApp.test(s.currentApp) || !workKind(s.category)) return false;
+    const { taskApplication } = require('@lobuddy/domain') as typeof import('@lobuddy/domain',{with:{'resolution-mode':'import'}});
+    return taskApplication(s.currentApp)===task.focus.app;
+  }
+
   private watchWork(s:Signals, now:number):WorkKind | undefined {
     const history = this.history.rhythm;
     if (!this.config.workRhythmEnabled || !history) return;
@@ -347,7 +365,8 @@ export class CompanionPresenceService {
       return;
     }
     const kind = workKind(s.category);
-    if (this.workOffer() && this.offer?.kind !== 'work_'+kind) this.offer = undefined;
+    if (this.workOffer() && (this.offer?.kind !== 'work_'+kind ||
+      (this.taskOffer && this.taskOffer.id===this.offer?.id && !this.matches(s,this.taskOffer.recent)))) this.offer = undefined;
     const result = this.rhythm.observe(now,{kind,idleSeconds:s.idleSeconds,isTyping:s.isTyping,kpm:s.kpm},history);
     this.hold = result.hold;
     this.rhythmState = result.state;
@@ -367,7 +386,7 @@ export class CompanionPresenceService {
       if (this.offer && now >= Date.parse(this.offer.createdAt) + this.offer.ttlMs) this.offer = undefined;
       const s = this.options.signals();
       if (this.workDraft && now >= this.workDraft.expires) this.workDraft = undefined;
-      const work = this.watchWork(s,now);
+      let work = this.watchWork(s,now);
       if (s.protectedScreen || !s.visible || s.focusing || s.dragging || s.isTyping || s.kpm >= 25 || s.idleSeconds >= 90 ||
         (this.hold && !this.offer?.handoffToken)) this.offer = undefined;
       if (s.protectedScreen || !s.visible || !isNaturalPauseWindow(s) || this.offer || this.workDraft || this.handoff?.accepted) return;
@@ -378,13 +397,34 @@ export class CompanionPresenceService {
       const late = resolveCircadianPhase(date.getHours()) === 'late_night' && s.idleSeconds < 60;
       let kind: PetPresenceOfferKind;
       let token: string | undefined;
-      if (this.handoff && !this.handoff.offered && now - h.clipAt >= CLIP_INTERVAL && clipCount < 12) {
+      const clip = this.handoff && !this.handoff.offered && now-h.clipAt >= CLIP_INTERVAL && clipCount < 12;
+      const budget = now-h.careAt >= Math.max(CARE_INTERVAL,s.careInterval ?? 0) && careCount < Math.min(4,s.careLimit ?? 4);
+      let help:RecentResult|undefined;
+      const recent = s.recent;
+      if (!clip && budget && this.config.workRhythmEnabled && h.rhythm && h.rhythm.offered!==day &&
+        !snoozed(h.rhythm,day) && resolveCircadianPhase(date.getHours())!=='late_night' &&
+        recent && this.options.taskSupport && this.matches(s,recent) &&
+        (recent.result==='failed' ? s.idleSeconds>=10 && now-recent.at>=3000 && this.considered!==recent : work)) {
+        // Check a failed attempt once, only while paused. No repeated model calls or polling.
+        this.considered = recent;
+        const support = await this.options.taskSupport(recent.focus);
+        const current = this.options.signals();
+        if (generation!==this.generation || day!==localDayKey(this.now()) || !this.matches(current,recent) ||
+          !current.visible || current.protectedScreen || !isNaturalPauseWindow(current) ||
+          current.careLimit!==s.careLimit || current.careInterval!==s.careInterval) return;
+        if (recent.result==='passed' && support==='brief') return;
+        if (recent.result==='failed' && current.idleSeconds>=10 && support==='step') {
+          help=recent;
+          work=workKind(current.category);
+        }
+      }
+      if (clip && this.handoff) {
         kind = this.handoff.payload.kind === 'image' ? 'clipboard_image' : 'clipboard_text';
         token = this.handoff.token;
         h.clipAt = now; h.clipCount = clipCount + 1;
-      } else if (this.hold) {
+      } else if (this.hold && !help) {
         return;
-      } else if (work && h.rhythm && !late && now - h.careAt >= Math.max(CARE_INTERVAL,s.careInterval ?? 0) && careCount < Math.min(4,s.careLimit ?? 4)) {
+      } else if (work && h.rhythm && !late && budget) {
         kind = work === 'code' ? 'work_code' : 'work_writing';
         token = randomUUID();
         h.rhythm = {...h.rhythm,offered:day};
@@ -401,10 +441,11 @@ export class CompanionPresenceService {
       this.save(this.config, h);
       if (token && this.handoff?.token === token) this.handoff.offered = true;
       const [defaultText, actionLabel] = copy[kind];
-      const text = kind === 'morning_brief' ? this.morningText() : defaultText;
+      const text = help ? `一起看${help.focus.kind}报错？` : kind === 'morning_brief' ? this.morningText() : defaultText;
       this.offer = { id: randomUUID(), kind, text, actionLabel, createdAt: date.toISOString(), ttlMs: token && this.handoff?.token === token ? 5500 : 10_000, handoffToken: token };
       clearTimeout(this.offerTimer);
       const id = this.offer.id;
+      this.taskOffer = help ? {id,recent:help} : undefined;
       this.offerTimer = setTimeout(() => {
         if (this.offer?.id === id) { this.offer = undefined; this.publish(); }
       }, this.offer.ttlMs);

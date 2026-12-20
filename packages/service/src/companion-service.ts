@@ -56,7 +56,7 @@ export async function createCompanionServices(store: Store, settings: () => Runt
   });
   const growth = new GrowthService(dialogue,tasks.turns);
   const journal = new JournalMemory(dialogue,dataDir);
-  knowledge.journalContext = (state,admit,task) => journal.context(state,growth.allowed(state),admit,task);
+  knowledge.journalContext = (state,admit,task,hasGuidance) => journal.context(state,growth.allowed(state),admit,task,hasGuidance);
   const revokeJournal = async () => {
     for (const turn of journal.revoke()) await tasks.cancel(turn);
   };
@@ -174,8 +174,23 @@ export async function createCompanionServices(store: Store, settings: () => Runt
       if (outcome.verdict === 'verified') learning.enqueue('workflow_proposal',state.turn_id);
     }
   };
-  const handlers: Handlers = { ...knowledge.handlers(), ...growth.handlers(), ...projectHandlers(projects,tasks),
+  const handlers: Handlers = { ...knowledge.handlers(), ...growth.handlers(()=>journal.manner()), ...projectHandlers(projects,tasks),
     'journal.revoke': async () => { await revokeJournal(); return {accepted:true}; },
+    'journal.task_support': ({focus:target,guideTurn}) => {
+      if (guideTurn) {
+        const state = tasks.activeStates().find(turn=>turn.turn_id===guideTurn && turn.status==='running');
+        if (!state || !growth.allowed(state)) return 'normal';
+      } else {
+        const {state,policy} = companionship, now = companionship.clock();
+        const day = companionship.dayAt?.(now);
+        const used = day && day > state.day ? 0 : state.used;
+        if (dialogue.learning.quiet() || tasks.approvals.list().length || companionship.engaged ||
+          !policy.enabled || policy.do_not_disturb || !care.inWindow() || state.notice ||
+          (state.pending && now < state.pending_expires) || used >= policy.daily_limit ||
+          now < state.cooldown_until || now-state.last_shown < policy.interval_minutes*60) return 'normal';
+      }
+      return journal.support(target);
+    },
     'care.get': () => care.view(),
     'care.configure': (p,c) => care.configure(p,c.requestId),
     'care.update': (p,c) => care.update(p,c.requestId),

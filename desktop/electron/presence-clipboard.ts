@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { macApplicationReader } from './front-application';
 import type { Clipboard } from 'electron';
 import type { ClipboardObservation, ClipboardSample } from './companion-presence';
 
@@ -11,35 +12,14 @@ export function macPasteboardObservation(): () => ClipboardObservation | null {
     const cls = objc.func('objc_getClass', 'void *', ['str']);
     const sel = objc.func('sel_registerName', 'void *', ['str']);
     const object = objc.func('objc_msgSend', 'void *', ['void *', 'void *']);
-    const objectArg = objc.func('objc_msgSend', 'void *', ['void *', 'void *', 'void *']);
-    const contains = objc.func('objc_msgSend', 'bool', ['void *', 'void *', 'void *']);
-    const fromString = objc.func('objc_msgSend', 'void *', ['void *', 'void *', 'str']);
     const integer = objc.func('objc_msgSend', 'long', ['void *', 'void *']);
-    const string = objc.func('objc_msgSend', 'str', ['void *', 'void *']);
-    const pasteboard = cls('NSPasteboard'), general = sel('generalPasteboard');
-    const workspace = object(cls('NSWorkspace'), sel('sharedWorkspace'));
-    const revision = sel('changeCount'), front = sel('frontmostApplication');
-    const bundle = sel('bundleIdentifier'), name = sel('localizedName'), utf8 = sel('UTF8String');
-    const urlClass = cls('NSURL'), stringClass = cls('NSString'), fromUtf8 = sel('stringWithUTF8String:');
-    const urlFromString = sel('URLWithString:'), handlers = sel('URLsForApplicationsToOpenURL:');
-    const containsObject = sel('containsObject:'), bundleURL = sel('bundleURL');
-    let lastBundle = '', handlesWebUrls = false;
+    const pasteboard = cls('NSPasteboard'), general = sel('generalPasteboard'), revision = sel('changeCount');
+    const front = macApplicationReader();
     return () => {
       const board = object(pasteboard, general);
-      const app = object(workspace, front);
+      const app = front?.();
       if (!board || !app) return null;
-      const bundleId = string(object(app, bundle), utf8);
-      const frontApp = string(object(app, name), utf8);
-      if (!bundleId || !frontApp) return null;
-      if (bundleId !== lastBundle) {
-        // Query Launch Services locally so an unsupported browser cannot take the native-app path.
-        const url = objectArg(urlClass, urlFromString, fromString(stringClass, fromUtf8, 'https://example.invalid/'));
-        const applications = objectArg(workspace, handlers, url);
-        const appURL = object(app, bundleURL);
-        handlesWebUrls = !applications || !appURL || contains(applications, containsObject, appURL);
-        lastBundle = bundleId;
-      }
-      return { revision: Number(integer(board, revision)), bundleId, frontApp, handlesWebUrls };
+      return {revision:Number(integer(board,revision)),bundleId:app.bundleId,frontApp:app.name,handlesWebUrls:app.handlesWebUrls};
     };
   } catch {
     return () => null;

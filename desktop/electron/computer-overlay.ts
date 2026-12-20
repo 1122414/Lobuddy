@@ -45,7 +45,7 @@ export class ComputerUseOverlay {
     this.guideWin = undefined;
   }
 
-  async prepareGuide({target,pet}:GuideVisual):Promise<()=>boolean> {
+  async prepareGuide({target,pet,support}:GuideVisual):Promise<()=>boolean> {
     this.hideGuide();
     const area = target ? screen.getDisplayMatching(target).workArea : screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     const layout = target && guideLayout(target,area);
@@ -88,8 +88,11 @@ export class ComputerUseOverlay {
         font:13px -apple-system,sans-serif;background:#18382ff2;color:#fff;border:1px solid #ffffff45;border-radius:20px}
       #wait img{width:28px;height:28px}kbd{padding:1px 5px;font:11px -apple-system,sans-serif;border:1px solid #fff6;border-radius:5px}
       @keyframes mark{from{transform:scale(1.12);opacity:.5}}@keyframes arrive{from{transform:translateY(7px);opacity:.25}}
-      @media(prefers-reduced-motion:reduce){#ring,#companion{animation:none}}
-      </style></head><body>${graphic}</body></html>`;
+      body.brief #ring,body.brief #companion{animation:none}
+      body.step #ring{animation:mark .32s cubic-bezier(.2,.8,.3,1),remind .7s ease 4s}
+      @keyframes remind{50%{transform:scale(1.04)}}
+      @media(prefers-reduced-motion:reduce){#ring,#companion,body.step #ring{animation:none}}
+      </style></head><body class="${support==='brief' ? 'brief' : support==='step' ? 'step' : 'normal'}">${graphic}</body></html>`;
     await win.loadURL('data:text/html;charset=utf-8,'+encodeURIComponent(html));
     return () => {
       if (this.guideWin !== win || win.isDestroyed()) return false;

@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-20. [Desktop outcomes and private manners](patterns/task-reward-traits.md#desktop-outcomes-and-private-manners-2026-12-20) covers false status text, distinct dates, reversible guidance, quiet work, native foreground checks and the boundary with other companions. Verified on isolated data, with synthetic AX controls.
+
 - 2026-12-20. [Read-only guide ownership](patterns/multiwindow-ownership.md#read-only-guide-ownership-2026-12-20) covers moving controls, interruption after speech completion, negative display origins and a non-focusable marker. Verified with synthetic controls, actual Electron windows and simulated speech.
 
 - 2026-12-20. [Live task evidence](patterns/authoritative-knowledge-projections.md#live-task-evidence-2026-12-20) covers expired snapshots falling back to daily totals, status quotes in web pages, worker boundaries and isolated Electron to DSH verification.

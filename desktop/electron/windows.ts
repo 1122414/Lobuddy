@@ -1,10 +1,11 @@
 import { app, BrowserWindow, clipboard, powerMonitor, globalShortcut, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { CompanionPreferences } from '../../shared/desktop-protocol';
+import type { TaskFocus,TaskResult,TaskSupport,CompanionPreferences } from '../../shared/desktop-protocol';
 import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, WindowAction, WindowStatus } from '../../shared/desktop-api';
 import { clampWindow, chatBounds, resolvePetEdgeDock, type Rect } from './geometry';
 import { Courtyard } from './courtyard';
+import type { TaskObserver } from './task-observer';
 import { CompanionPresenceService } from './companion-presence';
 import { macPasteboardObservation, readClipboardSample } from './presence-clipboard';
 import { DailyJournalService } from './daily-journal';
@@ -25,6 +26,7 @@ export class Windows {
   private focusState = 'idle';
   private presenceMuted = true;
   private rhythmAllowed = false;
+  taskMonitor?:Pick<TaskObserver,'recentResult'|'sample'>;
   private policyGeneration = 0;
   private readonly interruptions = new Set<'sleep'|'lock'>();
   private careLimit = 0;
@@ -108,9 +110,10 @@ export class Windows {
     let restOfferId: string | undefined;
     this.presence = new CompanionPresenceService({
       dataDir: data,
+      taskSupport: focus => this.taskSupport(focus),
       signals: () => {
         const typing = this.typing.getState();
-        return { ...this.journal.presenceActivity(), rhythmAllowed:this.rhythmAllowed && this.journal.trackingApps,
+        return { ...this.journal.presenceActivity(), recent:this.taskMonitor?.recentResult(), rhythmAllowed:this.rhythmAllowed && this.journal.trackingApps,
           careLimit:this.careLimit,careInterval:this.careInterval,protectedScreen:this.interruptions.size>0,isTyping: typing.isTyping, kpm: typing.kpm,
           idleSeconds: powerMonitor.getSystemIdleTime(), focusing: this.focusState === 'focusing' || !this.preferences,
           dragging: !!this.drag, visible: this.petAcceptsOffers && !this.presenceMuted && !!this.windows.get('pet')?.isVisible() };
@@ -380,6 +383,18 @@ export class Windows {
   interrupt(reason:'sleep'|'lock',active:boolean) {
     if (active) { this.interruptions.add(reason); this.courtyard.stop(); } else this.interruptions.delete(reason);
     this.presence.interrupt();
+  }
+  recordTask(value:TaskResult,at:number) {
+    if (this.canObserveTasks) this.journal.recordTaskResult(value,at);
+  }
+  async taskSupport(focus:TaskFocus,guideTurn?:string):Promise<TaskSupport> {
+    if (!this.canObserveTasks) return 'normal';
+    if (!guideTurn) {
+      await this.taskMonitor?.sample();
+      if (!this.taskMonitor?.recentResult()) return 'normal';
+    }
+    const style = await this.service.request('journal.task_support',{focus,guideTurn},crypto.randomUUID()).catch(()=>'normal' as const);
+    return this.canObserveTasks ? style : 'normal';
   }
   get canObserveTasks() {
     return this.journal.observingTasks && this.service.connected && this.rhythmAllowed && this.screenAvailable;

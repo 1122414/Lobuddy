@@ -7,7 +7,7 @@ const { guideLayout } = require('../dist-electron/desktop/electron/guide-layout'
 
 const button = (title='Export…',x=240) => ({id:1,title,x,y:112,w:96,h:30,cx:x+48,cy:127,role:'AXButton',secure:false});
 const view = (...elements) => ({windowTitle:'Document A',windowBounds:{x:10,y:38,width:900,height:660},elements});
-function fixture() {
+function fixture(extra={}) {
   const state = {front:{name:'Code',pid:73},window:view(button()),blocked:[],esc:false,permitted:true,
     visible:false,reads:0,marks:[],hides:0};
   const guide = new Guide({
@@ -17,7 +17,7 @@ function fixture() {
       await state.duringLoad?.();
       return ()=>{state.visible=true;state.marks.push(visual);return true;};
     },
-    hide:()=>{state.visible=false;state.hides++;},
+    hide:()=>{state.visible=false;state.hides++;}, ...extra,
   });
   const point = (targets=['导出'],id=randomUUID())=>guide.run({id,targets});
   return {guide,point,state};
@@ -136,4 +136,63 @@ test('moving an existing first control cannot count as a step toward a second, a
   assert.equal(state.marks.length,1);
   assert.equal(state.visible,false);
   guide.stop();
+});
+
+test('guide adapts to the exact approved operation and records only a visible, revalidated pointer',async()=>{
+  for (const mode of ['brief','step','normal','off','moved','revoked','unavailable']) {
+    const calls=[],points=[];
+    let allowed=mode!=='off';
+    const {state,guide,point} = fixture({
+      learn:()=>allowed,
+      support:async (focus,id)=>{
+        calls.push({focus,id});
+        if (mode==='unavailable') throw Error('offline');
+        if (mode==='revoked') allowed=false;
+        return mode==='brief'?'brief':'step';
+      },
+      onPoint:(...details)=>points.push(details),
+    });
+    const title='voice.ts — project-278';
+    state.front.name='Codex';
+    state.window={...view(button(mode==='normal'?'Settings':'Run tests')),windowTitle:title};
+    if (mode==='moved') state.duringLoad=()=>{state.window={...state.window,windowTitle:'B'};};
+    const id=randomUUID(), focus={app:'Codex',kind:'测试',subject:'语音'};
+    try {
+      assert.equal(await point([mode==='normal'?'设置':'运行测试'],id),mode==='moved'?'changed':'shown');
+      assert.deepEqual(calls,['normal','off'].includes(mode)?[]:[{focus,id}]);
+      assert.deepEqual(points,['brief','step','unavailable'].includes(mode)?[[73,title,focus]]:[]);
+      assert.equal(state.marks[0]?.support,mode==='moved'?undefined:['brief','step'].includes(mode)?mode:'normal');
+    } finally { guide.stop(); }
+  }
+});
+
+test('visible adjustment controls can be indicated without dragging, changing values or inferring achievement',async()=>{
+  const {guide,state,point}=fixture({learn:()=>true,support:async()=>assert.fail('not an outcome')});
+  const slider={...button('Alpha'),role:'AXSlider'};
+  state.front.name='Blender';
+  state.window=view(slider);
+  try {
+    assert.equal(await point(['透明度']),'shown');
+    assert.deepEqual(state.marks[0].target,{x:240,y:112,width:96,height:30});
+    assert.equal(state.marks[0].support,'normal');
+    guide.stop();
+    state.window=view(slider,{...slider,title:'Opacity',x:520,cx:568});
+    assert.equal(await point(['透明度']),'ambiguous');
+    assert.equal(state.marks.length,1);
+    state.front.handlesWebUrls=true;
+    assert.equal(await point(['透明度']),'blocked');
+  } finally { guide.stop(); }
+});
+
+test('a guide honors blocked canonical names and web destinations before probing the control tree',async()=>{
+  const {guide,state,point}=fixture();
+  try {
+    state.blocked=['VS Code'];
+    assert.equal(await point(),'blocked');
+    state.front.name='Safari';
+    state.tab={url:'https://github.com/test',host:'github.com'};
+    state.blocked=['GitHub'];
+    assert.equal(await point(),'blocked');
+    assert.equal(state.reads,0);
+  } finally { guide.stop(); }
 });

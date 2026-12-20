@@ -602,3 +602,81 @@ test('work draft checks current category and permissions again, including after 
   f.signals.rhythmAllowed = true;
   assert.equal(f.service.consumeHandoff(next.handoffToken),null);
 });
+
+const focus = {app:'Codex',kind:'测试',subject:'语音'};
+function setTask(f,result='failed',patch={}) {
+  const recent={focus,result,at:f.now-4000};
+  Object.assign(f.signals,base,{currentApp:'Codex',category:'编程开发',rhythmAllowed:true,recent,idleSeconds:10,...patch});
+  return recent;
+}
+
+test('repeated failures wait for a pause and can only hand off one editable question',async t=>{
+  const checks=[];
+  const f=fixture(t,13,{taskSupport:async target=>{checks.push(target);return 'step';}});
+  setTask(f);
+  assert.equal(await f.poll(),null);
+  const read = enableRhythm(f);
+  for (const patch of [{focusing:true},{dragging:true},{protectedScreen:true},{isTyping:true},{idleSeconds:9},
+    {kpm:25},{visible:false},{rhythmAllowed:false},{currentApp:'Code'},{currentApp:'Terminal'},{careLimit:0}]) {
+    setTask(f,'failed',{protectedScreen:false,careLimit:3,...patch});
+    assert.equal(await f.poll(),null,JSON.stringify(patch));
+  }
+  assert.equal(checks.length,0);
+  const recent=setTask(f,'failed',{careLimit:3});
+  recent.at=f.now;
+  assert.equal(await f.poll(),null);
+  f.now+=3000;
+  const offer=await f.poll();
+  assert.equal(offer?.text,'一起看测试报错？');
+  assert.deepEqual(checks,[focus]);
+  assert.equal(offer.kind,'work_code');
+  assert.equal(f.service.consumeHandoff(offer.handoffToken),null);
+  f.signals.idleSeconds=0;
+  assert.equal(await f.service.acceptHandoff(offer.handoffToken),true);
+  assert.equal(checks.length,2);
+  assert.deepEqual(f.service.consumeHandoff(offer.handoffToken),{kind:'work',text:'刚才的测试报错，我先查哪一步？'});
+  assert.equal(f.service.consumeHandoff(offer.handoffToken),null);
+  assert.equal(read().offered,'2026-12-11');
+  assert.doesNotMatch(readFileSync(join(f.dataDir,'presence-config.json'),'utf8'),/Codex|语音|测试|failed/);
+  f.now+=4*3600_000;
+  f.restart(); setTask(f);
+  assert.equal(await f.poll(),null);
+});
+
+test('a pause never outlives its window or permissions, early dismissal snoozes the next day',async t=>{
+  let during, support='step', checks=0;
+  const f=fixture(t,13,{taskSupport:async()=>{ checks++; during?.(); return support; }});
+  const read=enableRhythm(f);
+  for (const change of [()=>{f.signals.recent=undefined;},()=>{f.signals.isTyping=true;},
+    ()=>{f.signals.idleSeconds=0;},()=>{f.service.interrupt();}]) {
+    during=change; setTask(f);
+    assert.equal(await f.poll(),null);
+  }
+  during=undefined; support='normal'; setTask(f);
+  for (let i=0;i<10;i++) assert.equal(await f.poll(),null);
+  assert.equal(checks,5);
+  support='step'; setTask(f);
+  const offer=await f.poll();
+  during=()=>{f.signals.recent=undefined;};
+  assert.equal(await f.service.acceptHandoff(offer.handoffToken),false);
+  assert.equal(await f.poll(),null);
+  during=undefined; f.now+=86_400_000;
+  setTask(f);
+  const second=await f.poll();
+  f.service.dismissOffer(second.id);
+  assert.equal(read().skips,1);
+  f.now+=86_400_000;
+  setTask(f);
+  assert.equal(await f.poll(),null);
+  assert.equal(f.service.status().rhythm,'snoozed');
+});
+
+test('a recent familiar success suppresses only the matching automatic work offer',async t=>{
+  const f=fixture(t,13,{taskSupport:async()=> 'brief'});
+  const read=enableRhythm(f);
+  for (const day of [1,2,3]) assert.equal(await workday(f,day),null);
+  const recent=setTask(f,'passed');
+  assert.equal(await workday(f,4,{patch:{currentApp:'Codex',recent}}),null);
+  assert.equal(read().offered,undefined);
+  assert.equal((await workday(f,5,{patch:{currentApp:'Code',recent}}))?.text,'一起看代码？');
+});

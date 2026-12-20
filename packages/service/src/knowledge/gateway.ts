@@ -48,12 +48,13 @@ export class MemoryWriteGateway {
   releaseJournalSession(session:string):void {
     this.repository.store.run('DELETE FROM knowledge_state WHERE name=?','journal:session:'+session);
   }
-  revokeJournal(forgetThrough?:string): void {
+  revokeJournal(forgetThrough?:string,tasksOnly = false): void {
     const store = this.repository.store;
     store.transaction(() => {
       store.run("DELETE FROM engine_session WHERE lane='foreground' AND 'journal:session:' || session_id IN (SELECT name FROM knowledge_state WHERE name GLOB 'journal:session:*')");
       store.run("DELETE FROM knowledge_state WHERE name GLOB 'journal:session:*'");
-      if (forgetThrough) store.run("INSERT OR REPLACE INTO knowledge_state VALUES('journal:forgotten',?)",forgetThrough);
+      if (forgetThrough) store.run('INSERT OR REPLACE INTO knowledge_state VALUES(?,?)',
+        tasksOnly ? 'journal:tasks-forgotten' : 'journal:forgotten',forgetThrough);
     });
   }
   // Per-device souvenirs have no conversation, project, peer identity, FTS or engine association.

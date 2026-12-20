@@ -58,9 +58,11 @@ app.whenReady().then(async () => {
   computerOverlay = new ComputerUseOverlay(() => { computerUse?.stopByUser('用户点击浮条停止接管'); });
   const observer = new TaskObserver({
     allowed: () => windows.canObserveTasks && Boolean(computerUse?.canReadControls),
+    onResult: (value,at) => windows.recordTask(value,at),
     blockedApps: () => computerUse?.blockedApps ?? [],
     tab: name => windows.permittedBrowserTab(name),
   });
+  windows.taskMonitor = observer;
   const { GuideRequestSchema } = await import('@lobuddy/contracts');
   const guide = new Guide({
     allowed: () => windows.screenAvailable && Boolean(computerUse?.canGuide),
@@ -68,6 +70,9 @@ app.whenReady().then(async () => {
     blockedApps: () => computerUse?.blockedApps ?? [],
     tab: name => windows.permittedBrowserTab(name),
     pet: () => windows.appIconPreview(),
+    learn: () => windows.canObserveTasks,
+    support: (focus,turn) => windows.taskSupport(focus,turn),
+    onPoint: (pid,title,focus) => observer.pointed(pid,title,focus),
     prepare: visual => computerOverlay!.prepareGuide(visual),
     hide: () => computerOverlay?.hideGuide(),
   });
@@ -83,7 +88,10 @@ app.whenReady().then(async () => {
       const bounds = screen.getPrimaryDisplay().bounds;
       return { width: bounds.width, height: bounds.height };
     },
-    onStateChange: state => windows.broadcast('computer:state', state),
+    onStateChange: state => {
+      if (state.status==='acting' && state.action!=='wait') observer.automated();
+      windows.broadcast('computer:state', state);
+    },
     showOverlay: params => computerOverlay?.show(params),
     hideOverlay: () => computerOverlay?.hide(),
     showTargetBadge: params => computerOverlay?.showTargetBadge(params),
@@ -173,7 +181,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('business:request', (event, method: keyof ParametersByMethod, params: unknown, id: string) => {
     const surface = windows.trusted(event);
     if (method === 'courtyard.album') throw Error('请从小院查看收藏');
-    if (method === 'journal.revoke' || method === 'butler.daily_narrative') throw Error('请从日报管理活动记录');
+    if (method === 'journal.revoke' || method === 'journal.task_support' || method === 'butler.daily_narrative') throw Error('请从日报管理活动记录');
     if (method === 'turn.send' && params && typeof params === 'object' && 'text' in params &&
       typeof params.text === 'string' && /LBY1\.[A-Za-z0-9_-]{51}/.test(params.text)) throw Error('请到小院使用邀请码');
     if (typeof method === 'string' && method.startsWith('growth.') && surface !== 'manage') throw Error('Only the main window owns growth reviews');

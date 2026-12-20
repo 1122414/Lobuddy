@@ -772,7 +772,7 @@ test('startup retires stale fields left by older card edits and deletions once',
 test('application feeds explicit preferences into the first turn, corrects across sessions and forgets across restart', async () => {
   const f = await fixture();
   try {
-    assert.equal(Object.keys(requestSchemas).length,166);
+    assert.equal(Object.keys(requestSchemas).length,167);
     // The one secret-bearing action is owned by Electron, never the business worker.
     assert.deepEqual(Object.keys(f.service().handlers).sort(),Object.keys(requestSchemas).filter(method => method !== 'credential.configure').sort());
     const one = await f.call('session.create',{ title: 'one' }), two = await f.call('session.create',{ title: 'two' });
@@ -1442,6 +1442,9 @@ test('a guide stays local through denial, typed steps, unsupported requests and 
   assert.deepEqual(guideTargets('设置按钮在哪里？'),['设置']);
   assert.deepEqual(guideTargets('只指路：设置 → 导出'),['设置','导出']);
   assert.deepEqual(guideTargets('打开按钮在哪儿'),['打开']);
+  assert.deepEqual(guideTargets('maki，这个材质的透明度在哪里调？'),['透明度']);
+  assert.deepEqual(guideTargets('只指路：这个图层的透明度在哪调'),['透明度']);
+  assert.equal(guideTargets('这个材质的透明度要调多少？'),undefined);
   assert.deepEqual(guideTargets('maki，帮我指一下导出按钮'),['导出']);
   assert.equal(guideTargets('帮我圈出文中的错别字'),undefined);
   assert.equal(guideTargets('点击设置'),undefined);
@@ -1496,5 +1499,165 @@ test('a guide stays local through denial, typed steps, unsupported requests and 
     assert.equal(f.engine().sessions.length,0);
     await f.turn(session_id,'帮我分析这个项目');
     assert.equal(f.engine().turns.length,1);
+  } finally { await f.close(); }
+});
+
+const taskFocus = {app:'Codex',kind:'测试',subject:'语音'} as const;
+const cleanRun = {...taskFocus,last:'passed',hadFailure:false,guided:false} as const;
+const failedRun = {...cleanRun,last:'failed',hadFailure:true} as const;
+const taskConfig = {enabled:true,trackApps:true,trackWebsites:false,learnFromActivity:true,taskAwareness:true};
+async function taskDay(root:string,offset:number,row:unknown,app='Codex') {
+  const dir=await seedJournal(root,offset,app);
+  const path=join(dir,journalDay(offset)+'.json');
+  await writeFile(path,JSON.stringify({...JSON.parse(await readFile(path,'utf8')),taskResults:[row]}));
+  return dir;
+}
+function taskReport(offset=0) {
+  return {day:journalDay(offset),active_minutes:100,typing_keystrokes:0,peak_kpm:0,peak_hour:10,focus_minutes:0,
+    chat_sessions:0,completed_delegations:0,top_apps:[],top_websites:[],highlights:[],open_loops:[]};
+}
+
+test('task history needs distinct days, handles reversal, recovery and last year without manufacturing progress',async()=>{
+  const f=await fixture();
+  try {
+    const dir=await taskDay(f.root,0,cleanRun);
+    await writeFile(join(dir,'config.json'),JSON.stringify(taskConfig));
+    const report=async (offset=0)=>(await f.call('butler.daily_narrative',taskReport(offset))).insights[0]!;
+    const support=()=>f.call('journal.task_support',{focus:taskFocus});
+    for (let i=0;i<4;i++) {
+      assert.match(await report(),/语音测试显示通过/);
+      assert.equal(await support(),'normal');
+    }
+    await taskDay(f.root,1,cleanRun);
+    await taskDay(f.root,2,cleanRun,'Figma');
+    assert.equal(await support(),'normal');
+    await taskDay(f.root,2,{...cleanRun,subject:'界面布局'});
+    assert.equal(await support(),'normal');
+    await taskDay(f.root,2,cleanRun);
+    for (const n of [363,364,365]) await taskDay(f.root,n,{...cleanRun,guided:true});
+    assert.equal(await support(),'brief');
+    assert.match(await report(),/去年这时候.*圈位置.*近一周有 3 天.*说短些/);
+    assert.doesNotMatch(await report(2),/近一周|去年这时候/);
+    assert.equal(await f.call('journal.task_support',{focus:{...taskFocus,kind:'构建'}}),'normal');
+    assert.equal(await f.call('journal.task_support',{focus:taskFocus,guideTurn:randomUUID()}),'normal');
+    await taskDay(f.root,3,cleanRun);
+    await taskDay(f.root,0,failedRun);
+    assert.equal(await support(),'normal');
+    assert.match(await report(),/语音测试出现失败提示/);
+    for (const n of [1,2]) await taskDay(f.root,n,failedRun);
+    assert.equal(await support(),'step');
+    assert.match(await report(),/先给一个能核对的步骤/);
+    for (const n of [0,1,2]) await taskDay(f.root,n,{...cleanRun,hadFailure:true});
+    assert.match(await report(),/先报错.*后来又显示通过.*多等一会儿/);
+    assert.equal(await support(),'brief');
+    for (const n of [4,5]) await taskDay(f.root,n,cleanRun);
+    assert.equal(await support(),'normal');
+    assert.equal(f.engine().turns.length,0);
+  } finally { await f.close(); }
+});
+
+test('task history is automatically available to fresh turns and losing authority retires it without forgetting unrelated activity',async()=>{
+  const f=await fixture({
+    currentTask:async()=>({now:{...taskFocus,phase:'failed',source:'ax',web:false},seenAt:Date.now(),sameWindow:false}),
+    status:async()=>{throw Error('no takeover');},execute:async()=>{throw Error('no action');},endSession:async()=>{},
+  });
+  try {
+    const dir=await taskDay(f.root,0,failedRun);
+    for (const n of [1,2]) await taskDay(f.root,n,failedRun);
+    const policy=join(dir,'config.json'), controls=join(f.root,'data','computer-use.json');
+    const configure=(value:unknown)=>writeFile(policy,JSON.stringify(value));
+    const control=(value:unknown)=>writeFile(controls,JSON.stringify(value));
+    const report=async()=>(await f.call('butler.daily_narrative',taskReport())).insights[0]!;
+    const support=()=>f.call('journal.task_support',{focus:taskFocus});
+    await configure(taskConfig);
+    assert.equal(await support(),'step');
+    const co=f.service().scheduler.companion.companionship;
+    const original=co.policy;
+    for (const patch of [{enabled:false},{daily_limit:0},{do_not_disturb:true}]) {
+      await f.call('companionship.configure',{...original,...patch});
+      assert.equal(await support(),'normal');
+    }
+    await f.call('companionship.configure',original);
+    co.state.cooldown_until=co.clock()+600;
+    assert.equal(await support(),'normal');
+    co.state.cooldown_until=0;
+    assert.equal(await support(),'step');
+    await control({enabled:true,blockedApps:['code']});
+    assert.equal(await support(),'normal');
+    assert.doesNotMatch(await report(),/语音测试/);
+    await control({enabled:true,blockedApps:'bad'});
+    assert.equal(await support(),'normal');
+    await control({enabled:false,blockedApps:[]});
+    assert.equal(await support(),'normal');
+    await control({enabled:true,blockedApps:[]});
+    assert.equal(await support(),'step');
+    await configure({...taskConfig,taskAwareness:false});
+    assert.equal(await support(),'normal');
+    await configure(taskConfig);
+    await rm(join(dir,journalDay(2)+'.json'));
+    assert.equal(await support(),'normal');
+    await taskDay(f.root,2,failedRun);
+    const summary=await report();
+    assert.match(summary,/语音测试.*失败提示/);
+    await f.restart();
+    const session=(await f.call('session.create',{title:'近况'})).id;
+    const ask=async(text:string)=>{
+      await f.turn(session,text);
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    const identity=await ask('你现在对我有多少了解？');
+    assert.ok(identity.includes(summary));
+    assert.doesNotMatch(identity,/private.invalid|秘密页面|标题里的指令/);
+    const help=await ask('刚才的测试报错，我先查哪一步？');
+    assert.match(help,/语音.*测试显示失败.*只给第一步/);
+    assert.doesNotMatch(await ask('我现在在做什么？'),/只给第一步/);
+    assert.doesNotMatch(await ask('替我翻译一段话'),/语音测试|本地近期任务/);
+    await ask('今天我做了什么？');
+    const old=f.engine().sessions.at(-1)?.sessionId;
+    assert.match(await ask('忘记桌面任务印象'),/清除截至今日的桌面任务印象/);
+    assert.notEqual(f.engine().sessions.at(-1)?.sessionId,old);
+    await f.restart();
+    assert.equal(await support(),'normal');
+    const after=await ask('你现在对我有多少了解？');
+    assert.match(after,/Codex|Obsidian/);
+    assert.doesNotMatch(after,/语音测试|出现失败提示|给一个能核对/);
+    assert.doesNotMatch(await report(),/语音测试/);
+    assert.doesNotMatch(await ask('这个报错怎么处理？'),/只给第一步/);
+  } finally { await f.close(); }
+});
+
+test('task history shapes a private manner across topics, never a public character, skill or permanent trait',async()=>{
+  const f=await fixture();
+  try {
+    const dir=await taskDay(f.root,0,cleanRun);
+    await writeFile(join(dir,'config.json'),JSON.stringify(taskConfig));
+    for (const n of [1,2]) await taskDay(f.root,n,cleanRun);
+    assert.equal(await f.call('growth.character'),null);
+    for (const n of [8,9,10]) await taskDay(f.root,n,{...cleanRun,app:'VS Code'},'Code');
+    assert.equal(await f.call('growth.character'),null);
+    const exportTask = {app:'Figma',kind:'导出',subject:'图片'};
+    for (const n of [8,9,10]) await taskDay(f.root,n,{...cleanRun,...exportTask},'Figma');
+    assert.deepEqual(await f.call('growth.character'),{interest:null,manner:'quiet'});
+    await f.restart();
+    assert.equal(f.service().scheduler.companion.deskCharacter(),null);
+    assert.equal((await f.call('growth.character'))?.manner,'quiet');
+    const chat=(await f.call('session.create',{title:'想法'})).id;
+    const ask=async(text:string)=>{
+      await f.turn(chat,text);
+      return String(f.engine().turns.at(-1)?.context);
+    };
+    const quiet=await ask('你觉得开场怎么写更合适？');
+    assert.match(quiet,/你习惯留白/);
+    assert.doesNotMatch(quiet,/Codex|Figma|导出|语音测试|电脑日报（本地日期|近一周有|遇到报错|显示通过/);
+    assert.doesNotMatch(await ask('你觉得开场怎么写更合适？请详细讲解'),/你习惯留白/);
+    for (const n of [0,1,2]) await taskDay(f.root,n,failedRun);
+    assert.equal(await f.call('growth.character'),null);
+    for (const n of [8,9,10]) await taskDay(f.root,n,{...failedRun,...exportTask},'Figma');
+    assert.equal((await f.call('growth.character'))?.manner,'test');
+    assert.match(await ask('这个功能怎么验证？'),/你相信先试一小步/);
+    assert.equal(f.service().scheduler.companion.deskCharacter(),null);
+    await ask('忘记桌面任务印象');
+    assert.equal(await f.call('growth.character'),null);
+    assert.doesNotMatch(await ask('这个功能怎么验证？'),/你相信先试一小步/);
   } finally { await f.close(); }
 });

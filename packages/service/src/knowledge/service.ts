@@ -29,7 +29,7 @@ export class KnowledgeService {
   projectContext: (state: TurnState) => string = () => '';
   dialogueContext: (state: TurnState) => string = () => '';
   growthContext: (state: TurnState) => string = () => '';
-  journalContext: (state: TurnState,admit:(value:string) => boolean,task?:LiveTask) => string = () => '';
+  journalContext: (state: TurnState,admit:(value:string) => boolean,task?:LiveTask,hasGuidance?:boolean) => string = () => '';
   skillContext: (state: TurnState) => string = () => '';
   skillRead?: (id: string, state: TurnState) => string;
   constructor(readonly store: Store, readonly settings: () => RuntimeSettings) {
@@ -240,7 +240,8 @@ export class KnowledgeService {
     const relations = fit(this.relationship.forContext(state.session_id),6000);
     const preferences = [explicit,relations].filter(Boolean).join('\n');
     const prefix = preferences ? `\n当前相处记忆（以明确的新偏好为准，允许用户更改）：\n${preferences}\n` : '';
-    const fixed = guidance + prefix + this.growthContext(state);
+    const growth = this.growthContext(state);
+    const fixed = guidance + prefix + growth;
     // The DSH transport checks JS string length, including both UTF-16 units of an astral character.
     // Image turns append the OCR text (at most 2,000 units) and its untrusted-data label after this step.
     const wireLimit = state.image_id ? 29800 : 32000;
@@ -253,7 +254,7 @@ export class KnowledgeService {
     };
     const boundaries = '相处边界过多，仅回应本次明确请求，不主动引入过往话题。\n';
     const intro = (admit(dialogue) ? dialogue : admit(boundaries) ? boundaries : '') +
-      this.journalContext(state,admit,task) + (admit(projects) ? projects : '');
+      this.journalContext(state,admit,task,Boolean(growth)) + (admit(projects) ? projects : '');
     const sections: string[] = [];
     const addSection = (value: string) => {
       if (admit(value + '\n\n')) sections.push(value);

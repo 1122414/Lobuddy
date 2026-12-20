@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { LiveTask, TaskApp, TaskSignal } from '@lobuddy/contracts' with { 'resolution-mode': 'import' };
-import { isAppBlocked, isSecureElement, queryFrontAppInfo, type AxWindow, type ComputerObservation } from './computer-use';
+import { isAppBlocked, isSecureElement, type AxWindow, type ComputerObservation } from './computer-use';
+import type { TaskFocus,TaskResult } from '../../shared/desktop-protocol';
+import { TaskOutcomes } from './task-outcomes';
+import { readFrontApplication, type FrontApplication as Front } from './front-application';
 import { AxReader } from './ax-reader';
 
 const browser = /^(?:Safari(?:浏览器)?|Google Chrome|Arc|Microsoft Edge|Brave Browser|Chromium|Firefox|Dia)$/iu;
@@ -8,16 +11,16 @@ const confidential = /登录|身份验证|付款|支付|银行卡|银行|密码|
 const secret = /(?:\b(?:sk|ghp|gho|xox[baprs])-[\w-]{12,}|bearer\s+\S{10,}|\b\d{13,19}\b)/iu;
 const isPrivate = (value:string) => confidential.test(value) || secret.test(value);
 
-type Front = {name:string;pid:number};
 type Tab = {host:string;url:string;title:string};
 export type TaskFrame = {
   signal:TaskSignal; scope:string; pid:number; at:number;
 };
 interface Options {
   allowed: () => boolean;
+  onResult?:(value:TaskResult,at:number)=>void;
   blockedApps: () => readonly string[];
   tab: (name:string) => Promise<Tab | undefined>;
-  front?: () => Promise<Front>;
+  front?: (expectedPid?:number) => Promise<Front>;
   inspect?: (pid:number) => Promise<AxWindow | undefined>;
   now?: () => number;
 }
@@ -39,6 +42,7 @@ function visibleLabels(view:AxWindow) {
 
 export class TaskObserver {
   private readonly reader = new AxReader();
+  private readonly outcomes = new TaskOutcomes();
   private readonly front;
   private readonly now;
   private timer?: ReturnType<typeof setInterval>;
@@ -49,7 +53,7 @@ export class TaskObserver {
   private readonly salt = crypto.randomUUID();
 
   constructor(private readonly options:Options) {
-    this.front = options.front ?? queryFrontAppInfo;
+    this.front = options.front ?? readFrontApplication;
     this.now = options.now ?? Date.now;
   }
 
@@ -61,6 +65,7 @@ export class TaskObserver {
   }
 
   private clear() {
+    this.outcomes.reset();
     this.current = this.previous = undefined;
   }
 
@@ -81,13 +86,33 @@ export class TaskObserver {
     return age >= 0 && age <= limit && new Date(this.now()).toDateString() === new Date(frame.at).toDateString();
   }
 
-  private accept(frame:TaskFrame) {
+  private scope(pid:number,app:TaskApp,title:string,url?:string) {
+    if (!title.trim()) return '';
+    return createHash('sha256').update(JSON.stringify([this.salt,pid,app,title,url])).digest('hex');
+  }
+
+  pointed(pid:number,title:string,focus:TaskFocus) {
+    if (this.options.allowed()) this.outcomes.pointed(this.scope(pid,focus.app,title),focus,this.now());
+  }
+
+  recentResult() {
+    if (this.options.allowed()) return this.outcomes.latest(this.now());
+  }
+
+  automated() {
+    this.reset();
+    this.outcomes.automated(this.now());
+  }
+
+  private accept(frame:TaskFrame,passive:boolean) {
     const prior = this.current;
-    if (!prior || !this.fresh(prior,45_000)) this.clear();
-    else if (frame.scope === prior.scope && prior.signal.source === 'ocr' && frame.signal.source !== 'ocr' &&
+    if (prior && !this.fresh(prior,45_000)) this.clear();
+    else if (prior && frame.scope === prior.scope && prior.signal.source === 'ocr' && frame.signal.source !== 'ocr' &&
       frame.signal.phase === 'visible' && this.fresh(prior,8000)) return;
-    else if (frame.scope !== prior.scope || JSON.stringify(frame.signal) !== JSON.stringify(prior.signal)) this.previous = prior;
+    else if (prior && (frame.scope !== prior.scope || JSON.stringify(frame.signal) !== JSON.stringify(prior.signal))) this.previous = prior;
     this.current = frame;
+    const outcome = passive && this.outcomes.observe(frame);
+    if (outcome) this.options.onResult?.(outcome,frame.at);
   }
 
   sample() {
@@ -106,33 +131,35 @@ export class TaskObserver {
     const active = () => epoch === this.generation && this.options.allowed();
     const reject = () => { if (epoch === this.generation) this.clear(); };
     const front = await this.front();
-    if (!active() || !front.name || front.pid <= 0 || isAppBlocked(front.name,this.options.blockedApps())) return reject();
+    if (!active() || !front.name || front.pid <= 0 || isAppBlocked(front.name,this.options.blockedApps()) ||
+        isAppBlocked(front.bundleId ?? '',this.options.blockedApps())) return reject();
     // Opening quick chat should not replace the last external task with Lobuddy.
     if (front.pid === process.pid) {
+      this.outcomes.reset();
       if (this.current && !this.fresh(this.current,45_000)) this.clear();
       return;
     }
     const {taskApplication,inferTask} = await import('@lobuddy/domain');
     if (!active()) return reject();
-    const web = isBrowser(front.name);
+    const web = Boolean(front.handlesWebUrls) || isBrowser(front.name);
     const tab = web ? await this.options.tab(front.name) : undefined;
     const app = web && !tab ? undefined : taskApplication(front.name,tab?.host);
     if (!active() || !app || (tab && isPrivate(tab.title)) || isAppBlocked(app,this.options.blockedApps())) return reject();
     const view = await (this.options.inspect ? this.options.inspect(front.pid) : this.reader.read(front.pid));
     if (!active() || !view || !validWindow(view)) return reject();
     if (tab && (await this.options.tab(front.name))?.url !== tab.url) return reject();
-    const check = await this.front();
+    const check = await this.front(front.pid);
     if (!active() || check.pid !== front.pid || check.name !== front.name) return reject();
     this.record(app,view,front.pid,tab,inferTask);
   }
 
   private record(app:TaskApp,view:AxWindow,pid:number,tab:Tab|undefined,
-    infer:typeof import('@lobuddy/domain',{with:{'resolution-mode':'import'}}).inferTask,ocr:string[] = []) {
+    infer:typeof import('@lobuddy/domain',{with:{'resolution-mode':'import'}}).inferTask,ocr?:string[]) {
     const title = tab?.title || view.windowTitle || '';
     // A process-local fingerprint prevents matching two documents across a switch.
-    const token = createHash('sha256').update(JSON.stringify([this.salt,pid,app,title,tab?.url])).digest('hex');
+    const token = this.scope(pid,app,title,tab?.url);
     const signal = infer(app,Boolean(tab),title,visibleLabels(view),ocr);
-    this.accept({signal,scope:token,pid,at:this.now()});
+    this.accept({signal,scope:token,pid,at:this.now()},ocr===undefined);
   }
 
   // Only re-use OCR already produced by a user-approved observation. The
@@ -144,8 +171,9 @@ export class TaskObserver {
     const {taskApplication,inferTask} = await import('@lobuddy/domain');
     const app = taskApplication(obs.frontApp);
     if (!app || isAppBlocked(app,this.options.blockedApps()) || pid <= 0 || pid === process.pid) return;
-    const check = await this.front();
-    if (check.pid !== pid || check.name !== obs.frontApp || !this.options.allowed() || epoch !== this.generation) return;
+    const check = await this.front(pid);
+    if (check.pid !== pid || check.name !== obs.frontApp || check.handlesWebUrls ||
+        isAppBlocked(check.bundleId ?? '',this.options.blockedApps()) || !this.options.allowed() || epoch !== this.generation) return;
     const box = obs.windowBounds!;
     const lines = obs.ocrLines.filter(line => line.cx >= box.x && line.cy >= box.y &&
       line.cx < box.x+box.width && line.cy < box.y+box.height).slice(0,80).map(line => line.text.slice(0,120));
@@ -159,7 +187,7 @@ export class TaskObserver {
     const current = this.current;
     if (!this.options.allowed() || !current || !this.fresh(current,45_000)) return;
     const before = this.previous && this.fresh(this.previous,120_000) ? this.previous : undefined;
-    return {now:current.signal,seenAt:current.at,sameWindow:current.scope === before?.scope,
+    return {now:current.signal,seenAt:current.at,sameWindow:Boolean(current.scope) && current.scope === before?.scope,
       ...(before ? {before:before.signal} : {})};
   }
 }

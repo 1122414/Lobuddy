@@ -1,15 +1,19 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import type { GuideRequest, GuideResult } from '@lobuddy/contracts' with { 'resolution-mode':'import' };
+import type { TaskFocus, TaskSupport } from '../../shared/desktop-protocol';
+import { readFrontApplication, type FrontApplication as Front } from './front-application';
 import { AxReader } from './ax-reader';
-import { isAppBlocked, queryFrontAppInfo, type AxWindow, type ObservedUiElement, type WindowBounds } from './computer-use';
+import { isAppBlocked, type AxWindow, type ObservedUiElement, type WindowBounds } from './computer-use';
 import { isBrowser,validWindow } from './task-observer';
 
 const roles = new Set(['AXButton','AXLink','AXCheckBox','AXSwitch','AXRadioButton','AXPopUpButton','AXMenuButton','AXTab',
-  'AXMenuItem','AXTextField','AXComboBox','AXOutlineRow','AXRow']);
+  'AXMenuItem','AXTextField','AXComboBox','AXOutlineRow','AXRow','AXSlider','AXIncrementor']);
 const aliases = [
   ['设置','偏好设置','settings','preferences'],['导出','export'],['分享','共享','share'],['保存','save'],
   ['打开','open'],['新建','new'],['搜索','查找','search','find'],['刷新','reload','refresh'],
   ['重新运行','rerun','重新执行'],['运行测试','run tests'],['运行','run'],['构建','build'],
+  ['透明度','不透明度','opacity','alpha','transparency'],['亮度','brightness'],['音量','volume'],
+  ['缩放比例','zoom'],['字号','font size'],
   ['下载','download'],['取消','cancel'],['返回','back'],['下一步','next'],['更多','more'],
   ['复制','copy'],['编辑','edit'],['完成','done'],['播放','play'],['暂停','pause'],
 ];
@@ -17,7 +21,7 @@ const normalized = (label:string) => label.normalize('NFKC').trim().toLowerCase(
   .replace(/\s*[⌘⌥⇧⌃].*$/u,'').replace(/[.…: ]+$/u,'').trim();
 
 export type Mark = {bounds:WindowBounds;role:string;label:string};
-export type GuideVisual = {target?:WindowBounds;pet:string|null};
+export type GuideVisual = {target?:WindowBounds;pet:string|null;support?:TaskSupport};
 export function resolveMark(view:AxWindow,target:string):Mark | 'missing'|'ambiguous' {
   const box = view.windowBounds;
   if (!box) return 'missing';
@@ -39,7 +43,6 @@ function visible(el:ObservedUiElement,box:WindowBounds) {
     el.x >= box.x-1 && el.y >= box.y-1 && el.x+el.w <= box.x+box.width+1 && el.y+el.h <= box.y+box.height+1;
 }
 
-type Front = {name:string;pid:number};
 type Scene = {app:Front;window:AxWindow;url?:string};
 type Owner = {id:string;stop:AbortController;expires:number;timer?:ReturnType<typeof setInterval>};
 
@@ -47,11 +50,14 @@ type Options = {
   allowed:()=>boolean;
   esc:()=>boolean;
   blockedApps:()=>readonly string[];
-  tab:(name:string)=>Promise<{url:string}|undefined>;
+  tab:(name:string)=>Promise<{url:string;host?:string}|undefined>;
   pet:()=>Promise<string|null>;
   prepare:(visual:GuideVisual)=>Promise<()=>boolean>;
   hide:()=>void;
-  front?:()=>Promise<Front>;
+  learn?:()=>boolean;
+  support?:(focus:TaskFocus,turn:string)=>Promise<TaskSupport>;
+  onPoint?:(pid:number,title:string,focus:TaskFocus)=>void;
+  front?:(expectedPid?:number)=>Promise<Front>;
   inspect?:(pid:number)=>Promise<AxWindow|undefined>;
 };
 
@@ -70,7 +76,7 @@ export class Guide {
   private owner?:Owner;
   private readonly reader = new AxReader();
   private readonly front;
-  constructor(private readonly options:Options) { this.front = options.front ?? queryFrontAppInfo; }
+  constructor(private readonly options:Options) { this.front = options.front ?? readFrontApplication; }
 
   stop(id?:string) {
     const owner = this.owner;
@@ -111,20 +117,41 @@ export class Guide {
     if (!this.active(owner)) return 'stopped';
     if (previous && (app.pid !== previous.pid || app.name !== previous.name)) return 'changed';
     if (app.pid === process.pid) return 'self';
-    if (!app.name || app.pid <= 0 || isAppBlocked(app.name,this.options.blockedApps())) return 'blocked';
-    const web = isBrowser(app.name);
+    if (!app.name || app.pid <= 0 || isAppBlocked(app.name,this.options.blockedApps()) ||
+        isAppBlocked(app.bundleId ?? '',this.options.blockedApps())) return 'blocked';
+    const web = Boolean(app.handlesWebUrls) || isBrowser(app.name);
     const tab = web ? await this.options.tab(app.name) : undefined;
     if (!this.active(owner)) return 'stopped';
     if (web && !tab) return 'blocked';
+    if (this.options.blockedApps().length) {
+      const { taskApplication } = await import('@lobuddy/domain');
+      if (!this.active(owner)) return 'stopped';
+      if (isAppBlocked(taskApplication(app.name,tab?.host) ?? '',this.options.blockedApps())) return 'blocked';
+    }
     const view = await (this.options.inspect ? this.options.inspect(app.pid) : this.reader.read(app.pid));
     if (!this.active(owner)) return 'stopped';
     if (!view || !view.windowBounds) return 'missing';
     if (!validWindow(view)) return 'blocked';
     if (tab && (await this.options.tab(app.name))?.url !== tab.url) return 'changed';
-    const check = await this.front();
+    const check = await this.front(app.pid);
     if (!this.active(owner)) return 'stopped';
     if (app.pid !== check.pid || app.name !== check.name) return 'changed';
     return {app,window:view,url:tab?.url};
+  }
+
+  private async preference(owner:Owner,scene:Scene,mark:Mark):Promise<{focus?:TaskFocus;support:TaskSupport}> {
+    const fallback = {support:'normal' as const};
+    if (scene.url || !scene.window.windowTitle || !this.options.learn?.() || !this.options.support) return fallback;
+    const kind = ['运行测试','run tests','test','测试','重新运行测试'].includes(mark.label) ? '测试' :
+      ['导出','export'].includes(mark.label) ? '导出' : ['构建','build','编译'].includes(mark.label) ? '构建' : undefined;
+    if (!kind) return fallback;
+    const {taskApplication,inferTask} = await import('@lobuddy/domain');
+    const app = taskApplication(scene.app.name);
+    if (!app || !this.active(owner) || !this.options.learn()) return fallback;
+    const {subject} = inferTask(app,false,scene.window.windowTitle,[]);
+    const focus:TaskFocus = {app,kind,...(subject ? {subject} : {})};
+    const support = await this.options.support(focus,owner.id).catch(()=>'normal' as const);
+    return this.options.learn() ? {focus,support} : fallback;
   }
 
   private async route(owner:Owner,targets:string[]):Promise<GuideResult> {
@@ -148,15 +175,18 @@ export class Guide {
       const target = targets[index]!;
       const mark = resolveMark(scene.window,target);
       if (typeof mark === 'string') return mark;
-      const reveal = await this.options.prepare({target:mark.bounds,pet});
+      const {focus,support} = await this.preference(owner,scene,mark);
+      if (!this.active(owner)) return 'stopped';
+      const reveal = await this.options.prepare({target:mark.bounds,pet,support});
       if (!this.active(owner)) return 'stopped';
       // Loading a transparent window is asynchronous. Re-resolve the semantic
       // target after load, just before it can actually become visible.
       const check = await this.scene(owner,scene.app);
       if (typeof check === 'string' || !sameMark(scene,mark,check,target)) return 'changed';
       if (!this.active(owner) || !reveal()) return 'stopped';
+      if (focus && this.options.learn?.()) this.options.onPoint?.(scene.app.pid,scene.window.windowTitle!,focus);
       if (index === targets.length-1) {
-        owner.expires = Date.now()+9_000;
+        owner.expires = Date.now()+(support==='brief' ? 4500 : support==='step' ? 14_000 : 9000);
         void this.watch(owner,check,mark,target).finally(()=>this.stop(owner.id)).catch(()=>undefined);
         return 'shown';
       }
@@ -169,7 +199,7 @@ export class Guide {
   }
 
   private async watch(owner:Owner,original:Scene,mark:Mark,target:string,next?:string):Promise<Scene|GuideResult> {
-    const until = Date.now()+11_000;
+    const until = next ? Date.now()+11_000 : owner.expires;
     let hidden=false;
     const alreadyVisible = next && typeof resolveMark(original.window,next) !== 'string';
     while (this.active(owner) && Date.now() < until) {

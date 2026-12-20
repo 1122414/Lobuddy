@@ -1,4 +1,4 @@
-import { localTimestamp, ObservedOutcomeSchema, WorkStageSchema, GrowthReviewSchema, GrowthOutcomeSchema, type GrowthReview, type GrowthEditor,
+import { localTimestamp, ObservedOutcomeSchema, WorkStageSchema, GrowthReviewSchema, GrowthOutcomeSchema, type Character, type GrowthReview, type GrowthEditor,
   type GrowthSave, type GrowthSaveResult, type GrowthEntry, type GrowthPage, type TurnState, type Outcome, type ObservedOutcome } from '@lobuddy/contracts';
 import { characterFromDays, characterIntent, characterPrompt, localDayDelta, acceptWorkTopic, canObserveGrowth, checkpoint, closingReply, codepointSlice, growthApproach, growthGuidance, growthHabit, mentionsTopic, observeGrowth,
   privateGrowthText, topicKey, useGrowthDefault, validGrowthTopic } from '@lobuddy/domain';
@@ -29,16 +29,20 @@ export class GrowthService {
   private get relationship() { return this.dialogue.relationship; }
   private get enabled(): boolean { return this.relationship.enabled && this.dialogue.learning.enabled(); }
 
-  portrait(sessionId?: string) {
+  portrait(sessionId?: string,localManner?:()=>Character['manner']) {
     const project = sessionId ? this.dialogue.projects.repo.selection(sessionId).project_id : '';
     if (!this.enabled || (project && this.dialogue.projects.repo.project(project).status !== 'active')) return null;
-    return this.character(project).portrait;
+    const portrait = this.character(project).portrait;
+    // Project and peer conversations never inherit the private desktop fallback.
+    if (project || portrait?.manner || !localManner) return portrait;
+    const manner = localManner();
+    return manner ? {manner,interest:portrait?.interest ?? null} : portrait;
   }
 
-  handlers(): Handlers {
+  handlers(localManner?:()=>Character['manner']): Handlers {
     return {
       'courtyard.album': p => this.relationship.gateway.courtyard(p,this.enabled),
-      'growth.character': p => this.portrait(p.session_id),
+      'growth.character': p => this.portrait(p.session_id,localManner),
       'growth.get': p => this.editor(p.turn_id),
       'growth.save': p => this.save(p),
       'growth.list': p => this.list(p.offset,p.limit),

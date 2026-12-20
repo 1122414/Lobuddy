@@ -1,3 +1,4 @@
+import { TaskResultsSchema } from './desktop-task.js';
 import { z } from 'zod';
 import { CompanionNoticeSchema } from './models.js';
 import { unicodeString } from './values.js';
@@ -41,6 +42,7 @@ export type CompanionChatterResponse = z.infer<typeof CompanionChatterResponseSc
 // titles, key counts and any fields added to the desktop journal in the future.
 const seconds = z.number().int().nonnegative().max(90_000);
 export const JournalEvidenceSchema = z.object({
+  taskResults:TaskResultsSchema.optional(),
   day: z.iso.date(),
   activeSeconds: seconds,
   hourlySeconds: z.array(seconds.max(7200)).length(24),

@@ -104,9 +104,16 @@ test('only unambiguous visible results are described, not different documents or
   assert.equal(another.now.phase,'visible');
   assert.equal(another.now.kind,'编辑代码');
   assert.equal(another.now.subject,'界面布局');
-  for (const text of ['0 tests failed','if tests passed','not all tests passed','测试失败的例子','测试未通过']) {
+  for (const text of ['0 tests failed','if tests passed','not all tests passed','测试失败的例子','测试未通过',
+    'All tests passed if the checks are enabled','Tests failed last week','Running tests is recommended',
+    '测试失败，应该怎么写测试？','Running tests… yesterday','Build failed (example)','All tests passed, 3 tests failed']) {
     f.view=windowState('review',text);
     assert.equal((await o.snapshot()).now.phase,'visible',text);
+  }
+  for (const [line,phase] of [['All tests passed in 34.5s','passed'],['1 test failed, 2 passed','failed'],
+    ['Running tests…','running'],['正在导出 45%','running'],['导出成功：点击查看','passed']]) {
+    f.view = windowState('release',line);
+    assert.equal((await o.snapshot()).now.phase,phase,line);
   }
   f.view = windowState('release','Build succeeded');
   f.view.elements[0].cx = -100;
@@ -139,4 +146,15 @@ test('approved OCR can supply a missing status, passive sampling never asks for 
     assert.equal(captures,1);
     assert.doesNotMatch(JSON.stringify(snapshot),/synthetic|Build failed/);
   } finally { controller.close(); o.close(); rmSync(dir,{recursive:true,force:true}); }
+});
+
+test('an unknown URL handler or denied bundle cannot use the native task path',async()=>{
+  const {f,observer:o}=fixture();
+  f.front={name:'Code',pid:42,handlesWebUrls:true};
+  assert.equal(await o.snapshot(),undefined);
+  f.front={name:'Code',pid:42,bundleId:'com.example.sensitive'};
+  f.blocked=['sensitive'];
+  assert.equal(await o.snapshot(),undefined);
+  assert.equal(f.reads,0);
+  o.close();
 });

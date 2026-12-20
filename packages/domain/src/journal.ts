@@ -1,4 +1,5 @@
-import type { JournalEvidence, JournalPolicy } from '@lobuddy/contracts';
+import { resultFact } from './task-reflection.js';
+import type { JournalEvidence, JournalPolicy, TaskResult } from '@lobuddy/contracts';
 import { canObserveGrowth } from './growth-observation.js';
 import { useGrowthDefault } from './growth-review.js';
 import { localDayDelta } from './continuity.js';
@@ -48,8 +49,13 @@ export function journalSite(host:string) {
   return sites.get(host.toLowerCase().replace(/^www\./u,''));
 }
 
+export function supportsTaskResult(app:string,kind:TaskResult['kind']) {
+  const group = journalApp(app,'')?.group;
+  return group==='开发' || group==='终端' || (kind==='导出' && (group==='剪辑' || group==='设计' || group==='文档'));
+}
+
 type Activity = { label:string; group:Group; seconds:number };
-export type ActivityDay = { day:string; activities:Activity[]; period:string; unclassifiedSeconds:number };
+export type ActivityDay = { day:string; taskResults?:TaskResult[]; activities:Activity[]; period:string; unclassifiedSeconds:number };
 export function activityDay(raw:JournalEvidence, policy:JournalPolicy): ActivityDay | undefined {
   if (!policy.enabled || !policy.learnFromActivity || raw.day <= (policy.ignoreThrough ?? '') || raw.activeSeconds < 60) return;
   const items = new Map<string,Activity>();
@@ -83,7 +89,10 @@ export function activityDay(raw:JournalEvidence, policy:JournalPolicy): Activity
   const period = !policy.trackApps || peak < 900 || raw.hourlySeconds.lastIndexOf(peak) !== hour ||
     raw.hourlySeconds.reduce((sum,n) => sum+n,0) !== raw.activeSeconds ? '' :
     hour < 6 ? '凌晨' : hour < 12 ? '上午' : hour < 18 ? '下午' : '晚上';
-  return { day:raw.day,activities:activities.slice(0,6),period,unclassifiedSeconds };
+  const taskResults = policy.taskAwareness && policy.trackApps ? raw.taskResults?.filter(item=>
+    supportsTaskResult(item.app,item.kind) && raw.apps.some(app=>app.seconds>=10 && journalApp(app.name,app.category)?.label === item.app)) : undefined;
+  return { day:raw.day,activities:activities.slice(0,6),period,unclassifiedSeconds,
+    ...(taskResults?.length ? {taskResults} : {}) };
 }
 
 function duration(seconds:number):string {
@@ -91,7 +100,8 @@ function duration(seconds:number):string {
   return [hours ? `${hours} 小时` : '',minutes%60 ? `${minutes%60} 分钟` : ''].filter(Boolean).join(' ');
 }
 export function dayFacts(day:ActivityDay): string {
-  return day.day + ' ' + day.activities.slice(0,3).map(a => `${a.label}约 ${duration(a.seconds)}`).join('、');
+  const result = day.taskResults?.at(-1);
+  return day.day + ' ' + day.activities.slice(0,3).map(a => `${a.label}约 ${duration(a.seconds)}`).join('、') + (result ? '。'+resultFact(result) : '');
 }
 
 // One vote per calendar day, so an hour of samples or a regenerated report

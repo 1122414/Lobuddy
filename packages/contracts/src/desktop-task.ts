@@ -36,3 +36,17 @@ export const GuideRequestSchema = z.strictObject({
 export type GuideRequest = z.infer<typeof GuideRequestSchema>;
 export const GuideResultSchema = z.enum(['shown','missing','ambiguous','blocked','stopped','changed','unavailable','busy','timeout']);
 export type GuideResult = z.infer<typeof GuideResultSchema>;
+
+export const TaskFocusSchema = z.strictObject({
+  app:TaskAppSchema,kind:z.enum(['测试','构建','导出']),subject:TaskSignalSchema.shape.subject,
+});
+export type TaskFocus = z.infer<typeof TaskFocusSchema>;
+export const TaskResultSchema = z.strictObject({
+  ...TaskFocusSchema.shape, last:z.enum(['passed','failed']),hadFailure:z.boolean(),guided:z.boolean(),
+}).refine(row=>row.last !== 'failed' || row.hadFailure);
+export type TaskResult = z.infer<typeof TaskResultSchema>;
+export const TaskResultsSchema = z.array(TaskResultSchema).max(64)
+  .refine(rows=>new Set(rows.map(row=>[row.app,row.kind,row.subject].join('/'))).size===rows.length);
+export const TaskSupportRequestSchema = z.strictObject({focus:TaskFocusSchema,guideTurn:z.uuid().optional()});
+export const TaskSupportSchema = z.enum(['normal','brief','step']);
+export type TaskSupport = z.infer<typeof TaskSupportSchema>;
