@@ -1,0 +1,138 @@
+const assert = require('node:assert/strict');
+const { join } = require('node:path');
+const { setTimeout: delay } = require('node:timers/promises');
+
+module.exports = async function checkModel({app,page,preview,surface,root}) {
+  const pet=await surface(app,'pet');
+  const errors=[];
+  for (const win of [page,pet]) {
+    win.on('pageerror',error=>errors.push(error.name));
+    win.setDefaultTimeout(9000);
+  }
+  const button=name=>page.getByRole('button',{name,exact:true});
+  const snap=async (win,name)=>{
+    if(preview) await win.screenshot({path:join(preview,name+'.png'),omitBackground:true,scale:'device'});
+  };
+  let stage='load';
+  try {
+    await pet.waitForFunction(()=>document.querySelector('.pet-label')?.textContent==='安静');
+    await pet.locator('.pet-body[data-renderer="model"]').waitFor();
+    // Count submitted draw calls on the real WebGL context, no readback or screen capture.
+    const rendering = await pet.locator('.pet-model').evaluate(async canvas=>{
+      const gl=canvas.getContext('webgl2');
+      const counts=[];
+      let calls=0;
+      const methods=['clear','drawElements','drawArrays','drawElementsInstanced'];
+      const saved=methods.map(key=>gl[key]);
+      try {
+        methods.forEach((key,i)=>{gl[key]=function(...args){
+          if(key==='clear'){if(calls)counts.push(calls);calls=0;} else calls++;
+          return saved[i].apply(gl,args);
+        };});
+        await new Promise(resolve=>setTimeout(resolve,1150));
+      } finally {
+        methods.forEach((key,i)=>{gl[key]=saved[i];});
+      }
+      return {frames:counts.length,calls:Math.max(...counts,0)};
+    });
+    console.log('Idle render, 1150 ms',rendering);
+    assert.ok(rendering.calls>0 && rendering.calls<48 && rendering.frames>0 && rendering.frames<26);
+    await snap(pet,'body3d');
+    await pet.mouse.move(105,213);
+    await delay(560);
+    await snap(pet,'hover3d');
+    await pet.mouse.move(1,1);
+    stage='native keys';
+    const pulse=state=>app.evaluate(({BrowserWindow},state)=>{
+      const win=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('surface=pet'));
+      win.webContents.send('pet:typing',state);
+    },state);
+    const keys={enabled:true,available:true,keyDetailAccess:true,todayCount:7050,kpm:245,isTyping:true,intensity:'fever',
+      tier:4,pulseId:21,pressedKeys:['A','L'],lastKey:{code:'L',label:'L',side:'right'}};
+    await pulse(keys);
+    await pet.locator('.pet-kb-keypop').getByText('L',{exact:true}).waitFor();
+    await delay(260);
+    await snap(pet,'typing3d');
+    await pulse({...keys,keyDetailAccess:false,pulseId:22});
+    await pet.locator('.pet-kb-keypop').waitFor({state:'detached'});
+    await pet.locator('.pet-kb-tier-4.pet-kb-fever').waitFor();
+    await pulse({...keys,enabled:false});
+    await pet.locator('.pet-keyboard-prop').waitFor({state:'detached'});
+    stage='rotate';
+    await button('桌宠与专注').click();
+    const studio=page.locator('.pet-studio');
+    const rotation=page.getByRole('slider',{name:'旋转桌宠'});
+    await rotation.waitFor();
+    await studio.scrollIntoViewIfNeeded();
+    await studio.locator('.pet-body[data-renderer="model"]').waitFor();
+    await delay(330);
+    await snap(page,'model-studio');
+    const change=async (slider,v)=>{
+      await slider.evaluate((el,v)=>{
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(v));
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+      },v);
+      await delay(280);
+      assert.equal(await slider.inputValue(),String(v));
+    };
+    const capture=async name=>{
+      const canvas=studio.locator('.pet-model');
+      if (preview) await canvas.screenshot({path:join(preview,name+'.png'),scale:'device'});
+    };
+    if (preview) {
+      // Isolate a larger version of the same model for shape and contact inspection.
+      await studio.locator('.pet-body').evaluate(el=>{
+        Object.assign(el.style,{width:'383px',height:'415px',position:'fixed',top:'124px',left:'265px',zIndex:'25'});
+        const sheet=document.createElement('div');
+        Object.assign(sheet.style,{position:'absolute',inset:'-22%',background:'#262941',zIndex:'-1',pointerEvents:'none'});
+        el.prepend(sheet);
+      });
+      await studio.locator('.pet-model').scrollIntoViewIfNeeded();
+      await delay(300);
+    }
+    await capture('front');
+    for(const angle of [-44,90,178]) {
+      await change(rotation,angle);
+      await capture('turn'+angle);
+    }
+    await change(rotation,0);
+    stage='keyboard';
+    await button('敲键盘').click();
+    const tier=page.getByRole('slider',{name:'键盘等级预览'});
+    for(let i=0;i<5;i++) {
+      await change(tier,i);
+      await studio.locator('.pet-kb-tier-'+i+' .pet-kb-keypop').waitFor();
+      await capture('level'+i);
+    }
+    stage='original';
+    await button('原画 2D').click();
+    await pet.locator('.pet-sprite').waitFor();
+    await studio.locator('.pet-kb-mug').waitFor();
+    await studio.locator('.pet-kb-sparks').waitFor();
+    await studio.locator('.pet-kb-halo').waitFor();
+    await button('立体 3D').click();
+    await pet.locator('.pet-body[data-renderer="model"]').waitFor();
+    stage='custom pet and classic';
+    await button('敲键盘').click();
+    const icon=join(root,'custom-pet.png');
+    await require('sharp')({create:{width:80,height:80,channels:4,background:'#cb343d'}}).png().toFile(icon);
+    await app.evaluate(({ dialog },path)=>{ dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]}); },icon);
+    await button('选择自定义图片').click();
+    await pet.waitForFunction(()=>document.querySelector('.pet-custom')?.naturalWidth===80);
+    assert.equal(await pet.locator('canvas.pet-model').count(),0);
+    await page.getByLabel('宠物外观',{exact:true}).selectOption('skadi');
+    await button('保存外观').click();
+    await pet.locator('.pet-body[data-renderer="model"]').waitFor();
+    stage='WebGL loss';
+    await pet.locator('.pet-model').evaluate(el=>el.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext());
+    await pet.locator('[data-renderer="fallback"] .pet-sprite').waitFor();
+    assert.ok(await pet.locator('.pet-sprite').evaluate(el=>getComputedStyle(el).backgroundImage.includes('skadi.webp')));
+    await pulse(keys);
+    await pet.locator('.pet-kb-mug').waitFor();
+    assert.deepEqual(errors,[]);
+  } catch(error) {
+    console.error('Model check',stage,error.name,error.stack?.match(/model-checks\.cjs:\d+/u)?.[0],errors,
+      await pet.locator('.pet-body').getAttribute('data-renderer'));
+    throw error;
+  }
+};

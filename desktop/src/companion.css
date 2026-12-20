@@ -165,7 +165,7 @@
 }
 
 .pet-touch,
-.pet-touch:hover {
+.pet-surface .pet-touch:hover:not(:disabled) {
   position: relative;
   flex: none;
   background: transparent;
@@ -180,6 +180,32 @@
   cursor: grabbing;
 }
 
+.pet-body {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  vertical-align: middle;
+}
+.pet-model {
+  position: absolute;
+  width: 121%;
+  height: 108%;
+  left: -10.5%;
+  bottom: -3%;
+  filter: drop-shadow(0 2px 1px #23142838);
+}
+.pet-studio .pet-body { margin-block: 12px 3px; }
+.pet-studio .pet-stage input[type="range"] { width: 136px; accent-color: var(--accent); }
+.pet-studio .pet-body[data-renderer="fallback"]::after {
+  content: "3D 暂不可用，已用原画";
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.pet-body[data-renderer="model"] .pet-kb-keypop { translate: 0 -4px; }
+.pet-stage:has(.pet-quick-strip) + .pet-label { visibility: hidden; }
+.pet-body:has(.pet-kb-tier-4) .pet-model { filter: drop-shadow(0 3px 6px #f6ac3c86); }
+.pet-body:has(.pet-kb-tier-3) .pet-model { filter: drop-shadow(0 3px 5px #9278e980); }
 .pet-sprite {
   background-repeat: no-repeat;
   flex: none;
@@ -406,7 +432,7 @@
 .pet-quick-strip {
   position: absolute;
   z-index: 4;
-  bottom: 4px;
+  top: calc(100% - 1px);
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -935,4 +961,8 @@
   .pet-sleep-mark { animation: pet-drowse 3s ease-in-out infinite alternate; }
   @keyframes pet-relax { from { rotate: -1.5deg; } to { rotate: 1.5deg; } }
   @keyframes pet-drowse { from { translate: 0 2px; opacity: .65; } to { translate: 2px -2px; opacity: 1; } }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pet-body .pet-keyboard-prop, .pet-body .pet-keyboard-prop * { animation: none; }
 }

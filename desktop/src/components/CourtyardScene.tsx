@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CourtyardView, Detail, Moment, Piece, Seat } from '../../../shared/courtyard';
 import type { CompanionPreferences } from '../../../shared/desktop-protocol';
-import { PetSprite, type PetActivity } from '../companion';
+import { PetSprite, type PetActivity } from './PetBody';
 import { CourtyardLandscape } from './CourtyardLandscape';
 
 const aliases = ['松松','棉团','栗子','蓝莓'];

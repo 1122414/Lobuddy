@@ -150,6 +150,13 @@ async function surface(app,name) {
     };
     stage = 'report, no conversation';
     let page = await launch();
+    if (process.argv.includes('--pet-model')) {
+      stage = 'pet model';
+      await require('./model-checks.cjs')({app,page,preview,surface,root});
+      assert.equal(calls.length,0);
+      console.log('PASS desktop body and keyboard without provider calls');
+      return;
+    }
     if (process.argv.includes('--pet-desk')) {
       stage = 'pet desk';
       await require('./pet-desk-checks.cjs')({app,page,preview,surface,answers});

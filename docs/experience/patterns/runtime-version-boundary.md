@@ -57,3 +57,7 @@ Verified once with the relocated full app under `/usr/bin:/bin` PATH: SQLite han
 T9's command parser retained the DSH executable/flag allowlist but missed a delete-path rule inherited through Python `SafetyGuardrails.assess_shell_command`: wildcard characters `*?[]` were forbidden. A parse-only reproduction accepted `rm *.tmp`, `rm file?.txt`, and `rm [abc].txt`; no command was executed. Passing argument vectors without a shell prevents glob expansion but does not preserve the old admission policy.
 
 Port effective behavior through every policy layer, not just the innermost command table. `packages/service/src/tools.test.ts` now exercises the original blocked grammar and wildcard cases through both `commandArguments` and `GovernedTools`, asserting zero approval requests and unchanged synthetic content. Ordinary mapped commands remain parseable. Verified once on 2026-10-21; this does not establish filesystem race immunity for all subprocesses.
+
+### Renderer build dependencies
+
+A clean root lock for the pinned Three.js renderer still failed `check:qualification` because the transitive type packages were missing from `qualification/ts-runtime/dependency-inventory.json`. Include the seven new rows with their lock paths, versions, licenses and integrity fields. The existing verifier, `npm ls --all` and full root checks passed after the inventory update. This verifies metadata consistency, not a review of arbitrary future packages.

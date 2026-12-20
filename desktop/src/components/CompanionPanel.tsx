@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 import type { AtmosphereId, CompanionPreferences } from '../../../shared/desktop-protocol';
-import type { PetTypingState, WindowStatus } from '../../../shared/desktop-api';
+import type { PetTypingState, PetTypingTier, WindowStatus } from '../../../shared/desktop-api';
 import { errorText, request } from '../api';
-import { PET_ACTIVITY_LABELS, PetDeskKeyboard, PetSprite, TYPING_TIER_LABELS, useCompanion, type PetActivity } from '../companion';
+import { PET_ACTIVITY_LABELS, PetBody, type PetActivity } from './PetBody';
+import { TYPING_TIER_LABELS, useCompanion } from '../companion';
 import {
   ATMOSPHERE_THEMES,
   applyThemeTokens,
   atmospherePreviewBackground,
   isCodex8x11Atlas,
+  readModelPreference,
+  setModelPreference,
   readPetAtlasConfig,
   readUiThemePrefs,
   subscribeUiPrefs,
@@ -45,6 +48,9 @@ export function CompanionPanel() {
   const [busy, setBusy] = useState(false);
   const [previewActivity, setPreviewActivity] = useState<PetActivity>('quiet');
   const [previewTyping, setPreviewTyping] = useState(false);
+  const [model,setModel]=useState(readModelPreference);
+  const [turn,setTurn]=useState(0);
+  const [tier,setTier]=useState<PetTypingTier>(2);
   const [previewPulse, setPreviewPulse] = useState(0);
   const [typingStatus, setTypingStatus] = useState<PetTypingState | null>(null);
   const [uiPrefs, setUiPrefs] = useState(() => readUiThemePrefs());
@@ -73,7 +79,7 @@ export function CompanionPanel() {
     void window.lobuddy?.windowStatus().then(value => { if (alive) setStatus(value); });
     void window.lobuddy?.typingStatus().then(value => { if (alive) setTypingStatus(value); }).catch(() => undefined);
     const stopTyping = window.lobuddy?.onPetTyping(value => { if (alive) setTypingStatus(value); });
-    const unsub = subscribeUiPrefs(() => setUiPrefs(readUiThemePrefs()));
+    const unsub = subscribeUiPrefs(() => { setUiPrefs(readUiThemePrefs()); setModel(readModelPreference()); });
     const stopEvents = window.lobuddy?.subscribe(event => {
       if (event.kind === 'config.changed') loadAppearance();
     });
@@ -250,31 +256,23 @@ export function CompanionPanel() {
       </Card>
 
       <Card
-        title="桌宠形态与动图支持"
-        description={<>支持 <strong>Codex / GPT 生成的 8×11 精灵图</strong>（自动识别并驱动 7 种状态动画），以及 <strong>GIF / 动态 WebP / APNG / PNG / JPEG</strong>（最多 5 MB）。</>}
+        title="桌宠"
       >
         <div className="pet-studio">
           <div className="pet-stage">
             <div className="appearance-preview" style={{ position: 'relative' }}>
-              <PetSprite
-                preferences={draft}
+              <PetBody preferences={draft} atlasOverride={atlas}
                 activity={previewTyping ? 'quiet' : previewActivity}
-                atlasOverride={atlas}
-                typingIntensity={previewTyping ? 'steady' : 'idle'}
-              />
-              <PetDeskKeyboard
-                active={previewTyping}
-                intensity="steady"
-                tier={typingStatus?.tier && typingStatus.tier > 0 ? typingStatus.tier : 2}
-                pulseId={previewPulse}
-                pressedKeys={[previewKey.code]}
-                lastKey={previewKey}
-                keyDetailAccess
-                isCustom={draft.sprite === 'custom' && Boolean(draft.image_id)}
-                accentColor={draft.accent}
-                scale={draft.scale ?? 1}
-              />
+                turn={previewTyping ? 0 : turn*Math.PI/180}
+                keyboard={{active:previewTyping, intensity:tier===4?'fever':'steady',
+                  tier, pulseId:previewPulse, pressedKeys:[previewKey.code], lastKey:previewKey, keyDetailAccess:true}} />
             </div>
+            {previewTyping ? <input type="range" min={0} max={4} step={1} value={tier}
+              onChange={event=>setTier(Number(event.target.value) as PetTypingTier)}
+              aria-label="键盘等级预览" title={TYPING_TIER_LABELS[tier]} aria-valuetext={TYPING_TIER_LABELS[tier]} />
+              : model && draft.sprite!=='custom' && <input type="range" min={-180} max={180} step={1} value={turn}
+                onChange={event=>setTurn(Number(event.target.value))} onDoubleClick={()=>setTurn(0)}
+                aria-label="旋转桌宠" title="左右转身 · 双击回正" />}
             <div className="state-preview-bar" role="group" aria-label="动作预览状态">
               {previewStates.map(state => (
                 <button
@@ -297,6 +295,13 @@ export function CompanionPanel() {
           </div>
 
           <div className="detail-stack">
+            {draft.sprite!=='custom' && <div className="state-preview-bar" role="group" aria-label="桌宠显示方式">
+              {([true,false] as const).map(value=><button key={String(value)} type="button" aria-pressed={model===value}
+                className={model===value?'pill-btn active':'pill-btn'}
+                onClick={()=>{try {setModelPreference(value);} catch {setNotice('暂时无法保存显示方式。');}}}>
+                {value?'立体 3D':'原画 2D'}
+              </button>)}
+            </div>}
             <Field label="宠物外观">
               <select
                 aria-label="宠物外观"

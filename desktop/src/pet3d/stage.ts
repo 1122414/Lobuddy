@@ -1,0 +1,196 @@
+import * as T from 'three';
+import type { PetRoamState } from '../../../shared/desktop-api';
+import type { PetActivity } from '../components/PetBody';
+import type { KeyboardInput } from '../petKeyboard';
+import { atlasColors, batchPaintedParts, joint, sculptor } from './sculpt';
+import { makeHead } from './head';
+import { makeBody } from './body';
+import { makeKeyboard } from './keyboard';
+
+export interface Pose {
+  activity: PetActivity;
+  keyboard: KeyboardInput;
+  roaming?: PetRoamState['phase'];
+  facing?: PetRoamState['facing'];
+  dragging?: boolean;
+  sleepy?: boolean;
+  focus?: boolean;
+  peek?: boolean;
+  turn?: number;
+  pat?: number;
+}
+
+function disposeScene(scene:T.Scene) {
+  const resources=new Set<{dispose:()=>void}>();
+  scene.traverse(object=>{
+    if (object instanceof T.InstancedMesh) resources.add(object);
+    if (!(object instanceof T.Mesh)) return;
+    resources.add(object.geometry);
+    resources.add(object.material);
+    if (object.material.map) resources.add(object.material.map);
+  });
+  for (const resource of resources) resource.dispose();
+}
+
+export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:()=>Pose,
+    fallback:()=>void, signal:AbortSignal) {
+  const palette=await atlasColors(classic);
+  if (signal.aborted) return;
+  const renderer=new T.WebGLRenderer({
+    canvas,alpha:true,antialias:true,powerPreference:'low-power',failIfMajorPerformanceCaveat:true,
+  });
+  renderer.setClearColor(0,0);
+  const scene=new T.Scene();
+  const camera=new T.OrthographicCamera(-112,112,109,-109,1,950);
+  camera.position.set(0,139,500);
+  camera.lookAt(0,106,0);
+  const key=new T.DirectionalLight('#fff7ef',1.85);
+  key.position.set(-180,310,250);
+  const edge=new T.DirectionalLight('#bddeff',2.7);
+  edge.position.set(180,200,-240);
+  const fill=new T.HemisphereLight('#f9f9ff','#f1e2ee',1.63);
+  const bounce=new T.DirectionalLight('#ffecdf',.54);
+  bounce.position.set(50,-60,100);
+  scene.add(fill,key,edge,bounce);
+  const tools=sculptor();
+  const actor=joint(scene);
+  const {head,cascade,expression,locks,tail}=makeHead(actor,tools,palette);
+  const {arms,legs,chest,cape}=makeBody(actor,tools,palette);
+  batchPaintedParts(actor);
+  const type=makeKeyboard(scene,tools);
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const hands=[new T.Vector3(-30,46,10),new T.Vector3(30,46,10)];
+  const target=new T.Vector3(),inverse=new T.Quaternion();
+  let x=0,y=0,gazeX=0,gazeY=0,hover=false,lastPat=0,patAt=-10;
+  let tilt=0,pitch=0,yaw=0,lean=0,lift=0,stride=0,sway=0,drowse=0;
+  let timer=0,frame=0,previous=0,clock=0;
+  const zone=canvas.closest('.pet-touch') ?? canvas;
+  const aim=(event:Event)=>{
+    if (!(event instanceof PointerEvent)) return;
+    const b=canvas.getBoundingClientRect();
+    x=T.MathUtils.clamp(2*(event.clientX-b.left)/b.width-1,-1,1);
+    y=T.MathUtils.clamp(2*(event.clientY-b.top)/b.height-1,-1,1);
+    hover=true;
+  };
+  const leave=()=>{hover=false;};
+  const stop=()=>{
+    clearTimeout(timer);
+    cancelAnimationFrame(frame);
+    previous=0;
+  };
+  const observer=new ResizeObserver(resize);
+  let shown=true;
+  const visible=new IntersectionObserver(entries=>{
+    shown=entries[0]?.isIntersecting ?? true;
+    restart();
+  });
+  function resize(){
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    if (!w || !h) return;
+    renderer.setPixelRatio(Math.min(2,window.devicePixelRatio));
+    renderer.setSize(w,h,false);
+    camera.left=-109*w/h;
+    camera.right=-camera.left;
+    camera.updateProjectionMatrix();
+    restart();
+  }
+  function restart(){
+    stop();
+    if (shown && !document.hidden && !signal.aborted) frame=requestAnimationFrame(render);
+  }
+  function render(ms:number) {
+    try { draw(ms); }
+    catch { stop(); fallback(); }
+  }
+  function draw(ms:number) {
+    if (signal.aborted || !shown || document.hidden) return;
+    const dt=previous ? Math.min(.1,(ms-previous)/1000) : 1/30;
+    clock+=dt;
+    previous=ms;
+    const calm=reduced.matches, t=calm ? 0 : clock;
+    const s=pose(), typing=s.keyboard.active, walking=s.roaming==='walking' && !typing;
+    const thinking=s.activity==='thinking'||s.activity==='executing';
+    const listening=s.activity==='listening';
+    const alert=s.activity==='approval';
+    const quiet=s.activity==='quiet';
+    const drag=!!s.dragging, peek=s.peek || s.roaming==='peeking';
+    const dir=s.facing==='left' ? -1 : 1;
+    if(s.pat && s.pat!==lastPat){lastPat=s.pat;patAt=t;}
+    const joy=calm?0:Math.max(0,1-(t-patAt)/1.25);
+    const snuggle=Math.min(1,joy*2.5);
+    const damp=(v:number,dest:number,rate=9)=>calm?dest:T.MathUtils.damp(v,dest,rate,dt);
+    const {sin,PI}=Math;
+    stride=damp(stride,walking?1:0);
+    lift=damp(lift,drag?1:0,17);
+    drowse=damp(drowse,!typing && quiet && !hover && !walking && !drag && s.sleepy?1:0,3);
+    const pace=s.keyboard.intensity==='fever'?22:s.keyboard.intensity==='steady'?15:10;
+    const bob=typing ? Math.sin(t*pace)*.86 : 0;
+    const breath=calm?0:sin(t*2.22)*1.08;
+    const look=hover&&!calm;
+    gazeX=damp(gazeX,look?x:typing?sin(t*4)*.4:thinking?-.72:peek?dir:sin(t*.73)*.18,15);
+    gazeY=damp(gazeY,look?y:typing?.9:thinking?-.9:listening?-.35:0,15);
+    const nod=calm?0:.022*sin(t*1.68);
+    const oldYaw=yaw;
+    yaw=damp(yaw,typing?gazeX*.09:look?gazeX*.53:peek?dir*.45:thinking?-.19:gazeX*.23+nod,6.4);
+    pitch=damp(pitch,.03+gazeY*.22+drowse*.42+.12*snuggle+(typing?bob*.023:nod*.4));
+    tilt=damp(tilt,(look?-.19*gazeX:alert?.11:listening?-.16:thinking?.1:nod)+.08*lift+snuggle*.14-drowse*.17);
+    lean=damp(lean,typing ? 0 : walking?dir*.73:look?gazeX*.19:-.065,7);
+    sway=damp(sway,(oldYaw-yaw)*5,5);
+    actor.rotation.set(0,lean+(s.turn ?? 0),.07*lift+.028*stride*sin(t*8));
+    actor.position.y=breath*.48+stride*Math.abs(sin(t*8))*3.3+lift*5+joy*Math.abs(sin((t-patAt)*10))*4;
+    chest.position.y=breath*.55+bob*.32;
+    head.position.y=119+breath*.44+bob-drowse*3;
+    head.rotation.set(pitch,yaw,tilt,'YXZ');
+    cascade.rotation.set(-pitch*.64-.05*stride,.04*sin(t*1.5)+sway,-tilt*.57+stride*dir*.21);
+    locks.forEach((lock,i)=>{lock.rotation.z=.022*sin(t*2+i*1.8)+sway*.14;});
+    tail.rotation.z=nod*1.8+.14*snuggle+sway*.4;
+    cape.rotation.set(.03*sin(t*1.6)+stride*.48,0,dir*stride*.28);
+    const blink=calm ? 0 : Math.max(0,1-Math.abs((t+1.1)%4.13-.12)*8.4,1-Math.abs((t+.74)%8.26-.12)*9.8);
+    const voice=s.activity==='speaking' ? .56+.41*sin(t*17) : 0;
+    expression(gazeX,gazeY,(1-blink)*(1-drowse)*(1-snuggle)+.16*lift,snuggle,Math.max(voice,lift*.7),s.activity==='error'?1:0);
+    const palms=type(s.keyboard,t,dt,calm);
+    for (let i=0;i<2;i++) {
+      const d=i===0?-1:1;
+      const step=sin(t*8+PI*i)*stride;
+      legs[i].rotation.set(step*.69-lift*(.32+.12*d*sin(t*6)),d*.09,d*(.07+.14*lift+.1*snuggle));
+      if (typing) {
+        target.copy(palms[i]).applyQuaternion(inverse.copy(actor.quaternion).invert());
+        target.y-=actor.position.y+chest.position.y;
+      } else {
+        target.set(d*34,40+breath+5*Math.abs(step),14+step*20);
+        if(thinking && i===1) target.set(10,73+breath,31);
+        else if(listening || snuggle>.2) target.set(15*d,66+breath+snuggle*3,28);
+        else if((alert || s.activity==='speaking') && i===0) target.set(-45+sin(t*9)*4,72+sin(t*5)*4,20);
+        if(drag) target.set(d*52,51+sin(t*6)*4,10);
+      }
+      hands[i].lerp(target,calm?1:1-Math.exp(-dt*(typing?37:15)));
+      arms[i](hands[i],typing?1:0);
+    }
+    renderer.render(scene,camera);
+    const lively=typing || walking || hover || drag || joy || !quiet;
+    const fps=calm ? 5 : lively ? 32 : s.focus || drowse>.95 ? 7 : 13;
+    timer=window.setTimeout(()=>{frame=requestAnimationFrame(render);},Math.max(1,1000/fps-9));
+  }
+  const onLost=(event:Event)=>{event.preventDefault();stop();fallback();};
+  zone.addEventListener('pointermove',aim);
+  zone.addEventListener('pointerleave',leave);
+  canvas.addEventListener('webglcontextlost',onLost);
+  document.addEventListener('visibilitychange',restart);
+  reduced.addEventListener('change',restart);
+  signal.addEventListener('abort',()=>{
+    stop();
+    observer.disconnect();
+    visible.disconnect();
+    reduced.removeEventListener('change',restart);
+    document.removeEventListener('visibilitychange',restart);
+    canvas.removeEventListener('webglcontextlost',onLost);
+    zone.removeEventListener('pointermove',aim);
+    zone.removeEventListener('pointerleave',leave);
+    disposeScene(scene);
+    renderer.dispose();
+    if (!renderer.getContext().isContextLost()) renderer.forceContextLoss();
+  },{once:true});
+  observer.observe(canvas);
+  visible.observe(canvas);
+  resize();
+}

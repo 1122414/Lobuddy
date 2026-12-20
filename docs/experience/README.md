@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-20. [Articulated pet](patterns/multiwindow-ownership.md#articulated-pet-2026-12-20) covers the atlas fallback, native key permissions, GPU resource ownership and one idle draw-call comparison in Electron. Also rechecked the [dependency inventory](patterns/runtime-version-boundary.md#renderer-build-dependencies).
+
 - 2026-12-20. [Pet input and reader](patterns/multiwindow-ownership.md#pet-input-and-reader-2026-12-20) covers non-activating opens, bounded native resizing, and verifying hidden windows while the renderer is throttled. Verified in isolated macOS Electron and simulated display geometry.
 
 - 2026-12-20. [Desktop outcomes and private manners](patterns/task-reward-traits.md#desktop-outcomes-and-private-manners-2026-12-20) covers false status text, distinct dates, reversible guidance, quiet work, native foreground checks and the boundary with other companions. Verified on isolated data, with synthetic AX controls.
