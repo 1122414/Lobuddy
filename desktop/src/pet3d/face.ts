@@ -1,6 +1,6 @@
 import * as T from 'three';
 import { sides, type Palette, type Sculptor } from './sculpt';
-import { grid, signedPower, tau } from './surfaces';
+import { cheeks, tau } from './surfaces';
 
 type Paint = string | CanvasGradient;
 
@@ -72,30 +72,6 @@ function rubyIris(iris:string) {
   return disc;
 }
 
-function cheeks(detail:boolean) {
-  // Fuller low cheeks, a short chin and a small highlight at the nose.
-  const geo=grid(detail?112:72,detail?68:44,(u,v)=>{
-    const a=(u-.5)*tau,b=Math.PI*(.5-v);
-    const y=3+46*signedPower(Math.sin(b),.81);
-    const r=Math.pow(Math.max(.00001,Math.cos(b)),.58);
-    const taper=1-.25*T.MathUtils.smoothstep(y,-12,10);
-    const x=53*r*signedPower(Math.sin(a),.88)*taper;
-    const nose=Math.exp(-x*x*.091-(y+25)**2/6);
-    // Round the lens into the cheek without a hard edge on the eyelids.
-    const radius=((Math.abs(x)-21.1)/15.9)**2+((y+17.7)/10.42)**2;
-    const lens=Math.max(0,1-radius)**2;
-    const cheekDepth=Math.pow(Math.max(.00001,Math.cos(b)),.32);
-    const z=1+42*cheekDepth*signedPower(Math.cos(a),1.25)*taper+(Math.cos(a)>0 ? nose*1.91+lens*2.17 : 0);
-    return new T.Vector3(x,y,z);
-  },true);
-  const {position,uv}=geo.attributes;
-  for(let i=0;i<position.count;i++) {
-    const x=position.getX(i), y=position.getY(i);
-    uv.setXY(i,x/108+.5,position.getZ(i)>0 ? (y+44)/54 : .99);
-  }
-  return geo;
-}
-
 export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris,classic}:Palette) {
   const canvas=document.createElement('canvas');
   canvas.width=detail?1024:512;
@@ -127,6 +103,7 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris,classic}:Pale
       c.fillRect(-55,-11,110,56);
     }
     wash(0,22,23,15,'#fff6edcc');
+    wash(0,37.94,10.4,3.15,'#fff4e641');
     for(const d of sides) {
       c.save();
       c.scale(d,1);

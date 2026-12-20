@@ -6,7 +6,7 @@
 
 - 2026-12-20. [Keeping an idle gesture](patterns/multiwindow-ownership.md#keeping-an-idle-gesture-2026-12-20) covers inactive native windows, a bounded animation checkpoint and interruption recovery. Verified with synthetic typing and a real isolated restart.
 
-- 2026-12-20. [Articulated pet](patterns/multiwindow-ownership.md#articulated-pet-2026-12-20) covers atlas fallback, key permissions and travel, GPU ownership, preview clipping, hair seams after fitting and verifying a costume or prop change in the actual draw. Rechecked in isolated development and packaged macOS Electron. Also rechecked the [dependency inventory](patterns/runtime-version-boundary.md#renderer-build-dependencies).
+- 2026-12-20. [Articulated pet](patterns/multiwindow-ownership.md#articulated-pet-2026-12-20) covers atlas fallback, key permissions and travel, GPU ownership across direct 3D switches, preview clipping, hair seams, jaw silhouette and checking the rendered costume and props. Rechecked in isolated development and packaged macOS Electron. Also rechecked the [dependency inventory](patterns/runtime-version-boundary.md#renderer-build-dependencies).
 
 - 2026-12-20. [Pet input and reader](patterns/multiwindow-ownership.md#pet-input-and-reader-2026-12-20) covers non-activating opens, bounded native resizing, and verifying hidden windows while the renderer is throttled. Verified in isolated macOS Electron and simulated display geometry.
 

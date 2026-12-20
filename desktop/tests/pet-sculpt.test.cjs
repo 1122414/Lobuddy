@@ -1,6 +1,35 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
+test('the lower cheeks rise on both sides of a round chin at desktop and studio resolution',async()=>{
+  const {Mesh,Raycaster,Vector3}=await import('three');
+  const {cheeks}=await import('../src/pet3d/surfaces.ts');
+  for(const detail of [false,true]) {
+    const skin=new Mesh(cheeks(detail));
+    const hit=(x,y,side=1)=>new Raycaster(new Vector3(x,y,70*side),new Vector3(0,0,-side))
+      .intersectObject(skin)[0];
+    // Bracket the visible lower edge independently of the mesh's row count.
+    for(const [offset,inside,outside] of [[0,-42.8,-43.2],[10,-41,-42.3],[20,-37,-39],[30,-32,-35]]) {
+      for(const x of [-offset,offset]) {
+        assert.ok(hit(x,inside),`missing cheek at ${x},${inside}`);
+        assert.equal(hit(x,outside),undefined,`jaw too wide at ${x},${outside}`);
+      }
+    }
+    for(const [x,y] of [[-21,-17],[21,-17],[0,-33.3]]) {
+      const {uv}=hit(x,y);
+      assert.ok(Math.abs(uv.x-(.5+x/108))<1e-5 && Math.abs(uv.y-(y+44)/54)<1e-5);
+    }
+    const chin=hit(0,-42.8).point.z;
+    assert.ok(chin>22 && chin<hit(0,-38).point.z);
+    // The classic neck ends at 83, the head pivot is at 119. Keep the
+    // attachment inside the face when pitching towards the keyboard.
+    for(const pitch of [-.47,0,.24]) {
+      const {x,y,z}=new Vector3(1,83-119,0).applyAxisAngle(new Vector3(1,0,0),-pitch);
+      assert.ok(hit(x,y,-1).point.z<z && hit(x,y).point.z>z);
+    }
+  }
+});
+
 test('a swept lock turns upward without a pinched bend or a broken normal at the texture seam',async()=>{
   const { Vector3 }=await import('three');
   const read=(attribute,index)=>new Vector3().fromBufferAttribute(attribute,index);

@@ -43,6 +43,38 @@ function joinNormals(geo:T.BufferGeometry,cols:number) {
 
 export const signedPower=(n:number,p:number)=>Math.sign(n)*Math.pow(Math.abs(n),p);
 
+// The face map is projected in x/y. Keep the eyes fixed and narrow the
+// jaw only below them. Moving the bottom pole forward rounds the chin in
+// profile without lengthening the face into the collar.
+export function cheeks(detail:boolean) {
+  const geo=grid(detail?112:72,detail?68:44,(u,v)=>{
+    const a=(u-.5)*tau,b=Math.PI*(.5-v),front=Math.cos(a);
+    const y=3+46*signedPower(Math.sin(b),.81);
+    const ring=Math.max(.00001,Math.cos(b));
+    const jaw=T.MathUtils.smoothstep(-y,19,38);
+    const width=53*Math.pow(ring,.58+.58*jaw)*(1-.16*jaw);
+    const taper=1-.25*T.MathUtils.smoothstep(y,-12,10);
+    const x=width*signedPower(Math.sin(a),.88)*taper;
+    const nose=Math.exp(-x*x*.091-(y+25)**2/6);
+    const radius=((Math.abs(x)-21.1)/15.9)**2+((y+17.7)/10.42)**2;
+    const lens=Math.max(0,1-radius)**2;
+    // Let the neck enter the back of the jaw even when she tilts up.
+    const chin=T.MathUtils.smoothstep(-y,29,43);
+    const advance=18*chin;
+    const depth=(42-advance)*Math.pow(ring,.32+.36*chin);
+    const tip=ring*Math.max(0,front)*Math.exp(-x*x/118-(y+38)**2/12);
+    const z=1+advance+depth*signedPower(front,1.25)*taper+
+      (front>0 ? nose*1.91+lens*2.17+tip*1.42 : 0);
+    return new T.Vector3(x,y,z);
+  },true);
+  const {position,uv}=geo.attributes;
+  for(let i=0;i<position.count;i++) {
+    const x=position.getX(i), y=position.getY(i);
+    uv.setXY(i,x/108+.5,position.getZ(i)>0 ? (y+44)/54 : .99);
+  }
+  return geo;
+}
+
 export function loft(rings:Ring[],power=1,sides=32) {
   return grid(sides,rings.length-1,(u,v)=>{
     const [y,w,d,z=0,x=0]=rings[Math.round(v*(rings.length-1))];

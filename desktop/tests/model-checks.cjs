@@ -201,6 +201,16 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await studio.locator('.pet-body[data-renderer="model"]').waitFor();
     await delay(330);
     await snap(page,'model-studio');
+    stage='direct 3D costume changes';
+    for(const costume of ['skadi','skadi-v2']) {
+      const previous=await studio.locator('canvas.pet-model').elementHandle();
+      await page.getByLabel('宠物外观',{exact:true}).selectOption(costume);
+      await page.waitForFunction(old=>!old.isConnected,previous);
+      await previous.dispose();
+      const current=studio.locator('[data-renderer=model] canvas.pet-model');
+      await current.waitFor();
+      assert.ok(await current.evaluate(canvas=>canvas.getContext('webgl2')?.isContextLost()===false));
+    }
     const change=async (slider,v)=>{
       await slider.evaluate((el,v)=>{
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,String(v));

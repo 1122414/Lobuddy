@@ -609,7 +609,8 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
         </>}
       </svg>}
     {!!pose.pat && <span aria-hidden="true" key={pose.pat} className="pat-mark">♥</span>}
-    {model && <canvas ref={canvas} className="pet-model" role="img" aria-label="浊蒂" aria-hidden={!active}
+    {/* The previous costume releases its WebGL context when unmounted. */}
+    {model && <canvas key={classic?'skadi':'skadi-v2'} ref={canvas} className="pet-model" role="img" aria-label="浊蒂" aria-hidden={!active}
       style={{opacity:ready?preferences.opacity ?? 1:0}} />}
     <PetDeskKeyboard {...pose.keyboard} effectsOnly={active} scale={scale}
       isCustom={preferences.sprite==='custom' && Boolean(preferences.image_id)} accentColor={preferences.accent} />
