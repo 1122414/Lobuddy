@@ -18,10 +18,14 @@ export function Composer({
   onSend,
   compact = false,
   projectSlot,
+  onDetailedDraft,
+  lineName,
 }: {
   compact?: boolean;
+  onDetailedDraft?: (detailed: boolean) => void;
+  lineName?: string;
   disabled: boolean;
-  onSend: (text: string, lane: 'foreground' | 'background', imageId?: string) => Promise<void>;
+  onSend: (text: string, lane: 'foreground' | 'background', imageId?: string) => Promise<unknown>;
   projectSlot?: ReactNode;
 }) {
   const [image, setImage] = useState<ImageInfo | null>(null);
@@ -70,6 +74,12 @@ export function Composer({
 
   const tooLong = guide ? text.trim().length > 220 : [...text.trim()].length > 4000;
   const canSend = !tooLong && !disabled && !sending && !imageLoading && (Boolean(text.trim()) || Boolean(image || clipboardImage));
+
+  const detailed = Boolean(image || clipboardImage || imageError || imageLoading || guide || tooLong);
+  useEffect(() => {
+    onDetailedDraft?.(detailed);
+    return () => onDetailedDraft?.(false);
+  }, [detailed, onDetailedDraft]);
 
   const importBlob = async (file: File) => {
     if (guide) return;
@@ -167,7 +177,8 @@ export function Composer({
       <textarea
         aria-label="消息"
         ref={input}
-        placeholder={guide ? '控件名，如 设置 → 导出' : '说点什么…'}
+        placeholder={guide ? '控件名，如 设置 → 导出' : lineName ? `和 ${lineName} 说说话` : '说点什么…'}
+        rows={lineName ? 1 : undefined}
         value={text}
         maxLength={4000}
         onPaste={handlePaste}

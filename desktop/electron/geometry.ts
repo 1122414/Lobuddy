@@ -1,3 +1,5 @@
+import type { QuickLayout } from '../../shared/desktop-api';
+
 export interface Rect { x: number; y: number; width: number; height: number }
 export type PetDockEdge = 'left' | 'right' | null;
 
@@ -108,4 +110,20 @@ export function chatBounds(pet: Rect, displays: Rect[]): Rect {
   const right = { x: pet.x + pet.width - 16, y: pet.y + pet.height - 490, width: 390, height: 490 };
   const fitted = clampWindow(right, displays);
   return fitted.x === right.x ? fitted : clampWindow({ ...right, x: pet.x - 390 + 16 }, displays);
+}
+
+/** The pet's transparent window is larger than its body. Anchor to the body,
+ * keep the input baseline fixed as a reply appears, and stay on its display. */
+export function quickBounds(pet: Rect, displays: Rect[], layout: QuickLayout, scale = 1): Rect {
+  const center = { x: pet.x + pet.width / 2, y: pet.y + pet.height / 2 };
+  const display = displays[pickDisplayIndex(center, displays)]!;
+  if (layout === 'reader') return chatBounds(pet, [display]);
+  const width = 284, height = layout === 'line' ? 40 : 116;
+  const gap = Math.round(64 * scale) + 10;
+  const left = Math.round(center.x) - gap - width;
+  const right = Math.round(center.x) + gap;
+  const x = right + width <= display.x + display.width ||
+    (left < display.x && center.x < display.x + display.width / 2) ? right : left;
+  const y = pet.y + pet.height - 21 - Math.round(84 * scale) - height;
+  return clampWindow({ x, y, width, height }, [display]);
 }

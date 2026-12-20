@@ -7,7 +7,8 @@ export type Health = ResultsByMethod['service.health'];
 export type Focus = ResultsByMethod['focus.get'];
 
 export interface WindowStatus { shortcuts: Record<string, boolean>; petVisible: boolean }
-export type WindowAction = 'chat' | 'manage' | 'hide' | 'pet' | 'drag-start' | 'drag-move' | 'drag-end';
+export type QuickLayout = 'line' | 'reply' | 'reader';
+export type WindowAction = 'whisper' | 'chat' | 'manage' | 'hide' | 'pet' | 'drag-start' | 'drag-move' | 'drag-end';
 export interface PetAtlasHint {
   imageId: string;
   mode: 'auto' | 'single' | 'atlas-8x11' | 'atlas-custom';
@@ -241,6 +242,8 @@ export interface DesktopAPI {
   voicePermission(): Promise<boolean>;
   pickSource(options: Omit<SourceShare, "kind" | "locator" | "text">): Promise<SourceView | null>;
   windowAction(action: WindowAction, handoffToken?: string): Promise<void>;
+  onQuickOpen(listener: (compact: boolean) => void): () => void;
+  fitQuick(layout: QuickLayout): Promise<void>;
   windowStatus(): Promise<WindowStatus>;
   petHitTest(interactive: boolean): Promise<void>;
   petContextMenu(): Promise<void>;

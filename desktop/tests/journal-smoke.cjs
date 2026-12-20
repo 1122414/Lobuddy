@@ -150,6 +150,13 @@ async function surface(app,name) {
     };
     stage = 'report, no conversation';
     let page = await launch();
+    if (process.argv.includes('--pet-desk')) {
+      stage = 'pet desk';
+      await require('./pet-desk-checks.cjs')({app,page,preview,surface,answers});
+      assert.equal(calls.length,1);
+      console.log('PASS isolated pet desk, one local fixture reply');
+      return;
+    }
     await assert.rejects(page.evaluate(()=>window.lobuddy.request('journal.revoke',{},crypto.randomUUID())));
     const scheduled = process.argv.includes('--scheduled');
     if (scheduled) {

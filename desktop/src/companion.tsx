@@ -1056,7 +1056,7 @@ export function PetSurface() {
   }, [state.notice?.notice_id]);
 
   const drag = useRef<{ x: number; y: number; lastX: number; lastY: number; dist: number; moved: boolean } | null>(null);
-  const call = (action: 'chat' | 'manage' | 'drag-start' | 'drag-move' | 'drag-end') => {
+  const call = (action: 'whisper' | 'chat' | 'manage' | 'drag-start' | 'drag-move' | 'drag-end') => {
     void window.lobuddy?.windowAction(action).catch(() => undefined);
   };
 
@@ -1435,12 +1435,12 @@ export function PetSurface() {
             } else {
               clickTimer.current = setTimeout(() => {
                 clickTimer.current = null;
-                call('chat');
+                call('whisper');
               }, 220);
             }
           }}
           onPointerCancel={() => { drag.current = null; setIsDragging(false); call('drag-end'); }}
-          onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') call('chat'); }}
+          onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') call('whisper'); }}
         >
           <PetSprite
             preferences={state.preferences}
@@ -1665,6 +1665,34 @@ export function QuickChat() {
   useEngagement(true);
   const companion = useCompanion();
   const [tab, setTab] = useState<'chat' | 'briefing'>('chat');
+  const [opening, setOpening] = useState<{ line: boolean } | null>(null);
+  const [detailedDraft, setDetailedDraft] = useState(false);
+  const [voiceActive, setVoiceActive] = useState(false);
+  const [sent, setSent] = useState<TurnState>();
+  const turn = sent && sent.session_id === state.selected
+    ? state.tasks.find(task => task.turn_id === sent.turn_id) ?? sent : undefined;
+  const pending = turn && (turn.status === 'queued' || turn.status === 'running');
+  const forced = Boolean(state.approvals.length || state.error || voiceActive || detailedDraft);
+  const line = opening?.line && !forced;
+  const layout = !line ? 'reader' : turn ? 'reply' : 'line';
+  const expand = () => setOpening({ line: false });
+  const hide = () => { void window.lobuddy?.windowAction('hide').catch(() => undefined); };
+
+  useEffect(() => window.lobuddy?.onQuickOpen?.(compact => {
+    setOpening({ line: compact });
+    setTab('chat');
+  }), []);
+  useEffect(() => {
+    if (opening) void window.lobuddy?.fitQuick?.(layout).catch(() => undefined);
+  }, [layout, opening]);
+  useEffect(() => {
+    if (!turn || pending) return;
+    const timeout = setTimeout(() => setSent(undefined), 24_000);
+    return () => clearTimeout(timeout);
+  }, [turn?.turn_id, pending]);
+  useEffect(() => {
+    if (sent && sent.session_id !== state.selected) setSent(undefined);
+  }, [sent, state.selected]);
   const background = state.tasks.filter((task: TurnState) => task.lane === 'background' && ['queued', 'running'].includes(task.status));
 
   useEffect(() => {
@@ -1676,8 +1704,8 @@ export function QuickChat() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && state.approvals.length === 0) {
-        void window.lobuddy?.windowAction('hide').catch(() => undefined);
+      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented && state.approvals.length === 0) {
+        hide();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1685,8 +1713,21 @@ export function QuickChat() {
   }, [state.approvals.length]);
 
   return (
-    <div className="quick-chat">
-      <header>
+    <div className={line ? 'quick-chat quick-line' : 'quick-chat'} data-layout={layout}>
+      {line && turn && (
+        <div className="line-reply" role="status">
+          <button type="button" title="展开阅读" onClick={expand}>
+            <span>{pending ? turn.output_text || '想一想…' : turn.status === 'completed' ? turn.output_text || '查看回复' : turn.status === 'failed' ? '没能完成，查看详情' : '已停下'}</span>
+          </button>
+          {pending ? (
+            <button type="button" aria-label="停止回答" onClick={() => state.cancel(turn.turn_id)}><Icon name="stop" size={14} /></button>
+          ) : (
+            <button type="button" aria-label="收起回复" onClick={() => setSent(undefined)}><Icon name="close" size={14} /></button>
+          )}
+        </div>
+      )}
+      {line && <button type="button" className="line-open" title="展开对话、图片和指路" aria-label="展开对话" onClick={expand}><Icon name="plus" size={18} /></button>}
+      {!line && <header>
         <div className="quick-header-left">
           <h1>{companion.name}</h1>
           <div className="quick-tabs" role="tablist" aria-label="快捷窗口视图">
@@ -1705,6 +1746,9 @@ export function QuickChat() {
               void window.lobuddy?.windowAction('manage');
             }}>配置模型</button>
           )}
+          {!forced && <button type="button" aria-label="收成一行" title="收成一行" onClick={() => { setTab('chat'); setOpening({ line: true }); }}>
+            <Icon name="chevron-left" size={16} />
+          </button>}
           <button type="button" aria-label="展开管理窗口" onClick={() => { void window.lobuddy?.windowAction('manage'); }}>
             <Icon name="expand" size={16} />
           </button>
@@ -1712,11 +1756,10 @@ export function QuickChat() {
             <Icon name="close" size={16} />
           </button>
         </div>
-      </header>
+      </header>}
       {state.error && <div className="error" role="alert">{state.error}</div>}
-      {tab === 'briefing' ? (
-        <QuickBriefing focus={companion.focus} />
-      ) : (
+      {tab === 'briefing' && <QuickBriefing focus={companion.focus} />}
+      {tab === 'chat' && !line && (
         <>
           <Conversation
             sessionId={state.selected}
@@ -1735,16 +1778,24 @@ export function QuickChat() {
               <span>{background.length} 个后台任务进行中</span>
             </div>
           )}
-          <VoiceControls session={state.selected} create={state.create} />
-          <Composer
-            compact
-            key={state.selected}
-            disabled={!state.connected}
-            onSend={state.send}
-            projectSlot={<ProjectSelector inline compact sessionId={state.selected} connected={state.connected} />}
-          />
         </>
       )}
+      <div className="quick-input" hidden={tab !== 'chat'}>
+        <VoiceControls session={state.selected} create={state.create} onActive={setVoiceActive} />
+        <Composer
+          compact
+          key={state.selected}
+          lineName={line ? companion.name : undefined}
+          onDetailedDraft={setDetailedDraft}
+          disabled={!state.connected}
+          onSend={async (...args) => {
+            const submitted = await state.send(...args);
+            if (line) setSent(submitted);
+          }}
+          projectSlot={!line && <ProjectSelector inline compact sessionId={state.selected} connected={state.connected} />}
+        />
+      </div>
+      {line && <button type="button" className="line-close" aria-label="关闭快速聊天" title="收起 · Esc" onClick={hide}><Icon name="close" size={14} /></button>}
       <ApprovalDialog approval={state.approvals[0]} onResolve={state.approve} />
     </div>
   );

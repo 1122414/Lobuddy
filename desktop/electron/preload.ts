@@ -3,7 +3,21 @@ import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJour
 import type { CourtyardView } from '../../shared/courtyard';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
+// The first open can arrive before React mounts, including after a reload.
+let compactQuick: boolean | undefined;
+const quickListeners = new Set<(compact: boolean) => void>();
+ipcRenderer.on('quick:open', (_event, compact: boolean) => {
+  compactQuick = compact;
+  quickListeners.forEach(listener => listener(compact));
+});
+
 const api: DesktopAPI = {
+  onQuickOpen: listener => {
+    quickListeners.add(listener);
+    if (compactQuick !== undefined) listener(compactQuick);
+    return () => { quickListeners.delete(listener); };
+  },
+  fitQuick: layout => ipcRenderer.invoke('quick:fit', layout),
   courtyard: command=>ipcRenderer.invoke('courtyard:command',command),
   onCourtyard: listener=>{
     const handler = (_event:Electron.IpcRendererEvent, view:CourtyardView)=>listener(view);

@@ -259,6 +259,7 @@ app.whenReady().then(async () => {
     if (windows.trusted(event) !== 'quick' || typeof token !== 'string') throw Error('无效的聊天草稿');
     return windows.presence.hasAcceptedHandoff(token) ? windows.presence.consumeHandoff(token) : null;
   });
+  ipcMain.handle('quick:fit', (event, layout: unknown) => windows.fitQuick(event, layout));
   ipcMain.handle('window:status', event => { trusted(event); return windows.status(); });
   ipcMain.handle('pet:hit', (event, interactive: unknown) => windows.hit(event, interactive));
   ipcMain.handle('pet:contextMenu', event => {

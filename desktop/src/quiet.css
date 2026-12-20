@@ -197,3 +197,81 @@
 .work-pause button + button { color: var(--muted); }
 .work-pause button:hover { background: var(--hover); }
 .work-pause button:focus-visible { outline: 2px solid var(--accent); }
+
+/* The native input window is exactly as large as its content. */
+.quick-input:not([hidden]) { display: contents; }
+.quick-chat.quick-line {
+  display: grid;
+  grid-template-columns: 30px minmax(0,1fr) 30px 30px 24px;
+  grid-template-rows: minmax(0,1fr) 38px;
+  align-items: center;
+  column-gap: 2px;
+  padding: 0 6px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
+  border: 1px solid var(--glass-border);
+  box-shadow: inset 0 1px 1px #ffffff12;
+}
+.quick-line:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--glass-border));
+}
+.quick-line .composer, .quick-line .composer-actions { display: contents; }
+.quick-line .composer-left-tools, .quick-line .mode { display: none; }
+.quick-line .composer textarea {
+  grid-area: 2 / 2;
+  height: 30px;
+  min-height: 0;
+  padding: 5px 0;
+  line-height: 20px;
+  font-size: 13px;
+  resize: none;
+  scrollbar-width: none;
+}
+.quick-line :is(.line-open,.line-close,.voice-controls button,.composer-actions button.primary) {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text-secondary);
+}
+.quick-line .line-open { grid-area: 2 / 1; }
+.quick-line .voice-controls {
+  grid-area: 2 / 3;
+  padding: 0;
+  border: 0;
+}
+.quick-line .voice-controls button { background: transparent; font-size: 0; gap: 0; }
+.quick-line .composer-actions button.primary {
+  grid-area: 2 / 4;
+  justify-self: center;
+  margin: 0;
+  color: var(--bg-elevated);
+  background: var(--text);
+}
+.quick-line .line-close { grid-area: 2 / 5; width: 24px; }
+.line-reply {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: start;
+  padding: 6px 0 5px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.line-reply button:first-child {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  height: 60px;
+  text-align: left;
+  justify-content: start;
+  font-size: 13px;
+  line-height: 20px;
+}
+.line-reply span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.line-reply button:last-child { padding: 5px; color: var(--text-secondary); }

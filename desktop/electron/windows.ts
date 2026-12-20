@@ -2,8 +2,8 @@ import { app, BrowserWindow, clipboard, powerMonitor, globalShortcut, Menu, nati
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TaskFocus,TaskResult,TaskSupport,CompanionPreferences } from '../../shared/desktop-protocol';
-import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, WindowAction, WindowStatus } from '../../shared/desktop-api';
-import { clampWindow, chatBounds, resolvePetEdgeDock, type Rect } from './geometry';
+import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, QuickLayout, WindowAction, WindowStatus } from '../../shared/desktop-api';
+import { clampWindow, quickBounds, resolvePetEdgeDock, type Rect } from './geometry';
 import { Courtyard } from './courtyard';
 import type { TaskObserver } from './task-observer';
 import { CompanionPresenceService } from './companion-presence';
@@ -19,6 +19,7 @@ export const windowURL = (surface: Surface) => 'lobuddy://app/index.html' + (sur
 
 export class Windows {
   private windows = new Map<Surface, BrowserWindow>();
+  private quickLayout: QuickLayout = 'reader';
   private tray?: Tray;
   private timer?: ReturnType<typeof setInterval>;
   private refreshing = false;
@@ -242,16 +243,40 @@ export class Windows {
   broadcast(channel: string, value: unknown) {
     for (const window of this.windows.values()) if (!window.isDestroyed()) window.webContents.send(channel, value);
   }
-  show(surface: Surface): BrowserWindow {
+  private positionQuick() {
+    const quick = this.windows.get('quick'), pet = this.windows.get('pet');
+    if (quick && !quick.isDestroyed() && pet && !pet.isDestroyed()) {
+      quick.setBounds(quickBounds(pet.getBounds(), this.areas(), this.quickLayout, this.preferences?.scale));
+    }
+  }
+  fitQuick(event: Electron.IpcMainInvokeEvent, layout: unknown) {
+    if (this.trusted(event) !== 'quick' || (layout !== 'line' && layout !== 'reply' && layout !== 'reader'))
+      throw Error('Invalid quick layout');
+    if (this.quickLayout === layout) return;
+    this.quickLayout = layout;
+    this.positionQuick();
+  }
+  show(surface: Surface, compact = false): BrowserWindow {
+    if (surface === 'quick') {
+      this.quickLayout = compact ? 'line' : 'reader';
+      this.show('pet');
+    }
     let window = this.windows.get(surface);
     if (window) {
       if (surface === 'pet') window.showInactive();
-      else { if (surface === 'quick') window.setBounds(chatBounds(this.show('pet').getBounds(), this.areas())); window.show(); window.focus(); }
+      else {
+        if (surface === 'quick') {
+          this.positionQuick();
+          window.webContents.send('quick:open', compact);
+        }
+        if (compact) window.showInactive();
+        else { window.show(); window.focus(); }
+      }
       return window;
     }
     const manage = surface === 'manage', pet = surface === 'pet';
     const macVibrancy = manage && process.platform === 'darwin';
-    const geometry = pet ? this.petBounds() : surface === 'quick' ? chatBounds(this.show('pet').getBounds(), this.areas()) : { width: 1200, height: 800 };
+    const geometry = pet ? this.petBounds() : surface === 'quick' ? quickBounds(this.windows.get('pet')!.getBounds(), this.areas(), this.quickLayout, this.preferences?.scale) : { width: 1200, height: 800 };
     window = new BrowserWindow({
       title: manage ? 'Lobuddy' : pet ? 'Lobuddy 桌宠' : 'Lobuddy 快速聊天', ...geometry,
       minWidth: manage ? 900 : undefined, minHeight: manage ? 620 : undefined,
@@ -260,6 +285,7 @@ export class Windows {
       vibrancy: macVibrancy ? 'sidebar' : undefined,
       visualEffectState: macVibrancy ? 'active' : undefined,
       titleBarStyle: manage ? 'hiddenInset' : undefined, trafficLightPosition: manage ? { x: 20, y: 18 } : undefined,
+      acceptFirstMouse: surface === 'quick',
       resizable: manage, maximizable: manage, fullscreenable: manage, focusable: !pet,
       skipTaskbar: !manage, alwaysOnTop: !manage, hasShadow: !pet, show: false,
       webPreferences: { preload: join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, webviewTag: false },
@@ -284,12 +310,19 @@ export class Windows {
     window.on('hide', endVoice);
     let loaded = false;
     window.webContents.on('did-start-loading', () => { if (pet) this.petAcceptsOffers = false; if (loaded) { void this.service.denyApprovals(); endVoice(); } });
-    window.webContents.on('did-finish-load', () => { loaded = true; });
+    window.webContents.on('did-finish-load', () => {
+      loaded = true;
+      if (surface === 'quick') owned.webContents.send('quick:open', this.quickLayout !== 'reader');
+    });
     window.webContents.on('render-process-gone', () => { void this.service.denyApprovals(); endVoice(); });
     if (!pet) window.on('focus', () => { void this.service.request('companionship.trigger', { event: 'app_returned' }, crypto.randomUUID()).catch(() => undefined); });
     window.on('close', () => { endVoice(); void this.service.denyApprovals(); if (pet) this.savePosition(); });
     window.on('closed', () => { this.windows.delete(surface); });
-    window.once('ready-to-show', () => { if (pet) { owned.showInactive(); this.emitDockState(); void this.refresh(); } else owned.show(); });
+    window.once('ready-to-show', () => {
+      if (pet) { owned.showInactive(); this.emitDockState(); void this.refresh(); }
+      else if (surface === 'quick' && this.quickLayout !== 'reader') owned.showInactive();
+      else owned.show();
+    });
     if (pet) { window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); window.setIgnoreMouseEvents(true, { forward: true }); }
     void window.loadURL(windowURL(surface));
     return window;
@@ -301,6 +334,14 @@ export class Windows {
   action(event: Electron.IpcMainInvokeEvent, action: WindowAction) {
     const surface = this.trusted(event);
     switch (action) {
+      case 'whisper': {
+        if (surface !== 'pet') throw Error('Only the pet can toggle its input');
+        this.roam.notifyUserInteraction(15_000);
+        const quick = this.windows.get('quick');
+        if (quick?.isVisible() && this.quickLayout !== 'reader') quick.hide();
+        else this.show('quick', true);
+        break;
+      }
       case 'chat': this.roam.notifyUserInteraction(15_000); this.show('quick'); break;
       case 'manage': this.show('manage'); break;
       case 'pet': this.show('pet'); break;
@@ -335,6 +376,7 @@ export class Windows {
             this.emitDockState();
           }
           this.savePosition();
+          this.positionQuick();
           this.roam.notifyUserInteraction(18_000);
         }
         break;
@@ -569,7 +611,7 @@ export class Windows {
     manage.webContents.once('did-finish-load', () => this.show('pet'));
     const icon = nativeImage.createFromPath(join(this.bundle, 'tray.png')).resize({ width: 18, height: 18 });
     this.tray = new Tray(icon); this.tray.setToolTip('Lobuddy'); this.menu();
-    this.tray.on('click', () => this.show('quick'));
+    this.tray.on('click', () => this.show('quick', true));
     void this.syncAppIcons(this.preferences);
     for (const [key, action] of Object.entries({ 'CommandOrControl+Alt+Space': () => this.show('quick'), 'CommandOrControl+Alt+L': () => this.show('manage'), 'CommandOrControl+Alt+F': () => { void this.focusToggle(); } })) this.shortcuts[key] = globalShortcut.register(key, action);
     const reposition = () => {
@@ -585,8 +627,7 @@ export class Windows {
         }
         this.savePosition();
       }
-      const quick = this.windows.get('quick');
-      if (quick && !quick.isDestroyed()) quick.setBounds(clampWindow(quick.getBounds(), this.areas()));
+      this.positionQuick();
     };
     screen.on('display-added', reposition); screen.on('display-removed', reposition); screen.on('display-metrics-changed', reposition);
     this.journal.start();

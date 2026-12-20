@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { clampWindow, chatBounds, resolvePetEdgeDock } = require('../dist-electron/desktop/electron/geometry');
+const { clampWindow, chatBounds, quickBounds, resolvePetEdgeDock } = require('../dist-electron/desktop/electron/geometry');
 
 test('window remains visible on negative-coordinate and removed displays in DIP', () => {
   const areas = [{ x: -1920, y: 0, width: 1920, height: 1080 }, { x: 0, y: 24, width: 1512, height: 900 }];
@@ -60,4 +60,18 @@ test('pet edge docking detects left and right edges on every display and never d
   const resized = resolvePetEdgeDock({ x: 1180, y: 300, width: 340, height: 380 }, displays, { preserveEdge: 'right' });
   assert.equal(resized.edge, 'right');
   assert.equal(resized.bounds.x, 1512 - 340);
+});
+
+test('one-line input stays next to the body and grows upwards on the pet display', () => {
+  const displays = [{x:-1200,y:-500,width:1200,height:900},{x:0,y:28,width:1480,height:872}];
+  for (const area of displays) for (const side of ['left','right']) for (const scale of [0.6,1,1.5]) {
+    const pet = {x:area.x + (side === 'left' ? 0 : area.width-300),y:area.y+250,width:300,height:340};
+    const line = quickBounds(pet,displays,'line',scale);
+    const reply = quickBounds(pet,displays,'reply',scale);
+    assert.deepEqual([line.width,line.height],[284,40]);
+    assert.deepEqual([line.x,line.y+line.height],[reply.x,reply.y+reply.height]);
+    assert.ok(side === 'left' ? line.x > pet.x+150+64*scale : line.x+line.width < pet.x+150-64*scale);
+    for (const bounds of [line,reply,quickBounds(pet,displays,'reader',scale)])
+      assert.deepEqual(bounds,clampWindow(bounds,[area]));
+  }
 });
