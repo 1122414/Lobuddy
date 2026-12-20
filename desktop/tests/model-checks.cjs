@@ -21,22 +21,30 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     const rendering = await pet.locator('.pet-model').evaluate(async canvas=>{
       const gl=canvas.getContext('webgl2');
       const counts=[];
-      let calls=0;
+      let calls=0,triangles=0,peak=0;
       const methods=['clear','drawElements','drawArrays','drawElementsInstanced'];
       const saved=methods.map(key=>gl[key]);
       try {
         methods.forEach((key,i)=>{gl[key]=function(...args){
-          if(key==='clear'){if(calls)counts.push(calls);calls=0;} else calls++;
+          if(key==='clear'){
+            if(calls)counts.push(calls);
+            peak=Math.max(peak,triangles);
+            calls=triangles=0;
+          } else {
+            calls++;
+            if(args[0]===gl.TRIANGLES) triangles+=(key==='drawArrays'?args[2]:args[1])*(args[4]??1)/3;
+          }
           return saved[i].apply(gl,args);
         };});
         await new Promise(resolve=>setTimeout(resolve,1150));
       } finally {
         methods.forEach((key,i)=>{gl[key]=saved[i];});
       }
-      return {frames:counts.length,calls:Math.max(...counts,0)};
+      return {frames:counts.length,calls:Math.max(...counts,0),triangles:peak,glError:gl.getError()};
     });
     console.log('Idle render, 1150 ms',rendering);
     assert.ok(rendering.calls>0 && rendering.calls<48 && rendering.frames>0 && rendering.frames<26);
+    assert.equal(rendering.glError,0);
     await snap(pet,'body3d');
     await pet.mouse.move(105,213);
     await delay(560);
@@ -80,6 +88,8 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
       if (preview) await canvas.screenshot({path:join(preview,name+'.png'),scale:'device'});
     };
     if (preview) {
+      // Neutral gaze and no mid-blink frames on the inspection sheet.
+      await page.emulateMedia({reducedMotion:'reduce'});
       // Isolate a larger version of the same model for shape and contact inspection.
       await studio.locator('.pet-body').evaluate(el=>{
         Object.assign(el.style,{width:'383px',height:'415px',position:'fixed',top:'124px',left:'265px',zIndex:'25'});
@@ -91,11 +101,12 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
       await delay(300);
     }
     await capture('front');
-    for(const angle of [-44,90,178]) {
+    for(const angle of [-44,-90,90,138,178,180]) {
       await change(rotation,angle);
       await capture('turn'+angle);
     }
     await change(rotation,0);
+    if(preview) await page.emulateMedia({reducedMotion:'no-preference'});
     stage='keyboard';
     await button('敲键盘').click();
     const tier=page.getByRole('slider',{name:'键盘等级预览'});

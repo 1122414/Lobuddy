@@ -3,6 +3,7 @@ import type { PetRoamState } from '../../../shared/desktop-api';
 import type { PetActivity } from '../components/PetBody';
 import type { KeyboardInput } from '../petKeyboard';
 import { atlasColors, batchPaintedParts, joint, sculptor } from './sculpt';
+import { contactLight } from './contact';
 import { makeHead } from './head';
 import { makeBody } from './body';
 import { makePastimes } from './pastimes';
@@ -46,7 +47,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   renderer.setClearColor(0,0);
   const scene=new T.Scene();
   const camera=new T.OrthographicCamera(-112,112,109,-109,1,950);
-  camera.position.set(0,139,500);
+  camera.position.set(0,106,500);
   camera.lookAt(0,106,0);
   const key=new T.DirectionalLight('#fff7ef',1.85);
   key.position.set(-180,310,250);
@@ -56,7 +57,9 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   const bounce=new T.DirectionalLight('#ffecdf',.54);
   bounce.position.set(50,-60,100);
   scene.add(fill,key,edge,bounce);
-  const tools=sculptor();
+  const detail=!!canvas.closest('.pet-studio');
+  const contact=contactLight(renderer,camera,detail);
+  const tools=sculptor(detail);
   // Rotate the whole scene around her feet. Hands and props share the same local space.
   const turntable=joint(scene);
   const actor=joint(turntable);
@@ -66,7 +69,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   const type=makeKeyboard(turntable,tools);
   const life=makePastimes(turntable,tools);
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
-  const hands=[new T.Vector3(-30,46,10),new T.Vector3(30,46,10)];
+  const hands=[new T.Vector3(-31,44,6),new T.Vector3(31,44,6)];
   const target=new T.Vector3(),inverse=new T.Quaternion();
   let x=0,y=0,gazeX=0,gazeY=0,hover=false,lastPat=0,patAt=-10;
   let tilt=0,pitch=0,yaw=0,lean=0,lift=0,stride=0,sway=0,drowse=0;
@@ -99,6 +102,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     camera.left=-109*w/h;
     camera.right=-camera.left;
     camera.updateProjectionMatrix();
+    contact.resize(canvas.width,canvas.height);
     restart();
   }
   function restart(){
@@ -140,9 +144,9 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     const nod=calm?0:.022*sin(t*1.68);
     const oldYaw=yaw;
     yaw=damp(yaw,typing?gazeX*.09:look?gazeX*.53:peek?dir*.45:thinking?-.19:gazeX*.23+nod,6.4);
-    pitch=damp(pitch,.03+gazeY*.22+drowse*.42+.12*snuggle+(typing?bob*.023:nod*.4));
+    pitch=damp(pitch,.006+gazeY*.22+drowse*.42+.12*snuggle+(typing?bob*.023:nod*.4));
     tilt=damp(tilt,(hobby?hobby.tilt:look?-.19*gazeX:alert?.11:listening?-.16:thinking?.1:nod)+.08*lift+snuggle*.14-drowse*.17);
-    lean=damp(lean,typing ? 0 : walking?dir*.73:look?gazeX*.19:-.065,7);
+    lean=damp(lean,typing ? 0 : walking?dir*.73:look?gazeX*.19:s.turn===undefined?-.065:0,7);
     sway=damp(sway,(oldYaw-yaw)*5,5);
     const turning=turntable.rotation.y!==(s.turn ?? 0);
     turntable.rotation.y=s.turn ?? 0;
@@ -162,12 +166,12 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     for (let i=0;i<2;i++) {
       const d=i===0?-1:1;
       const step=sin(t*8+PI*i)*stride;
-      legs[i].rotation.set(step*.69-lift*(.32+.12*d*sin(t*6)),d*.09,d*(.07+.14*lift+.1*snuggle));
+      legs[i].rotation.set(step*.69-lift*(.32+.12*d*sin(t*6)),d*.09,d*(.011+.14*lift+.1*snuggle));
       if (typing || hobby?.hands) {
         target.copy(hobby?.hands?.[i] ?? palms[i]).applyQuaternion(inverse.copy(actor.quaternion).invert());
         target.y-=actor.position.y+chest.position.y;
       } else {
-        target.set(d*34,40+breath+5*Math.abs(step),14+step*20);
+        target.set(d*31.2,44.3+breath+5*Math.abs(step),6+step*20);
         if(thinking && i===1) target.set(10,73+breath,31);
         else if(listening || snuggle>.2) target.set(15*d,66+breath+snuggle*3,28);
         else if((alert || s.activity==='speaking') && i===0) target.set(-45+sin(t*9)*4,72+sin(t*5)*4,20);
@@ -176,7 +180,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
       hands[i].lerp(target,calm?1:1-Math.exp(-dt*(typing?37:15)));
       arms[i](hands[i],typing?1:0);
     }
-    renderer.render(scene,camera);
+    contact.render(scene);
     const lively=typing || walking || hover || drag || joy || !quiet || turning;
     const fps=calm ? 5 : lively ? 32 : s.focus || drowse>.95 ? 7 : 13;
     timer=window.setTimeout(()=>{frame=requestAnimationFrame(render);},Math.max(1,1000/fps-9));
@@ -197,6 +201,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     zone.removeEventListener('pointermove',aim);
     zone.removeEventListener('pointerleave',leave);
     disposeScene(scene);
+    contact.dispose();
     renderer.dispose();
     if (!renderer.getContext().isContextLost()) renderer.forceContextLoss();
   },{once:true});
