@@ -42,9 +42,20 @@ function shoes(root:T.Group,d:number,tools:Sculptor) {
   });
   cord(shoe,boot,arch,1.02);
   cord(shoe,'#875660',arch.map(([x,y,z])=>[x,y-.33,z+.9]),.16);
-  cord(shoe,boot,[[7.26*d,5.86,8.21],[5.13*d,7.78,12.38],[3.83*d,7.42,14.58]],1.32);
-  buckle(shoe,tools,5.13*d,7.78,13.56,3.03,2.49,-d*.51);
-  egg(shoe,gold,6.56*d,6.17,11.93,.47,.53,.42);
+  // The strap wraps over the toe. Seat the buckle on the sloping
+  // leather rather than in a vertical plane inside the vamp.
+  const strap:Point[]=[[7.94*d,4.8,8.4],[6.91*d,6.02,13.3],[4.32*d,7.08,15.13],[2.1*d,8.55,12.66]];
+  cord(shoe,boot,strap,1.27);
+  cord(shoe,'#8f6673',strap.map(([x,y,z])=>[x,y+.92,z+.72]),.137);
+  const tab=joint(shoe,d*4.18,7.46,15.68);
+  tab.rotation.set(-.68,d*.38,-d*.46,'YXZ');
+  buckle(tab,tools,0,0,0,3.69,2.9);
+  egg(shoe,gold,6.84*d,6.15,13.71,.56,.56,.53);
+  const topline=Array.from({length:15},(_,i)=>{
+    const a=(i-7)*.17;
+    return [8.51*Math.sign(a)*Math.abs(Math.sin(a))**.7,4.01,4.52+13.04*Math.cos(a)**.7] as Point;
+  });
+  cord(shoe,'#7b4d56',topline,.155);
   return leg;
 }
 
@@ -100,6 +111,14 @@ function sleeve(parent:T.Group,d:number,tools:Sculptor,colors:Palette) {
   cord(lower,red,[[0,-8.93,8.71],[.47*d,-11.93,8.53],[1.22*d,-14.2,7.82]],1.28);
   buckle(lower,tools,.54*d,-11.76,9.32,4.72,3.4,.04*d);
   for(const i of sides) egg(lower,gold,4.42*i,-12,7.33,.44,.44,.45);
+  for(const [y,w,h] of [[-9.78,8.51,8.9],[-14.12,7.57,8.05]]) {
+    const seam=Array.from({length:24},(_,i)=>[w*Math.sin(tau*i/24),y,h*Math.cos(tau*i/24)] as Point);
+    cord(lower,'#e27a70',seam,.127,true);
+  }
+  for(const i of sides) {
+    cord(lower,red,[[2.17*i,-2.95,7.49],[.16*i,-5.98,8.71+i*.19],[-2.15*i,-8.63,8.2]],.38);
+    egg(lower,gold,i*2.1,-3.03,7.61,.54,.51,.39);
+  }
   const down=new T.Vector3(0,-1,0),elbow=new T.Vector3(),axis=new T.Vector3(),wrist=new T.Vector3();
   function align(part:T.Group,start:T.Vector3,end:T.Vector3) {
     axis.subVectors(end,start);

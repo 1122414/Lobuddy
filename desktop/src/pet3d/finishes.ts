@@ -62,7 +62,9 @@ export function studioPaint() {
       }
       float threadDust(vec2 p) {
         float level=1.-smoothstep(.38,1.24,length(fwidth(p)));
-        return level*(hash(floor(p))-.5);
+        vec2 i=floor(p), f=smoothstep(vec2(.12),vec2(.88),fract(p));
+        return level*(mix(mix(hash(i),hash(i+vec2(1,0)),f.x),
+                          mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y)-.5);
       }
       // A pair of broad rectangular lights and the dark floor reflected
       // in the metal. The orthographic lens has a constant view vector.
@@ -90,18 +92,21 @@ export function studioPaint() {
           // Longitudinal highlight lobes on each curved lock. The strand
           // axis is the constant-u direction on the swept surface.
           vec3 strand=normalize(fiber+vec3(0.,1.e-7,0.));
-          float u=flow.x+.009*sin(flow.x*38.+flow.y*3.)+.006*cos(flow.x*65.-flow.y*3.5);
+          float u=flow.x+.006*sin(flow.x*37.699+flow.y*3.)+.004*cos(flow.x*62.832-flow.y*3.5);
+          // Offset the narrow glints where a lock starts to curl, and
+          // give adjacent fibres slightly different shades of silk.
+          float split=thread(u*31.+.071*sin(flow.y*14.))*.6+thread(u*56.+.19*flow.y)*.4;
           float fibers=thread(u*47.)*.38+thread(u*81.)*.29+thread(u*23.)*.33;
           float strands=thread(u*122.+.27*cos(48.*u))*.68+thread(u*166.)*.32;
           float groove=thread(u*9.)*.5+thread(u*13.)*.25+thread(u*6.)*.25;
-          float a=dot(strand,halfKey)+(.13+.037*groove+.045*fibers)*dot(N,halfKey);
+          float a=dot(strand,halfKey)+(.121+.033*groove+.049*fibers+.035*split)*dot(N,halfKey);
           float b=dot(strand,halfStrip)-.22*dot(N,halfStrip);
           float band=exp(-a*a*41.)*gloss(N,halfKey,3.);
           float cold=exp(-b*b*21.)*gloss(N,halfStrip,5.);
           float tips=smoothstep(.53,1.,flow.y);
           vec3 root=mix(vec3(.46,.33,.55),vec3(1.),smoothstep(.0,.56,flow.y));
-          c*=root*(.928+fibers*.096+groove*.07+strands*.14);
-          c+=white*(band*(.385+.153*fibers+.084*strands)+.079*glint+.068*tips)
+          c*=root*(.953+fibers*.091+groove*.059+strands*.15+split*.062);
+          c+=white*(band*(.405+.175*fibers+.11*strands+.062*split)+.084*glint+.065*tips)
             +lilac*(cold*.24+edge*.085)+vec3(.139,.072,.114)*pow(1.-face,1.8);
           c+=white*(.22+.076*fibers)*pow(1.-face,2.3);
           fresnel=.15;
@@ -110,18 +115,23 @@ export function studioPaint() {
           // length of the nap instead. Both patterns turn with the mesh.
           bool cap=surface==8.;
           vec2 p=flow*(cap?vec2(350.,72.):vec2(66.,58.));
-          float dust=threadDust(1.96*p);
-          float yarn=twill(p+vec2(.4,.3)*sin(p.yx*.82));
+          float dust=threadDust(1.32*p);
+          float yarn=twill(p+vec2(.26,.14)*sin(p.yx*.82));
           float pile=thread(p.x*1.05+.22*sin(.64*p.y+floor(p.x*.27)));
-          float relief=(cap?yarn:mix(pile,yarn,.42))+.72*dust;
+          float relief=(cap?yarn:mix(pile,yarn,.42))+.8*dust;
           if(cap) {
             vec2 bias=vec2(p.x+p.y,p.y-p.x);
-            float seams=max(thread(.076*bias.x),thread(.076*bias.y));
-            float diamond=smoothstep(.895,1.,seams);
-            c*=1.+.075*diamond+.21*relief;
-            c+=gloss(N,halfKey,9.)*(.066+.082*relief)*white;
+            vec2 tile=bias*.07142857;
+            float seams=max(thread(tile.x),thread(tile.y));
+            float diamond=smoothstep(.83,1.,seams);
+            float facing=smoothstep(.79,.94,max(thread(tile.x+.041),thread(tile.y+.041)));
+            float braid=thread(.42*p.x-.2*p.y)*thread(.41*p.y+.21*p.x);
+            float weave=.82*relief+.43*braid;
+            c*=.968+.19*diamond-.102*facing+.31*weave;
+            c+=gloss(N,halfKey,9.)*(.107+.088*weave)*white;
+            c+=.021*(.45+weave)*vec3(.68,1.,.95);
           } else {
-            c*=1.+.23*relief;
+            c*=1.+.39*relief;
             c+=gloss(N,halfKey,13.)*(.072+.047*relief)*vec3(1.,.81,1.);
           }
           c+=lilac*(gloss(N,halfStrip,21.)*.108+.014*relief+.077*edge);

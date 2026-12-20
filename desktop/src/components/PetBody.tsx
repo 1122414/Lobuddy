@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CompanionPreferences } from '../../../shared/desktop-protocol';
 import type { PetRoamState, PetTypingIntensity } from '../../../shared/desktop-api';
 import { KEYBOARD_KEYS, keyAccent, keyboardPose, type KeyboardInput } from '../petKeyboard';
@@ -42,6 +42,8 @@ export function PetDeskKeyboard(input: KeyboardInput & {
   effectsOnly?: boolean;
 }) {
   const { active, intensity, tier, pulseId, isCustom = false, accentColor, scale = 1, effectsOnly } = input;
+  const edgeId=useId();
+  const faceId=useId();
   if (!active) return null;
   const { activeKeySet, leftTargetKey, rightTargetKey, spacePressed, popKey } = keyboardPose(input);
   // Short chibi forearms emerging naturally from her real white sleeves right at the desk edge (49, 117.5) & (88, 117.5).
@@ -98,6 +100,8 @@ export function PetDeskKeyboard(input: KeyboardInput & {
 
   // Floating live keycap badge when real key info is active (shows exact pressed key without covering her face)
   const popX = popKey?.side === 'right' ? 124 : 18;
+  const popWidth = popKey && popKey.label.length > 2 ? 30 : 20;
+  const dark = tier >= 3;
 
   return (
     <div
@@ -293,19 +297,28 @@ export function PetDeskKeyboard(input: KeyboardInput & {
 
         </g>}
 
+        {effectsOnly && <defs>
+          <linearGradient id={edgeId} x2="100%" y2="65%">
+            <stop stopColor={tier===4?'#ffe9a2':tier===3?'#54adff':'#b3f6ff'}/>
+            <stop offset=".38" stopColor={tier===4?'#ad662c':tier===3?'#cf89ff':'#6a99b5'}/>
+            <stop offset=".75" stopColor={tier===4?'#ffeda7':tier===3?'#ff7aae':'#e4fdff'}/>
+            <stop offset="1" stopColor={tier===4?'#d5984a':tier===3?'#60f9c9':'#749ba8'}/>
+          </linearGradient>
+          <linearGradient id={faceId} x2="0" y2="100%">
+            <stop stopColor={dark?'#383c4e':'#fff'}/>
+            <stop offset=".82" stopColor={dark?'#191826':'#d9e1ee'}/>
+            <stop offset="1" stopColor={dark?'#212539':'#f4f8fc'}/>
+          </linearGradient>
+        </defs>}
         {/* Live floating keycap pop badge showing exact pressed key in real time */}
         {popKey && (
           <g key={`pop-${popKey.code}-${pulseId}`} className="pet-kb-keypop">
-            <rect
-              x={popX - (popKey.label.length > 2 ? 15 : 10)}
-              y="100"
-              width={popKey.label.length > 2 ? 30 : 20}
-              height="14"
-              rx="4"
-              fill="#0f172a"
-              stroke={tier >= 4 ? '#fbbf24' : '#38bdf8'}
-              strokeWidth="1.3"
-            />
+            {effectsOnly && <rect x={popX-popWidth/2} y="100" width={popWidth} height="15.7"
+              rx="3.9" fill={'url(#'+edgeId+')'} stroke="#241c2c" strokeWidth=".42"/>}
+            <rect x={popX-popWidth/2} y="100" width={popWidth} height="14" rx="4"
+              fill={effectsOnly?'url(#'+faceId+')':'#0f172a'}
+              stroke={effectsOnly?'url(#'+edgeId+')':tier>=4?'#fbbf24':'#38bdf8'}
+              strokeWidth={effectsOnly?'.75':'1.3'}/>
             <text
               x={popX}
               y="109.6"
@@ -313,7 +326,7 @@ export function PetDeskKeyboard(input: KeyboardInput & {
               fontSize={popKey.label.length > 2 ? '6.6' : '8'}
               fontWeight="700"
               fontFamily="ui-monospace, SFMono-Regular, Menlo, sans-serif"
-              fill="#f8fafc"
+              fill={effectsOnly?(dark?'#fff2d9':'#252134'):'#f8fafc'}
             >
               {popKey.label}
             </text>
@@ -325,7 +338,10 @@ export function PetDeskKeyboard(input: KeyboardInput & {
           <g className="pet-kb-sparks">
             <path d="M4 111 L5.3 108 L6.6 111 L9.6 112.3 L6.6 113.6 L5.3 116.6 L4 113.6 L1 112.3 Z" fill={tier >= 4 ? '#fbbf24' : '#c084fc'} className="pet-kb-spark-1" />
             <path d="M135 109 L136 106.8 L137 109 L139.2 110 L137 111 L136 113.2 L135 111 L132.8 110 Z" fill={tier >= 4 ? '#fde047' : '#38bdf8'} className="pet-kb-spark-2" />
-            <circle cx="72" cy="101" r="1.7" fill={intensity === 'fever' ? '#fb923c' : '#f472b6'} className="pet-kb-spark-3" />
+            {effectsOnly ?
+              <path d="M144 114 Q144.5 117.6 147 118 Q144.5 118.4 144 122 Q143.5 118.4 141 118 Q143.5 117.6 144 114"
+                fill={intensity==='fever'?'#ffbf65':'#fb83c1'} className="pet-kb-spark-3"/> :
+              <circle cx="72" cy="101" r="1.7" fill={intensity === 'fever' ? '#fb923c' : '#f472b6'} className="pet-kb-spark-3" />}
           </g>
         )}
       </svg>

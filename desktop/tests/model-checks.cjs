@@ -39,6 +39,39 @@ async function depressedKeys(pet) {
   return KEYBOARD_KEYS.filter((_,i)=>offsets[i]<-.1).map(k=>k.code);
 }
 
+// The top of the canvas can sit outside the visible dialog. Measure real
+// opaque pixels before the compositor clips them, across multiple strikes.
+async function galleryClearance(model) {
+  return model.evaluate(async canvas=>{
+    const gl=canvas.getContext('webgl2');
+    const draw=gl.drawElements;
+    const frame=canvas.closest('.appearance-preview').getBoundingClientRect();
+    const rect=canvas.getBoundingClientRect(),scale=canvas.height/rect.height;
+    const height=Math.ceil(.18*canvas.height);
+    const band=new Uint8Array(canvas.width*height*4);
+    const frames=[];
+    let timer;
+    try {
+      return await new Promise((resolve,reject)=>{
+        timer=setTimeout(()=>reject(new Error('Missing gallery frames')),5000);
+        gl.drawElements=function(...args) {
+          draw.apply(gl,args);
+          if(gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING)!==null) return;
+          gl.readPixels(0,canvas.height-height,canvas.width,height,gl.RGBA,gl.UNSIGNED_BYTE,band);
+          let i=band.length-1;
+          while(i>=0 && band[i]<127) i-=4;
+          const rows=height-1-Math.floor(i/(4*canvas.width));
+          frames.push(i<0 ? -1 : Math.floor(rect.top+rows/scale-frame.top));
+          if(frames.length===12) resolve(Math.min(...frames));
+        };
+      });
+    } finally {
+      clearTimeout(timer);
+      gl.drawElements=draw;
+    }
+  });
+}
+
 module.exports = async function checkModel({app,page,preview,surface,root}) {
   const pet=await surface(app,'pet');
   const errors=[];
@@ -100,6 +133,12 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await pet.locator('.pet-kb-keypop').getByText('L',{exact:true}).waitFor();
     await delay(260);
     await snap(pet,'typing3d');
+    const glint=await pet.locator('.pet-kb-spark-3').boundingBox();
+    const desk=await pet.locator('.pet-keyboard-prop').boundingBox();
+    assert.ok(glint.x>desk.x+.84*desk.width,'the extra 3D spark clears the brooch');
+    assert.ok(await pet.locator('.pet-kb-keypop').evaluate(g=>
+      Array.from(g.querySelectorAll('rect'),r=>r.getAttribute('fill')).every(fill=>
+        fill.startsWith('url(#') && document.getElementById(fill.slice(5,-1)) instanceof SVGLinearGradientElement)));
     assert.deepEqual(await depressedKeys(pet),['A','L']);
     await pulse({...keys,keyDetailAccess:false,pulseId:22});
     await pet.locator('.pet-kb-keypop').waitFor({state:'detached'});
@@ -162,7 +201,27 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await page.mouse.down();
     await page.mouse.move(frame.x+frame.width/2+45,frame.y+frame.height/2,{steps:5});
     await page.mouse.up();
+    // Read the centre before the browser presents the resized canvas.
+    // Waiting for the next animation frame would miss a one-frame flash.
+    const resize=await model.evaluateHandle(canvas=>({
+      painted:new Promise(resolve=>{
+        const gl=canvas.getContext('webgl2');
+        const observer=new MutationObserver(()=>{
+          observer.disconnect();
+          clearTimeout(timer);
+          const pixel=new Uint8Array(4);
+          gl.readPixels(canvas.width>>1,canvas.height>>1,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
+          resolve(pixel[3]);
+        });
+        const timer=setTimeout(()=>{observer.disconnect();resolve(-1);},3000);
+        observer.observe(canvas,{attributes:true,attributeFilter:['width','height']});
+      }),
+    }));
     await button('查看全身').click();
+    const opacity=await resize.evaluate(handle=>handle.painted);
+    await resize.dispose();
+    console.log('Full-body first frame, centre alpha',opacity);
+    assert.equal(opacity,255,'no blank frame when leaving the keyboard close-up');
     await gallery.locator('.pet-kb-tier-4').waitFor();
     await button('敲键盘').click();
     assert.equal(await rotation.inputValue(),'-39');
@@ -170,6 +229,9 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await button('敲键盘').click();
     await delay(455);
     await snap(page,'gallery-typing');
+    const margin=await galleryClearance(model);
+    console.log('Fin clearance in typing preview, CSS pixels',margin);
+    assert.ok(margin>=6,'the fin must stay within the visible gallery throughout the typing motion');
     if(preview) {
       const b=frame;
       let last=0;

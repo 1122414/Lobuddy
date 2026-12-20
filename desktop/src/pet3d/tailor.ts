@@ -51,13 +51,21 @@ function skirt(cape:T.Group,{mesh,cord,egg}:Sculptor,d:number,coat:Paint) {
   cord(cape,'#5e1a2d',across(1,0),.39);
   cord(cape,'#f67b7d',across(.893,.5),.16);
   const pocket=(u:number,v:number,r:number)=>surface(.086+u*.185,.284+v*.424+.03*u,r);
-  mesh(cape,red,grid(8,8,(u,v)=>pocket(u,v,1.19)));
-  mesh(cape,coat,grid(8,4,(u,v)=>pocket(u,v*.275,1.92)));
-  for(const v of [.276,.983]) cord(cape,boot,Array.from({length:9},
-    (_,i)=>pocket(i/8,v,v<.3?2:1.26).toArray() as Point),.35);
-  for(const u of [0,1]) cord(cape,boot,Array.from({length:7},
-    (_,i)=>pocket(u,i/6,1.34).toArray() as Point),.27);
-  egg(cape,gold,...pocket(.53,.16,2.21).toArray() as Point,.64,.64,.63);
+  const flap=(u:number)=>.235+.093*(1-Math.abs(2*u-1));
+  const lower=(u:number,v:number)=>pocket(u,v,1.17+.43*Math.sin(u*Math.PI)*Math.sin(v*Math.PI));
+  const upper=(u:number,v:number)=>pocket(u,v*flap(u),1.93+.34*Math.sin(v*Math.PI));
+  mesh(cape,red,grid(10,8,lower));
+  mesh(cape,coat,grid(10,5,upper));
+  for(const cloth of [lower,upper]) {
+    for(const u of [0,1]) cord(cape,boot,Array.from({length:7},
+      (_,i)=>cloth(u,i/6).toArray() as Point),.25);
+    cord(cape,boot,Array.from({length:11},(_,i)=>cloth(i/10,1).toArray() as Point),.31);
+    cord(cape,'#e56c77',Array.from({length:11},
+      (_,i)=>cloth(.06+.088*i,cloth===lower?.934:.82).toArray() as Point),.115);
+  }
+  mesh(cape,boot,grid(5,8,(u,v)=>pocket(.4+.2*u,.184+.59*v,2.29-.51*v)));
+  egg(cape,gold,...pocket(.5,.25,2.36).toArray() as Point,.59,.59,.58);
+  egg(cape,gold,...pocket(.5,.68,1.99).toArray() as Point,.42,.42,.44);
 }
 
 export function dress(root:T.Group,tools:Sculptor,colors:Palette) {
@@ -97,7 +105,9 @@ export function dress(root:T.Group,tools:Sculptor,colors:Palette) {
     cord(chest,'#b5999e',[[2.21*d,74.9,15.62],[.92*d,72.64,15.62],[0,69.49,15.62]],.17);
     for(const [x,y,z] of [[11.83,66.71,15.85],[15,71.89,15.09],[6.4,59.88,14.32],[6.39,57.7,14.41]])
       egg(chest,gold,x*d,y,z,.64,.63,.54);
-    buckle(chest,tools,6.36*d,56.39,14.76,1.7,1.92);
+    cord(chest,'#744758',[[5.9*d,62.42,14.37],[5.48*d,56,14.32],[6.24*d,50.1,14.06]],.16);
+    cord(chest,'#dba9ab',[[1*d,51.62,13.38],[1*d,49.1,13.38],[1*d,45.42,13.19]],.11);
+    buckle(chest,tools,6.36*d,56.52,14.76,1.68,1.73);
     const strap=box(chest,red,14.52*d,52.53,14.12,6.8,3.64,1.79,.49);
     strap.rotation.z=.24*d;
     buckle(chest,tools,13.84*d,52.66,15.07,3.4,3,.23*d);
@@ -110,8 +120,10 @@ export function dress(root:T.Group,tools:Sculptor,colors:Palette) {
   buckle(chest,tools,0,53.74,16.03,3.97,2.8);
   for(const y of [50,47.9,45.8]) egg(chest,gold,0,y,13.56,.49,.46,.45);
   egg(chest,gold,0,67.83,16.75,3.35,2.88,1.94);
-  egg(chest,enamel('#9e062d'),0,67.86,17.36,2.73,2.32,1.98);
-  egg(chest,'#fff4e1',-.91,68.74,19.11,.34,.23,.21);
+  egg(chest,enamel('#740425'),0,67.86,17.42,2.73,2.32,1.98);
+  egg(chest,enamel('#e02434'),0,66.99,18.22,2.2,1.41,1.02);
+  egg(chest,'#fff4e1',-.91,68.74,19.21,.4,.24,.21);
+  egg(chest,'#ffe2ad',1.32,66.8,18.97,.32,.18,.21);
   // Bend the sewn pieces, including the edges and hardware, around the
   // same ellipsoidal rib cage. Curving only the fabric floats the clasps.
   for(const part of chest.children) {

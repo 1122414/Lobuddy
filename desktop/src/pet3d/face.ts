@@ -57,6 +57,11 @@ function rubyIris(iris:string) {
   wash(0,-.5,4.9,6,'#7d0118b0');
   oval(0,-.63,1.52,3.05,'#590a22');
   oval(0,-1,1.27,2.52,'#36081b');
+  const reflection=c.createLinearGradient(-9,0,9,0);
+  reflection.addColorStop(0,'#e5dcff00');
+  reflection.addColorStop(.46,'#ffe8f34d');
+  reflection.addColorStop(1,'#fff1fa00');
+  oval(0,-5.65,9.31,1.32,reflection,-.058);
   oval(0,-4.53,.91,1.14,'#fff8f3');
   wash(0,-4.5,2.3,2.5,'#ff888041');
   for(const d of sides) {
@@ -75,9 +80,12 @@ function cheeks(detail:boolean) {
     const r=Math.pow(Math.max(.00001,Math.cos(b)),.58);
     const taper=1-.25*T.MathUtils.smoothstep(y,-12,10);
     const x=53*r*signedPower(Math.sin(a),.88)*taper;
-    const nose=Math.exp(-x*x*.12-(y+25)**2/5);
+    const nose=Math.exp(-x*x*.091-(y+25)**2/6);
+    // Round the lens into the cheek without a hard edge on the eyelids.
+    const radius=((Math.abs(x)-21.1)/15.9)**2+((y+17.7)/10.42)**2;
+    const lens=Math.max(0,1-radius)**2;
     const cheekDepth=Math.pow(Math.max(.00001,Math.cos(b)),.32);
-    const z=1+42*cheekDepth*signedPower(Math.cos(a),1.25)*taper+(Math.cos(a)>0 ? nose*1.65 : 0);
+    const z=1+42*cheekDepth*signedPower(Math.cos(a),1.25)*taper+(Math.cos(a)>0 ? nose*1.91+lens*2.17 : 0);
     return new T.Vector3(x,y,z);
   },true);
   const {position,uv}=geo.attributes;
@@ -150,7 +158,11 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris}:Palette) {
         shade.addColorStop(0,'#2d081b99');shade.addColorStop(1,'#3d011000');
         c.fillStyle=shade;
         c.fillRect(-14,-11,34,24);
-        if(open>.88) oval(gx,gy-4.5,.72,.96,'#fff8f3');
+        if(open>.88) {
+          oval(gx,gy-4.5,.72,.96,'#fff8f3');
+          oval(-5.89+gx*.43,gy-3.71,.42,.27,'#fff0e9ca');
+          wash(gx,gy-4.5,1.71,1.69,'#ffffff64');
+        }
         c.restore();
         line('M-6.5 7.52 Q1 8.42 6.6 7.83','#cf4f61ad',.38);
         wash(-1,8.3,9,2.1,'#ff898339');

@@ -94,6 +94,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     cancelAnimationFrame(frame);
     previous=0;
   };
+  const size=new T.Vector2();
   const observer=new ResizeObserver(resize);
   let shown=true,inspect=false,seated=false;
   const visible=new IntersectionObserver(entries=>{
@@ -102,18 +103,26 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   });
   function resize(){
     const w=canvas.clientWidth,h=canvas.clientHeight;
-    if (!w || !h) return;
-    renderer.setPixelRatio(Math.min(2,window.devicePixelRatio,2304/w,1728/h));
-    renderer.setSize(w,h,false);
+    if (!w || !h || signal.aborted) return;
+    const ratio=Math.min(2,window.devicePixelRatio,2304/w,1728/h);
+    if(size.x===w && size.y===h && renderer.getPixelRatio()===ratio) return;
+    size.set(w,h);
+    renderer.setDrawingBufferSize(w,h,ratio);
     frameCamera(w,h);
-    restart();
+    // Assigning either canvas dimension clears it. ResizeObserver runs
+    // after rAF, so waiting for the next callback would paint an empty frame.
+    stop();
+    render(performance.now());
   }
   function frameCamera(w:number,h:number) {
     if(!w || !h) return;
     const side=Math.abs(Math.sin(turntable.rotation.y));
     // The high fin is on the left and moves up fastest when turning
     // away from it. Add headroom without losing the near desk corner.
-    const lift=seated?17*Math.max(0,-Math.sin(turntable.rotation.y))*Math.max(0,Math.cos(turntable.rotation.y)):0;
+    const diagonal=Math.max(0,-Math.sin(turntable.rotation.y))*Math.max(0,Math.cos(turntable.rotation.y));
+    // A keystroke lifts the fin above its resting silhouette. Raising
+    // both centre and half-height keeps the desk's bottom edge fixed.
+    const lift=seated?5.3+17*diagonal:0;
     camera.position.y=inspect?26.9:106-(seated?side*5:0)+lift;
     camera.top=inspect?Math.max(54+side*26,113*h/w) : 109+(seated?side*19:0)+lift;
     camera.bottom=-camera.top;

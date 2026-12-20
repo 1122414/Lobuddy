@@ -200,7 +200,9 @@
   color: var(--text-secondary);
   font-size: 11px;
 }
-.pet-body[data-renderer="model"] .pet-kb-keypop { translate: 0 -4px; }
+.pet-body[data-renderer="model"] .pet-keyboard-prop svg { overflow: visible; }
+.pet-body[data-renderer="model"] .pet-kb-keypop { translate: 0 -4px; transform-box: fill-box; }
+.pet-body[data-renderer="model"] .pet-kb-sparks > * { transform-box: fill-box; }
 .pet-stage:has(.pet-quick-strip) + .pet-label { visibility: hidden; }
 .pet-body:has(.pet-kb-tier-4) .pet-model { filter: drop-shadow(0 3px 6px #f6ac3c86); }
 .pet-body:has(.pet-kb-tier-3) .pet-model { filter: drop-shadow(0 3px 5px #9278e980); }

@@ -79,6 +79,7 @@ function brim(head:T.Group,{mesh,cord}:Sculptor,color:string) {
   mesh(head,cloth(color),grid(80,5,(u,v)=>cap((u-.5)*tau,.129-v*.147,.25+.58*Math.sin(v*Math.PI)),true));
   cord(head,piping,ring(-.03,0),1.12,true);
   cord(head,'#76c3be',ring(.005,.68),.47,true);
+  cord(head,'#2e3242',ring(.098,.67),.29,true);
   cord(head,'#20525f',ring(.127,.12),.32,true);
   for(const d of sides) {
     const panel=Array.from({length:23},(_,i)=>toPoint(cap(d*1.56,.14+1.39*i/22,.03)));
@@ -86,21 +87,30 @@ function brim(head:T.Group,{mesh,cord}:Sculptor,color:string) {
   }
   // Use very small tubular segments rather than a separate object or
   // transparency layer per stitch.
-  for(const [row,offset,count] of [[.044,.99,93],[.151,.125,78]] as const) {
+  for(const [row,offset,count] of [[.044,.99,93],[.151,.25,78]] as const) {
     const step=tau/count;
     for(let i=0;i<count;i++){
       const a=cap(i*step,row,offset),b=cap((i+.64)*step,row,offset);
-      mesh(head,row<.1?'#c2e1d3':'#488d94',new T.TubeGeometry(new T.LineCurve3(a,b),1,.156,5));
+      mesh(head,row<.1?'#ecd8bb':'#195867',new T.TubeGeometry(new T.LineCurve3(a,b),1,.192,5));
     }
   }
 }
 
-function lacing(head:T.Group,{mesh,cord}:Sculptor) {
+function lacing(head:T.Group,{mesh,cord}:Sculptor,rear=false) {
+  // Both gussets follow the same brim, including its slope. The back
+  // catches a different light, so project in hat space before batching.
+  const angle=(t:number)=>rear?Math.PI-t:t;
+  const place=(t:number,h:number,bias:number)=>cap(angle(t),h,bias);
+  const normal=(t:number,h:number)=>{
+    const p=place(t,h,0);
+    const axis=place(t+.001,h,0).sub(p),up=place(t,h+.001,0).sub(p);
+    return axis.cross(up).normalize().multiplyScalar(rear?-1:1);
+  };
   const lace=leather('#35232f');
   const holes=[[.29,.275],[.264,.039],[.597,.276],[.494,.038],[.862,.257],[.777,.039],[1.095,.028]];
   const knots=holes.map(([t,h],i)=>{
-    const p=cap(t,h,1.08);
-    const direction=new T.Vector3(Math.sin(t)+.32*h,h,Math.cos(t)).normalize();
+    const p=place(t,h,1.14);
+    const direction=normal(t,h);
     const size=i===0 ? 2.54:2.03;
     const ring=mesh(head,bronze,new T.TorusGeometry(size,.46,7,20),...toPoint(p));
     const hole=mesh(head,lace,new T.CircleGeometry(size,18),...toPoint(p));
@@ -110,25 +120,32 @@ function lacing(head:T.Group,{mesh,cord}:Sculptor) {
   });
   for(const [i,j] of [[0,2],[1,0],[0,3],[3,2],[2,5],[5,4],[4,6]]) {
     const a=holes[i],b=holes[j];
-    const mid=cap((a[0]+b[0])/2,(a[1]+b[1])/2,2.67);
+    const mid=place((a[0]+b[0])/2,(a[1]+b[1])/2,2.67);
     cord(head,lace,[knots[i],toPoint(mid),knots[j]],i===0&&j===2?.58:1.15);
   }
   for(const i of [1,3,5,6]) {
     const a=holes[i][0];
-    cord(head,lace,[knots[i],toPoint(cap(a-.015,-.029,1.79)),toPoint(cap(a-.04,-.082,-.43)),
-      toPoint(cap(a-.042,-.04,-3.33))],1.08);
+    cord(head,lace,[knots[i],toPoint(place(a-.015,-.029,1.79)),toPoint(place(a-.04,-.082,-.43)),
+      toPoint(place(a-.042,-.04,-3.33))],1.08);
   }
   const gems=[[.61,.65],[.975,.51]];
   for(const [t,h] of gems) {
-    const p=cap(t,h,1.42);
+    const p=place(t,h,1.29);
+    const axis=normal(t,h);
     const gem=mesh(head,enamel('#ffe6d8'),new T.OctahedronGeometry(1),...toPoint(p));
-    gem.rotation.set(-.19,t*.72,.085,'YXZ');
+    const tangent=new T.Vector3(0,1,0).cross(axis).normalize();
+    const basis=new T.Matrix4().makeBasis(tangent,axis.clone().cross(tangent),axis);
+    gem.quaternion.setFromRotationMatrix(basis);
     gem.scale.set(6.26,8.8,3.46);
-    const bezel=mesh(head,bronze,new T.OctahedronGeometry(1),...toPoint(cap(t,h,.68)));
+    const bezel=mesh(head,bronze,new T.OctahedronGeometry(1),...toPoint(place(t,h,.78)));
     bezel.scale.set(6.69,9.14,3.07);
     bezel.rotation.copy(gem.rotation);
   }
-  cord(head,lace,[knots[0],toPoint(cap(.43,.44,.68)),toPoint(cap(.71,.472,.68)),toPoint(cap(.97,.44,.68))],.32);
+  const gusset=Array.from({length:21},(_,i)=>{
+    const f=i/20;
+    return toPoint(place(.29+f*(Math.PI/2-.29),.275+.135*Math.sin(Math.PI*f)-.097*f,.12));
+  });
+  cord(head,'#205563',gusset,.21);
 }
 
 function fins(head:T.Group,{mesh,cord}:Sculptor,color:string) {
@@ -168,6 +185,7 @@ export function makeHat(head:T.Group,tools:Sculptor,{hat}:Palette) {
   const tail=fins(head,tools,color);
   brim(head,tools,color);
   lacing(head,tools);
+  lacing(head,tools,true);
   crownStar(head,tools);
   return tail;
 }
