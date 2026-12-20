@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AtmosphereId, ChatSession, CompanionPreferences, UsageToday } from '../../../shared/desktop-protocol';
+import { House, Layers3 } from 'lucide-react';
+import type { ChatSession, CompanionPreferences, UsageToday } from '../../../shared/desktop-protocol';
 import { request } from '../api';
-import { activeAtmosphere, ATMOSPHERE_THEMES, readUiThemePrefs, subscribeUiPrefs, writeUiThemePrefs } from '../theme';
+import { activeAtmosphere, readUiThemePrefs, subscribeUiPrefs } from '../theme';
 import { CompanionAvatar } from './CompanionAvatar';
 import { Icon, type IconName } from './Icon';
 import type { Page } from './KnowledgePanel';
@@ -17,11 +18,12 @@ export function pageToSpace(page: Page): SpaceId {
   return 'settings';
 }
 
-const primarySpaces: Array<{ id: Exclude<SpaceId, 'settings'>; defaultPage: Page; label: string; icon: IconName }> = [
+const primarySpaces: Array<{ id: Exclude<SpaceId, 'settings'>|'inbox'; defaultPage: Page; label: string; hint?: string; icon: IconName }> = [
   { id: 'chat', defaultPage: 'chat', label: '对话', icon: 'chat' },
-  { id: 'briefing', defaultPage: 'daily-report', label: '管家简报', icon: 'briefing' },
-  { id: 'profile', defaultPage: 'memory', label: '记忆与画像', icon: 'profile' },
-  { id: 'companion', defaultPage: 'appearance', label: '桌宠与专注', icon: 'companionship' },
+  { id: 'briefing', defaultPage: 'daily-report', label: '手记', hint: '管家简报', icon: 'journal' },
+  { id: 'profile', defaultPage: 'memory', label: '记忆', hint: '记忆与画像', icon: 'profile' },
+  { id: 'inbox', defaultPage: 'delegations', label: '委托', icon: 'tasks' },
+  { id: 'companion', defaultPage: 'appearance', label: '小屋', hint: '桌宠与专注', icon: 'companionship' },
 ];
 
 const PRESET_GROUPS = ['工作', '求职', '学习', '日常'] as const;
@@ -68,8 +70,7 @@ export function Sidebar({
   const menuRef = useRef<HTMLDivElement>(null);
 
   const theme = activeAtmosphere(uiPrefs);
-  const nextTheme = ATMOSPHERE_THEMES[(ATMOSPHERE_THEMES.indexOf(theme) + 1) % ATMOSPHERE_THEMES.length];
-  const space = pageToSpace(page);
+  const space = page==='delegations' || page==='tasks' || page==='notifications' ? 'inbox' : pageToSpace(page);
 
   useEffect(() => {
     const sync = () => setUiPrefs(readUiThemePrefs());
@@ -120,15 +121,6 @@ export function Sidebar({
       window.removeEventListener('keydown', onKey);
     };
   }, [menu]);
-
-  const cycleTheme = () => {
-    const next = writeUiThemePrefs({ atmosphereId: nextTheme.id });
-    setUiPrefs(next);
-    void request('config.ui.set', {
-      atmosphere_id: next.atmosphereId as AtmosphereId,
-      intensity: next.intensity,
-    }).catch(() => undefined);
-  };
 
   const openMenu = (session: ChatSession, clientX: number, clientY: number) => {
     const maxW = typeof window !== 'undefined' ? window.innerWidth : 1200;
@@ -263,15 +255,17 @@ export function Sidebar({
       <div className="sidebar-brand-row">
         <div className="brand">
           <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" className="brand-avatar" />
-          <span className="brand-name">{companionName}</span>
+          <div className="brand-name"><span>Lobuddy</span>
+            {companionName!=='Lobuddy' && <small title={companionName}>{companionName}</small>}
+          </div>
         </div>
         <div className="sidebar-tools">
           <button
             type="button"
             className="icon-btn"
-            aria-label={`界面主题：${theme.name}，点击切换到${nextTheme.name}`}
-            title={`当前主题：${theme.name}（点击切换到「${nextTheme.name}」）`}
-            onClick={cycleTheme}
+            aria-label="选择界面主题"
+            title={`选择界面主题 · ${theme.name}`}
+            onClick={()=>onPage('appearance')}
           >
             <Icon name="palette" size={15} />
           </button>
@@ -301,12 +295,16 @@ export function Sidebar({
           <button
             type="button"
             key={item.id}
+            title={item.hint ?? item.label}
+            aria-label={item.hint ?? item.label}
+            aria-current={space===item.id?'page':undefined}
             className={space === item.id ? 'selected' : ''}
             onClick={() => onPage(item.defaultPage)}
           >
-            <Icon name={item.icon} size={17} />
+            {item.id==='companion' ? <House size={18}/> : item.id==='profile' ? <Layers3 size={18}/> :
+              <Icon name={item.icon} size={18} />}
             <span className="nav-label">{item.label}</span>
-            {item.id === 'briefing' && activeTaskCount > 0 && (
+            {item.id === 'inbox' && activeTaskCount > 0 && (
               <span className="nav-badge" aria-label={`${activeTaskCount} 个运行中任务`}>{activeTaskCount}</span>
             )}
           </button>

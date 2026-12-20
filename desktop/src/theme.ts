@@ -1,12 +1,5 @@
 import type { AtmosphereId } from '../../shared/desktop-protocol';
 
-export interface AtmosphereGlow {
-  at: string;
-  size: string;
-  color: string;
-  alpha: number;
-}
-
 export interface AtmosphereTheme {
   id: AtmosphereId;
   name: string;
@@ -29,8 +22,7 @@ export interface AtmosphereTheme {
     success: string;
     warning: string;
   };
-  glows: AtmosphereGlow[];
-  band?: { angle: number; color: string; alpha: number };
+  sideGlow: { color: string; alpha: number };
   particles: { colors: string[]; alpha: number; count: number; maxSize: number; seed: number };
 }
 
@@ -57,7 +49,7 @@ export const ATMOSPHERE_THEMES: AtmosphereTheme[] = [
       success: '#2a694d',
       warning: '#8c510b',
     },
-    glows: [{ at:'62% 3%', size:'80% 66%', color:'#fff1d3', alpha:0.22 }],
+    sideGlow: { color: '#fff1d3', alpha: 0.22 },
     particles: { colors:['#f8f4dc'], alpha:0, count:0, maxSize:1, seed:17 },
   },
   {
@@ -82,11 +74,7 @@ export const ATMOSPHERE_THEMES: AtmosphereTheme[] = [
       success: '#8fd694',
       warning: '#ffb066',
     },
-    glows: [
-      { at: '86% 0%', size: '34% 30%', color: '#ffe27a', alpha: 0.06 },
-      { at: '92% -8%', size: '72% 66%', color: '#b8860b', alpha: 0.34 },
-      { at: '-6% 106%', size: '60% 56%', color: '#8a4a14', alpha: 0.42 },
-    ],
+    sideGlow: { color: '#ffe27a', alpha: 0.06 },
     particles: { colors: ['#ffe08a', '#fff4cf', '#f0b54a'], alpha: 0.7, count: 22, maxSize: 1.6, seed: 11 },
   },
   {
@@ -97,25 +85,21 @@ export const ATMOSPHERE_THEMES: AtmosphereTheme[] = [
     scheme: 'dark',
     motion: 'still',
     palette: {
-      bg: '#0a0e16',
-      surface: '#151c29',
+      bg: '#181f32',
+      surface: '#222b40',
       surfaceAlpha: 0.88,
-      subtle: '#1d2534',
-      side: '#0f141e',
+      subtle: '#293249',
+      side: '#202940',
       text: '#eef3fb',
       textSecondary: '#c3cddd',
-      muted: '#95a2b8',
-      accent: '#7ea6ff',
-      accentEnd: '#a8c6ff',
+      muted: '#b8c5da',
+      accent: '#9ccfff',
+      accentEnd: '#9ccfff',
       danger: '#ff8f8f',
       success: '#7fd9b0',
       warning: '#f2c46b',
     },
-    glows: [
-      { at: '-8% 60%', size: '52% 56%', color: '#1f3dff', alpha: 0.4 },
-      { at: '60% -12%', size: '82% 42%', color: '#c8d6ff', alpha: 0.08 },
-      { at: '106% 106%', size: '56% 48%', color: '#2b5cff', alpha: 0.28 },
-    ],
+    sideGlow: { color: '#4265b2', alpha: 0.12 },
     particles: { colors: ['#ffffff', '#e4ecff', '#c9d8ff'], alpha: 0.6, count: 34, maxSize: 2.2, seed: 23 },
   },
   {
@@ -140,12 +124,7 @@ export const ATMOSPHERE_THEMES: AtmosphereTheme[] = [
       success: '#6fe0b4',
       warning: '#f5c66e',
     },
-    glows: [
-      { at: '50% -16%', size: '88% 54%', color: '#1f6fff', alpha: 0.42 },
-      { at: '102% 102%', size: '62% 50%', color: '#00b8ff', alpha: 0.28 },
-      { at: '-4% 90%', size: '48% 42%', color: '#123fa8', alpha: 0.42 },
-    ],
-    band: { angle: 180, color: '#7fdcff', alpha: 0.06 },
+    sideGlow: { color: '#1f6fff', alpha: 0.42 },
     particles: { colors: ['#ffffff', '#bff1ff', '#8fd8ff'], alpha: 0.55, count: 16, maxSize: 1.4, seed: 37 },
   },
   {
@@ -170,11 +149,7 @@ export const ATMOSPHERE_THEMES: AtmosphereTheme[] = [
       success: '#1f7a55',
       warning: '#93560c',
     },
-    glows: [
-      { at: '96% -8%', size: '64% 56%', color: '#ffa25c', alpha: 0.38 },
-      { at: '6% -10%', size: '60% 52%', color: '#a978f0', alpha: 0.34 },
-      { at: '80% 110%', size: '70% 50%', color: '#ff7fb0', alpha: 0.3 },
-    ],
+    sideGlow: { color: '#ffa25c', alpha: 0.38 },
     particles: { colors: ['#ffd27a', '#c48cff', '#ff9fc6'], alpha: 0.55, count: 18, maxSize: 1.6, seed: 41 },
   },
   {
@@ -199,13 +174,7 @@ export const ATMOSPHERE_THEMES: AtmosphereTheme[] = [
       success: '#7fe0bd',
       warning: '#ffc56e',
     },
-    glows: [
-      { at: '96% -6%', size: '66% 58%', color: '#6a33ff', alpha: 0.42 },
-      { at: '-6% 34%', size: '50% 54%', color: '#1f63ff', alpha: 0.32 },
-      { at: '6% 108%', size: '54% 44%', color: '#d89a2a', alpha: 0.24 },
-      { at: '100% 104%', size: '52% 44%', color: '#e0408c', alpha: 0.24 },
-    ],
-    band: { angle: 118, color: '#cfc6ff', alpha: 0.09 },
+    sideGlow: { color: '#6a33ff', alpha: 0.42 },
     particles: { colors: ['#ffffff', '#ffe7a8', '#bcd4ff', '#e3c8ff', '#9ff0ff'], alpha: 0.85, count: 40, maxSize: 1.9, seed: 59 },
   },
 ];
@@ -368,60 +337,20 @@ export function contrastRatio(a: string, b: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const TEXTURE_ALPHA = 0.05;
-
-const GLOW_STOPS: Array<[number, number]> = [[0, 1], [0.38, 0.4], [0.72, 0]];
-
-function stopAlpha(position: number): number {
-  for (let index = 1; index < GLOW_STOPS.length; index += 1) {
-    const [end, endAlpha] = GLOW_STOPS[index];
-    const [start, startAlpha] = GLOW_STOPS[index - 1];
-    if (position <= end) return startAlpha + (endAlpha - startAlpha) * ((position - start) / (end - start));
-  }
-  return 0;
+function roomTint(boost:number) {
+  return Math.min(.035,boost*.015);
 }
 
-function percentPair(value: string): [number, number] {
-  const [a, b] = value.split(' ').map(part => parseFloat(part) / 100);
-  return [a, b];
-}
-
-/** Backdrop color at a point of a representative main area, composited the same way CSS layers paint. */
 function glowAlpha(alpha: number, boost: number): number {
   return Math.min(0.92, alpha * boost);
 }
 
-function backdropAt(theme: AtmosphereTheme, boost: number, x: number, y: number, width: number, height: number): string {
-  let color = theme.palette.bg;
-  if (theme.band) {
-    const angle = (theme.band.angle * Math.PI) / 180;
-    const length = Math.abs(width * Math.sin(angle)) + Math.abs(height * Math.cos(angle));
-    const position = ((x - width / 2) * Math.sin(angle) - (y - height / 2) * Math.cos(angle)) / length + 0.5;
-    const alpha = glowAlpha(theme.band.alpha, boost) * Math.max(0, 1 - Math.abs(position - 0.5) / 0.2);
-    color = mixHex(color, theme.band.color, alpha);
-  }
-  for (const glow of [...theme.glows].reverse()) {
-    const [cx, cy] = percentPair(glow.at);
-    const [rx, ry] = percentPair(glow.size);
-    const distance = Math.hypot((x - cx * width) / (rx * width), (y - cy * height) / (ry * height));
-    color = mixHex(color, glow.color, glowAlpha(glow.alpha, boost) * stopAlpha(distance));
-  }
-  return mixHex(color, theme.scheme === 'dark' ? '#ffffff' : '#000000', TEXTURE_ALPHA);
-}
-
-/** Least readable flattened colors behind text, sampled across a representative window. */
+/** The window now has a single linear tint. Detailed scenery stays inside previews. */
 export function atmosphereReadingSurfaces(theme: AtmosphereTheme, boost = 1) {
   const { palette } = theme;
-  const width = 1000;
-  const height = 720;
-  let backdrop = palette.bg;
-  for (let x = 0; x <= width; x += 25) {
-    for (let y = 0; y <= height; y += 24) {
-      const sample = backdropAt(theme, boost, x, y, width, height);
-      if (contrastRatio(palette.text, sample) < contrastRatio(palette.text, backdrop)) backdrop = sample;
-    }
-  }
-  const sideGlow = theme.glows[0];
+  const tinted = mixHex(palette.bg, palette.accent, roomTint(boost));
+  const backdrop = contrastRatio(palette.text,tinted)<contrastRatio(palette.text,palette.bg) ? tinted : palette.bg;
+  const sideGlow = theme.sideGlow;
   return {
     backdrop,
     surface: mixHex(backdrop, palette.surface, palette.surfaceAlpha),
@@ -440,6 +369,8 @@ export function atmosphereContrastFailures(theme: AtmosphereTheme, boost: number
     ['text on surface', p.text, surfaces.surface, 7],
     ['text on user bubble', p.text, surfaces.bubbleUser, 7],
     ['text on sidebar', p.text, surfaces.sidebar, 7],
+    ['secondary on sidebar', p.textSecondary, surfaces.sidebar, 4.5],
+    ['muted on sidebar', p.muted, surfaces.sidebar, 4.5],
     ['secondary on backdrop', p.textSecondary, surfaces.backdrop, 4.5],
     ['secondary on surface', p.textSecondary, surfaces.surface, 4.5],
     ['muted on backdrop', p.muted, surfaces.backdrop, 4.5],
@@ -479,7 +410,7 @@ export function atmosphereMaxBoost(theme: AtmosphereTheme): number {
 }
 
 function atmosphereBubbleUser(theme: AtmosphereTheme): string {
-  return mixHex(theme.palette.accent, theme.palette.surface, theme.scheme === 'dark' ? 0.72 : 0.84);
+  return mixHex(theme.palette.accent, theme.palette.surface, theme.scheme === 'dark' ? 0.8 : 0.86);
 }
 
 function seededRandom(seed: number): () => number {
@@ -508,40 +439,13 @@ function particleLayer(theme: AtmosphereTheme, count: number, sizeScale: number,
   return dots.join(', ') || 'none';
 }
 
-/** Full-window brush strokes (never tiled, so no seams) over a fine tiled grain; peak alpha stays within TEXTURE_ALPHA. */
-function textureLayers(scheme: AtmosphereTheme['scheme']): [string, string] {
-  const channel = scheme === 'dark' ? 1 : 0;
-  const noise = (width: number, height: number, frequency: string, octaves: number, alpha: number, extra = '') =>
-    `<svg xmlns='http://www.w3.org/2000/svg' width='${width}' height='${height}'${extra}><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='${frequency}' numOctaves='${octaves}' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 ${channel} 0 0 0 0 ${channel} 0 0 0 0 ${channel} ${alpha} 0 0 0 0'/></filter><rect width='100%' height='100%' filter='url(#n)'/></svg>`;
-  const brush = noise(1200, 800, '0.0022 0.016', 4, TEXTURE_ALPHA * 0.6, " viewBox='0 0 1200 800' preserveAspectRatio='none'");
-  const grain = noise(160, 160, '0.85', 1, TEXTURE_ALPHA * 0.4);
-  return [brush, grain].map(svg => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`) as [string, string];
-}
-
-function glowLayers(theme: AtmosphereTheme, boost = 1): string[] {
-  const layers = theme.glows.map(glow => {
-    const alpha = glowAlpha(glow.alpha, boost);
-    return `radial-gradient(ellipse ${glow.size} at ${glow.at}, ${rgba(glow.color, alpha)}, ${rgba(glow.color, alpha * 0.4)} 38%, transparent 72%)`;
-  });
-  if (theme.band) {
-    const { angle, color, alpha } = theme.band;
-    layers.push(`linear-gradient(${angle}deg, transparent 30%, ${rgba(color, glowAlpha(alpha, boost))} 50%, transparent 70%)`);
-  }
-  return layers;
-}
-
-/** Selection thumbnails carry no body text, so their light can be stronger than the reading window. */
-export function atmospherePreviewBackground(theme: AtmosphereTheme): string {
-  return [particleLayer(theme, 12, 1, 0), ...glowLayers(theme, 1.7)].join(', ');
-}
-
 export function atmosphereTokens(theme: AtmosphereTheme, boost = 1): Record<string, string> {
   const p = theme.palette;
   const dark = theme.scheme === 'dark';
-  const glows = glowLayers(theme, boost);
-  const sideGlow = theme.glows[0];
+  const sideGlow = theme.sideGlow;
   return {
     '--bg': p.bg,
+    '--room-tint': rgba(p.accent,roomTint(boost)),
     '--bg-elevated': rgba(p.surface, p.surfaceAlpha),
     '--bg-subtle': p.subtle,
     '--side': p.side,
@@ -573,8 +477,6 @@ export function atmosphereTokens(theme: AtmosphereTheme, boost = 1): Record<stri
     '--success-soft': rgba(p.success, dark ? 0.16 : 0.12),
     '--warning': p.warning,
     '--warning-soft': rgba(p.warning, dark ? 0.16 : 0.12),
-    '--atmo-image': [...textureLayers(theme.scheme), ...glows].join(', '),
-    '--atmo-size': ['100% 100%', '160px 160px', ...glows.map(() => '100% 100%')].join(', '),
     '--atmo-particles-a': particleLayer(theme, theme.particles.count, 1, 0, boost),
     '--atmo-particles-b': particleLayer(theme, Math.ceil(theme.particles.count / 3), 1.5, 1000, boost),
     '--atmo-side': `radial-gradient(ellipse 140% 42% at 0% 0%, ${rgba(sideGlow.color, glowAlpha(sideGlow.alpha, boost) * 0.5)}, transparent 72%), ${rgba(p.side, 0.95)}`,
@@ -601,6 +503,7 @@ export function applyThemeTokens(uiPrefs?: UiThemePrefs): boolean {
   root.dataset.theme = theme.scheme;
   root.dataset.atmosphere = theme.id;
   root.dataset.atmosphereMotion = theme.motion;
+  root.style.setProperty('--room-light',String(ui.intensity));
   for (const [key, value] of Object.entries(atmosphereTokens(theme, atmosphereBoost(theme, ui.intensity)))) {
     root.style.setProperty(key, value);
   }

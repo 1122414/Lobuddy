@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-20. [Appearance drafts and report bookmarks](patterns/multiwindow-ownership.md#appearance-drafts-and-report-bookmarks-2026-12-20) covers unsaved scale across theme changes, a reproducible eight-point shift on cold start, and reading the correct report when several exist. Repeated isolated macOS runs and a standalone build passed.
+
 - 2026-12-20. [Visible habits without a second memory](patterns/task-reward-traits.md#visible-habits-without-a-second-memory-2026-12-20) ties the pet's props and timing to a revocable projection. Verified with synthetic multi-day evidence and native forgetting.
 
 - 2026-12-20. [Keeping an idle gesture](patterns/multiwindow-ownership.md#keeping-an-idle-gesture-2026-12-20) covers inactive native windows, a bounded animation checkpoint and interruption recovery. Verified with synthetic typing and a real isolated restart.

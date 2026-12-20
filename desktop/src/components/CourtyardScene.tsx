@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CourtyardView, Detail, Moment, Piece, Seat } from '../../../shared/courtyard';
 import type { CompanionPreferences } from '../../../shared/desktop-protocol';
-import { PetSprite, type PetActivity } from './PetBody';
+import { PetBody, type PetActivity } from './PetBody';
 import { CourtyardLandscape } from './CourtyardLandscape';
 
 const aliases = ['松松','棉团','栗子','蓝莓'];
@@ -193,8 +193,9 @@ export function CourtyardScene({view,name,preferences}:{
         {words && <span className="yard-speech" key={m.kind}>{words}</span>}
         {resting && <span className="yard-snooze">z Z</span>}
         <div className="yard-figure">
-          {mine && preferences ? <PetSprite preferences={{...preferences,scale:Math.max(.25,width*.00106),opacity:1}}
-            facing={x>50?'left':'right'} activity={activity}/> :
+          {mine && preferences ? <PetBody preferences={{...preferences,scale:Math.max(.25,width*.00106),opacity:1}}
+            turn={x>50?-.31:.37} facing={x>50?'left':'right'} activity={activity} sleepy={resting}
+            keyboard={{active:false,intensity:'idle',tier:0,pulseId:0}}/> :
             <div className="yard-facing" data-right={x<50}>
               <Visitor seat={seat} local={view.role==='neighbor'} busy={acting} waving={m.kind==='wave' && m.actor===seat}/>
             </div>}

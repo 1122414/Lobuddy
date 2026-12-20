@@ -153,6 +153,20 @@ async function surface(app,name) {
     };
     stage = 'report, no conversation';
     let page = await launch();
+    if (process.argv.includes('--pet-post')) {
+      stage='reading a dated report from the pet';
+      await require('./report-bookmark-checks.cjs')({app,page,surface,preview,date});
+      assert.deepEqual(calls.map(request=>request.report),[true,true]);
+      console.log('PASS native dated report, quiet delivery, snooze, read and dismiss, two local fixtures');
+      return;
+    }
+    if (process.argv.includes('--pet-room')) {
+      stage='appearance and navigation';
+      await require('./room-checks.cjs')({app,page,surface,preview});
+      assert.equal(calls.length,0);
+      console.log('PASS native pet room, six landscapes, navigation, drafts and 900 × 620 layout');
+      return;
+    }
     if (mannerCase) {
       stage='daily journal manner, private and revocable';
       const pet=await surface(app,'pet');

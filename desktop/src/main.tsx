@@ -5,6 +5,7 @@ import { applyThemeTokens } from './theme';
 import './styles.css';
 import './companion.css';
 import './quiet.css';
+import './room.css';
 
 const surface = new URLSearchParams(location.search).get('surface');
 document.documentElement.dataset.surface = surface || 'manage';

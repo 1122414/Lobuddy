@@ -157,7 +157,7 @@
   color: var(--text);
 }
 
-.pet-stage {
+.pet-surface .pet-stage {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -195,8 +195,6 @@
   bottom: -3%;
   filter: drop-shadow(0 2px 1px #23142838);
 }
-.pet-studio .pet-body { margin-block: 12px 3px; }
-.pet-studio .pet-stage input[type="range"] { width: 136px; accent-color: var(--accent); }
 .pet-studio .pet-body[data-renderer="fallback"]::after {
   content: "3D 暂不可用，已用原画";
   color: var(--text-secondary);
@@ -435,8 +433,8 @@
   top: calc(100% - 1px);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
+  gap: 3px;
+  padding: 3px 6px;
   border-radius: 999px;
   background: var(--glass-bg);
   backdrop-filter: blur(14px);
@@ -446,20 +444,40 @@
 }
 
 .pet-quick-strip button {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border-radius: 50%;
   color: var(--text);
 }
 
+.pet-post { position:absolute; right:calc(100% - 3px); bottom:3px; z-index:3; }
+.pet-post .post-boat, .pet-post .post-boat:hover:not(:disabled) {
+  position:relative; width:48px; height:38px; padding:0; background:none; border:0;
+}
+.post-boat::after {
+  content:""; position:absolute; right:1px; top:2px;
+  width:6px; height:6px; border-radius:50%; background:#ff7c4a;
+  box-shadow:0 0 0 1px #fff1cd;
+}
+.pet-post .post-actions {
+  display:none; position:absolute; bottom:100%; right:0; border-radius:18px;
+  background:var(--glass-bg); box-shadow:var(--shadow-sm); padding:3px;
+}
+.pet-post:is(:hover,:focus-within) .post-actions {display:flex;}
+.pet-post .post-actions button {padding:5px; color:var(--text); border-radius:50%;}
 .pet-quick-strip button:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent);
 }
 
+.pet-label[data-hidden="true"] { visibility:hidden; }
 .pet-label {
   flex: none;
+  display:flex;
+  align-items:center;
+  gap:5px;
+  height:23px;
   margin-top: 4px;
   padding: 2px 9px;
   border-radius: 999px;
@@ -902,6 +920,7 @@
 }
 
 /* Keep quick action strip cleanly inside the screen when hovering a peeking pet */
+.pet-surface[data-peeking="true"] .pet-quick-strip {top:auto;bottom:0;}
 .pet-surface[data-dock="left"][data-peeking="true"] .pet-quick-strip {
   left: 56px;
   right: auto;
@@ -967,8 +986,6 @@
   .pet-body .pet-keyboard-prop, .pet-body .pet-keyboard-prop * { animation: none; }
 }
 
-.pet-idle-choice { display:flex; gap:8px; align-items:center; font-size:13px; }
-.pet-idle-choice input { accent-color:var(--accent); }
 .atlas-pastime {
   position:absolute;
   left:33%;

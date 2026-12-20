@@ -56,7 +56,7 @@ function makeBook(node:T.Group, {box,egg}:Sculptor) {
   return {book,covers,page};
 }
 
-export function makePastimes(scene:T.Scene, tools:Sculptor) {
+export function makePastimes(scene:T.Object3D, tools:Sculptor) {
   const props=joint(scene);
   const {boat,pose}=makeBoat(props,tools);
   const {book,covers,page}=makeBook(props,tools);

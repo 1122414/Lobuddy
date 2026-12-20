@@ -110,6 +110,7 @@ async function profile(id,quiet) {
     await click('桌宠与专注');
     await page.getByRole('tab',{name:'小院'}).click();
     await page.locator('.yard-page[data-role=home]').waitFor();
+    await page.locator('.yard-resident[data-me=true] [data-renderer=model]').waitFor();
     await check();
     return {app,page,click,view,check,snapshot};
   };
@@ -129,6 +130,7 @@ async function run() {
   await a.click('请小满来玩');
   await a.page.locator('.yard-page[data-role=neighbor]').waitFor();
   await a.page.locator('[data-moment=offer]').waitFor();
+  assert.equal(await a.page.locator('.yard-resident[data-me=false] .pet-body').count(),0);
   await a.snapshot('neighbor');
   await a.click('歇一会儿');
   await a.page.locator('.yard-resident[data-resting=true]').waitFor();

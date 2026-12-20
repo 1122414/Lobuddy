@@ -105,32 +105,6 @@
 .starter-chip svg { color: var(--accent); }
 .chat-workspace .empty { padding: 0; min-height: min-content; }
 .empty-friend-hero h2 { font-size: 19px; letter-spacing: 0.01em; line-height: 1.4; }
-.empty-friend-hero .desk-corner {
-  height: 144px;
-  width: 300px;
-  border: 0;
-  box-shadow: none;
-  padding: 0;
-  display: block;
-  position: relative;
-  background: transparent;
-}
-.desk-corner > svg { display: block; width: 100%; height: 100%; }
-.desk-corner .desk-resident {
-  position: absolute;
-  left: 120px;
-  top: 57px;
-  box-shadow: 0 2px 0 #273b3533;
-  border: 1.5px solid #273b35;
-  background: #fff7e3;
-  transition: transform 250ms ease-out;
-  transform-origin: 50% 95%;
-}
-.desk-corner:is(:hover, :focus-visible) .desk-resident { transform: rotate(-7deg) translateY(-4px); }
-.desk-corner[data-manner="explore"]:is(:hover, :focus-visible) .desk-resident { transform: rotate(10deg) translateY(-8px); }
-.desk-corner[data-manner="quiet"]:is(:hover, :focus-visible) .desk-resident { transform: translateY(-2px); }
-.desk-leaves { transform-origin: 232px 91px; transition: transform 420ms ease-out; }
-.desk-corner:hover .desk-leaves { transform: rotate(6deg); }
 .character-line {
   display: flex;
   align-items: center;
@@ -163,9 +137,6 @@
   .quick-chat .composer-actions { gap: 3px; }
   .quick-chat .starter-chips { gap: 4px; }
   .quick-chat .starter-chip { font-size: 12px; padding: 6px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .desk-corner .desk-resident, .desk-corner .desk-leaves { transition: none; }
 }
 .companionship-settings .row-label, .rhythm-status {
   display: inline-flex;

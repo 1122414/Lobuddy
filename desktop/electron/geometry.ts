@@ -1,6 +1,14 @@
 import type { QuickLayout } from '../../shared/desktop-api';
 
 export interface Rect { x: number; y: number; width: number; height: number }
+// First paint and later preference refreshes must agree on the bubble and label space.
+export function petWindowSize(scale = 1) {
+  return {
+    width: Math.max(300, Math.round(192 * scale + 72)),
+    height: Math.max(340, Math.round(180 * scale + 168)),
+  };
+}
+
 export type PetDockEdge = 'left' | 'right' | null;
 
 export interface PetDockResult {

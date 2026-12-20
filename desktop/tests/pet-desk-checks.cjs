@@ -10,7 +10,8 @@ module.exports = async function checkPetDesk({app,page,preview,surface,answers})
   };
   const details = () => app.evaluate(({BrowserWindow}) => {
     const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('surface=quick'));
-    return {focused:win.isFocused(), visible:win.isVisible(), ...win.getBounds()};
+    const pet=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('surface=pet'));
+    return {focused:win.isFocused(), visible:win.isVisible(), pet:pet.getBounds(),...win.getBounds()};
   });
   const visibility = async value => {
     for (let i=0;i<80;i++) {
@@ -58,6 +59,7 @@ module.exports = async function checkPetDesk({app,page,preview,surface,answers})
     await input.press('Enter');
     await quick.locator('.line-reply').getByText(answers.empty,{exact:true}).waitFor();
     const reply = await details();
+    assert.deepEqual(reply.pet,start.pet);
     assert.deepEqual([reply.height,reply.y+reply.height],[116,start.y+start.height]);
     await snap(quick,'reply');
     await quick.getByTitle('展开阅读').click();
@@ -65,6 +67,18 @@ module.exports = async function checkPetDesk({app,page,preview,surface,answers})
     await button('收成一行').click();
     await button('收起回复').click();
     await line.waitFor();
+    stage = 'apply scale while the line stays open';
+    const scalePet=scale=>page.evaluate(async scale=>{
+      const rpc=(method,args)=>window.lobuddy.request(method,args,crypto.randomUUID());
+      const pet=await rpc('companion.get',{});
+      return rpc('companion.save',{...pet,scale});
+    },scale);
+    await scalePet(1.5);
+    for (let i=0;i<60 && (await details()).pet.height!==438;i++) await delay(80);
+    const adjusted=await details();
+    assert.equal(adjusted.pet.height,438);
+    assert.equal(adjusted.y+adjusted.height,adjusted.pet.y+adjusted.pet.height-21-126);
+    await scalePet(1);
     stage = 'reject invalid layout';
     await assert.rejects(page.evaluate(()=>window.lobuddy.fitQuick('line')));
     await assert.rejects(quick.evaluate(()=>window.lobuddy.fitQuick({width:900})));

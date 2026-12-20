@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
+import { Box, Droplet, Expand, Footprints, Keyboard, Layers, Paintbrush, Pin, Sun, SunDim } from 'lucide-react';
+import { PetStudio, RoomSlider } from './PetStudio';
 import type { AtmosphereId, CompanionPreferences } from '../../../shared/desktop-protocol';
-import type { PetTypingState, PetTypingTier, WindowStatus } from '../../../shared/desktop-api';
+import type { PetTypingState, WindowStatus } from '../../../shared/desktop-api';
 import { errorText, request } from '../api';
-import { PET_ACTIVITY_LABELS, PetBody, type PetActivity } from './PetBody';
 import { TYPING_TIER_LABELS, useCompanion } from '../companion';
 import {
   ATMOSPHERE_THEMES,
   applyThemeTokens,
-  atmospherePreviewBackground,
+  activeAtmosphere,
   isCodex8x11Atlas,
   readModelPreference,
   readPastimePreference,
@@ -24,37 +25,20 @@ import {
 } from '../theme';
 import { CompanionAvatar } from './CompanionAvatar';
 import { Icon } from './Icon';
-import { Actions, Card, Field, PageShell, Row } from './ui';
-
-const previewStates: PetActivity[] = ['quiet', 'listening', 'thinking', 'speaking', 'executing', 'approval', 'error'];
-const PREVIEW_TYPING_KEYS = [
-  { code: 'L', label: 'L', side: 'right' as const },
-  { code: 'O', label: 'O', side: 'right' as const },
-  { code: 'B', label: 'B', side: 'left' as const },
-  { code: 'U', label: 'U', side: 'right' as const },
-  { code: 'D', label: 'D', side: 'left' as const },
-  { code: 'D', label: 'D', side: 'left' as const },
-  { code: 'Y', label: 'Y', side: 'right' as const },
-  { code: 'SPACE', label: 'Space', side: 'center' as const },
-  { code: 'A', label: 'A', side: 'left' as const },
-  { code: 'K', label: 'K', side: 'right' as const },
-  { code: 'S', label: 'S', side: 'left' as const },
-  { code: 'ENTER', label: '↵', side: 'right' as const },
-];
+import { Card, Field, PageShell } from './ui';
 
 export function CompanionPanel() {
   const { name: companionName } = useCompanion();
-  const [draft, setDraft] = useState<CompanionPreferences>({});
+  const [stored,setStored]=useState<CompanionPreferences>({});
+  // The service broadcasts config.changed for theme, icon, focus and other saves.
+  // Keep just the explicit edits above the latest snapshot until the form submits.
+  const [edits,setEdits]=useState<Pick<CompanionPreferences,'sprite'|'scale'|'opacity'|'always_on_top'>>({});
+  const draft={...stored,...edits};
   const [status, setStatus] = useState<WindowStatus>();
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [previewActivity, setPreviewActivity] = useState<PetActivity>('quiet');
-  const [previewTyping, setPreviewTyping] = useState(false);
   const [pastimes,setPastimes]=useState(readPastimePreference);
   const [model,setModel]=useState(readModelPreference);
-  const [turn,setTurn]=useState(0);
-  const [tier,setTier]=useState<PetTypingTier>(2);
-  const [previewPulse, setPreviewPulse] = useState(0);
   const [typingStatus, setTypingStatus] = useState<PetTypingState | null>(null);
   const [uiPrefs, setUiPrefs] = useState(() => readUiThemePrefs());
   const [atlas, setAtlas] = useState<PetAtlasConfig>(() => readPetAtlasConfig(undefined));
@@ -72,7 +56,7 @@ export function CompanionPanel() {
     const loadAppearance = () => {
       void request('companion.get', {}).then(value => {
         if (alive) {
-          setDraft(value);
+          setStored(value);
           setAtlas(readPetAtlasConfig(value.image_id));
           refreshAppIconPreview();
         }
@@ -84,18 +68,10 @@ export function CompanionPanel() {
     const stopTyping = window.lobuddy?.onPetTyping(value => { if (alive) setTypingStatus(value); });
     const unsub = subscribeUiPrefs(() => { setUiPrefs(readUiThemePrefs()); setModel(readModelPreference()); setPastimes(readPastimePreference()); });
     const stopEvents = window.lobuddy?.subscribe(event => {
-      if (event.kind === 'config.changed') loadAppearance();
+      if (event.kind === 'config.changed' && ['companion.save','companion.import','companion.import_avatar','theme.apply','configure','revert'].includes(String(event.data.scope))) loadAppearance();
     });
     return () => { alive = false; unsub(); stopEvents?.(); stopTyping?.(); };
   }, []);
-
-  useEffect(() => {
-    if (!previewTyping) return;
-    const timer = setInterval(() => {
-      setPreviewPulse(value => value + 1);
-    }, 240);
-    return () => clearInterval(timer);
-  }, [previewTyping]);
 
   useEffect(() => {
     setAtlas(readPetAtlasConfig(draft.image_id));
@@ -111,23 +87,31 @@ export function CompanionPanel() {
     return () => { alive = false; };
   }, [draft.sprite, draft.image_id]);
 
-  const updateTheme = (patch: Partial<UiThemePrefs>) => {
-    const next = writeUiThemePrefs(patch);
-    setUiPrefs(next);
-    applyThemeTokens(next);
-    void request('config.ui.set', { atmosphere_id: next.atmosphereId as AtmosphereId, intensity: next.intensity }).catch(() => undefined);
-    if (patch.atmosphereId) {
-      const picked = ATMOSPHERE_THEMES.find(item => item.id === patch.atmosphereId);
+  const updateTheme = async (patch: Partial<UiThemePrefs>) => {
+    if (busy && patch.atmosphereId) return;
+    setNotice('');
+    const picked = ATMOSPHERE_THEMES.find(item => item.id===patch.atmosphereId);
+    if (picked) setBusy(true);
+    try {
+      const current = await request('config.ui.set', {
+        ...(picked ? {atmosphere_id:picked.id as AtmosphereId} : {}),
+        ...(patch.intensity!==undefined ? {intensity:patch.intensity} : {}),
+      });
+      const ui = writeUiThemePrefs({atmosphereId:current.atmosphere_id,intensity:current.intensity});
+      applyThemeTokens(ui);
       if (picked) {
-        const nextDraft = { ...draft, accent: picked.palette.accent, side: picked.palette.side };
-        setDraft(nextDraft);
-        void request('companion.save', nextDraft)
-          .then(saved => {
-            setDraft(saved);
-            setTimeout(refreshAppIconPreview, 220);
-          })
-          .catch(() => undefined);
+        // Picking a scene must not also commit an unsaved change of avatar or size.
+        const appearance=await request('companion.get',{});
+        const colors={accent:picked.palette.accent,side:picked.palette.side};
+        await request('companion.save',{...appearance,...colors});
+        setStored(value=>({...value,...colors}));
+        setTimeout(refreshAppIconPreview,220);
       }
+    } catch (error) {
+      setUiPrefs(readUiThemePrefs());
+      setNotice(errorText(error));
+    } finally {
+      if (picked) setBusy(false);
     }
   };
 
@@ -144,15 +128,17 @@ export function CompanionPanel() {
       })
         .then(() => refreshAppIconPreview())
         .catch(() => undefined);
-      setNotice('自定义图片播放方式已更新并同步到桌宠与应用图标。');
+      setNotice('播放方式已更新。');
     }
   };
 
   const save = async () => {
     setBusy(true);
     try {
-      const saved = await request('companion.save', draft);
-      setDraft(saved);
+      const latest=await request('companion.get',{});
+      const saved=await request('companion.save',{...latest,...edits});
+      setStored(saved);
+      setEdits(current=>current===edits?{}:current);
       setTimeout(refreshAppIconPreview, 220);
       setNotice('外观已保存，桌宠与应用图标会立即更新。');
     } catch (error) {
@@ -162,29 +148,13 @@ export function CompanionPanel() {
     }
   };
 
-  const toggleRoam = async (enabled: boolean) => {
-    const nextDraft = { ...draft, roam_enabled: enabled };
-    setDraft(nextDraft);
+  const toggle = async (key:'roam_enabled'|'typing_companion_enabled',enabled:boolean) => {
     setBusy(true);
     try {
-      const saved = await request('companion.save', nextDraft);
-      setDraft(saved);
-      setNotice(enabled ? '已开启桌面闲逛：空闲时桌宠会散步并好奇凑近其他应用图标看看。' : '已关闭桌面闲逛：桌宠会安静待在当前位置。');
-    } catch (error) {
-      setNotice(errorText(error));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const toggleTyping = async (enabled: boolean) => {
-    const nextDraft = { ...draft, typing_companion_enabled: enabled };
-    setDraft(nextDraft);
-    setBusy(true);
-    try {
-      const saved = await request('companion.save', nextDraft);
-      setDraft(saved);
-      setNotice(enabled ? '已开启打字陪伴：你打字时桌宠会原地掏出小键盘陪你一起敲，并统计今日按键数。' : '已关闭打字陪伴与后台按键统计。');
+      const appearance=await request('companion.get',{});
+      const saved=await request('companion.save',{...appearance,[key]:enabled});
+      setStored(value=>({...value,[key]:saved[key]}));
+      setNotice('');
     } catch (error) {
       setNotice(errorText(error));
     } finally {
@@ -200,7 +170,7 @@ export function CompanionPanel() {
       if (latest) setTypingStatus(latest);
       setNotice(
         res?.granted
-          ? '已获得「输入监控」授权，小键盘将实时同步你按下的具体按键！'
+          ? '已开启实时键位。'
           : '已打开「系统设置 → 隐私与安全性 → 输入监控」，请勾选 Lobuddy（部分 macOS 版本需重启应用生效）。',
       );
     } catch (error) {
@@ -210,131 +180,69 @@ export function CompanionPanel() {
     }
   };
 
-  const previewKey = PREVIEW_TYPING_KEYS[previewPulse % PREVIEW_TYPING_KEYS.length]!;
+  const selectedTheme=activeAtmosphere(uiPrefs);
 
   const autoIs8x11 = Boolean(imageDims && isCodex8x11Atlas(imageDims.width, imageDims.height));
 
   return (
-    <PageShell title="外观">
-      <Card title="界面主题">
-        <div className="atmosphere-grid" role="group" aria-label="界面主题">
-          {ATMOSPHERE_THEMES.map(theme => {
-            const active = uiPrefs.atmosphereId === theme.id;
-            return (
-              <button
-                key={theme.id}
-                type="button"
-                className={active ? 'preset-card atmosphere-card active' : 'preset-card atmosphere-card'}
-                aria-pressed={active}
-                onClick={() => updateTheme({ atmosphereId: theme.id })}
-              >
-                <div
-                  className={`atmosphere-thumb ${theme.scheme}`}
-                  style={{ backgroundColor: theme.palette.bg, backgroundImage: atmospherePreviewBackground(theme) }}
-                >
-                  {theme.motto}
-                  {active && <div className="atmosphere-check"><Icon name="check" size={12} /></div>}
-                </div>
-                <div className="preset-copy">
-                  <strong>{theme.name}</strong>
-                  <small>{theme.description}</small>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-        <div className="rows">
-          <Row label={<>光晕强度 · {Math.round(uiPrefs.intensity * 100)}%</>}>
-            <input
-              type="range"
-              aria-label="光晕强度"
-              min="0"
-              max="1"
-              step="0.05"
-              value={uiPrefs.intensity}
-              onChange={event => updateTheme({ intensity: Number(event.target.value) })}
-            />
-          </Row>
-        </div>
-      </Card>
-
-      <Card
-        title="桌宠"
-      >
-        <div className="pet-studio">
-          <div className="pet-stage">
-            <div className="appearance-preview" style={{ position: 'relative' }}>
-              <PetBody preferences={draft} atlasOverride={atlas}
-                activity={previewTyping ? 'quiet' : previewActivity}
-                turn={previewTyping ? 0 : turn*Math.PI/180}
-                keyboard={{active:previewTyping, intensity:tier===4?'fever':'steady',
-                  tier, pulseId:previewPulse, pressedKeys:[previewKey.code], lastKey:previewKey, keyDetailAccess:true}} />
-            </div>
-            {previewTyping ? <input type="range" min={0} max={4} step={1} value={tier}
-              onChange={event=>setTier(Number(event.target.value) as PetTypingTier)}
-              aria-label="键盘等级预览" title={TYPING_TIER_LABELS[tier]} aria-valuetext={TYPING_TIER_LABELS[tier]} />
-              : model && draft.sprite!=='custom' && <input type="range" min={-180} max={180} step={1} value={turn}
-                onChange={event=>setTurn(Number(event.target.value))} onDoubleClick={()=>setTurn(0)}
-                aria-label="旋转桌宠" title="左右转身 · 双击回正" />}
-            <div className="state-preview-bar" role="group" aria-label="动作预览状态">
-              {previewStates.map(state => (
-                <button
-                  key={state}
-                  type="button"
-                  className={!previewTyping && previewActivity === state ? 'pill-btn active' : 'pill-btn'}
-                  onClick={() => { setPreviewTyping(false); setPreviewActivity(state); }}
-                >
-                  {PET_ACTIVITY_LABELS[state]}
-                </button>
-              ))}
-              <button
-                type="button"
-                className={previewTyping ? 'pill-btn active' : 'pill-btn'}
-                onClick={() => setPreviewTyping(value => !value)}
-              >
-                敲键盘
-              </button>
-            </div>
-          </div>
-
-          <div className="detail-stack">
-            {draft.sprite!=='custom' && <div className="state-preview-bar" role="group" aria-label="桌宠显示方式">
-              {([true,false] as const).map(value=><button key={String(value)} type="button" aria-pressed={model===value}
-                className={model===value?'pill-btn active':'pill-btn'}
-                onClick={()=>{try {setModelPreference(value);} catch {setNotice('暂时无法保存显示方式。');}}}>
-                {value?'立体 3D':'原画 2D'}
+    <PageShell className="room" label="外观">
+      <form id="pet-appearance" className="pet-studio" aria-busy={busy}
+        onSubmit={event=>{event.preventDefault(); if (!busy) void save();}}>
+        <PetStudio draft={draft} atlas={atlas} model={model}/>
+        <div className="room-controls">
+          <section className="room-section">
+            <h3>{selectedTheme.name}</h3>
+            <div className="room-views" role="group" aria-label="界面主题">
+              {ATMOSPHERE_THEMES.map(theme=><button type="button" key={theme.id} disabled={busy}
+                aria-label={theme.name} title={theme.name} aria-pressed={theme.id===selectedTheme.id}
+                onClick={()=>{if (theme.id!==selectedTheme.id) void updateTheme({atmosphereId:theme.id});}}>
+                <span aria-hidden="true" className="lake-view" data-lake={theme.id}/>
+                {theme.id===selectedTheme.id && <span className="scene-check"><Icon name="check" size={12}/></span>}
               </button>)}
-            </div>}
-            {draft.sprite!=='custom' && <label className="pet-idle-choice">
-              <input type="checkbox" checked={pastimes} onChange={event=>{
-                try {setPastimePreference(event.target.checked);} catch {setNotice('暂时无法保存小动作设置。');}
-              }} />空闲时做自己的小事
-            </label>}
-            <Field label="宠物外观">
-              <select
-                aria-label="宠物外观"
-                value={draft.sprite || 'skadi-v2'}
-                onChange={event => setDraft({ ...draft, sprite: event.target.value as CompanionPreferences['sprite'] })}
-              >
-                <option value="skadi-v2">浊蒂 · 完整动画（8×11）</option>
+            </div>
+            <label className="room-light" title={'光晕强度 · '+Math.round(uiPrefs.intensity*100)+'%'}>
+              <SunDim size={17}/>
+              <RoomSlider aria-label="光晕强度" min={0} max={1} step="0.05"
+                value={uiPrefs.intensity} onChange={event=>{
+                  const intensity=Number(event.target.value);
+                  setUiPrefs(value=>({...value,intensity}));
+                  void updateTheme({intensity});
+                }}/>
+              <Sun size={17}/>
+            </label>
+          </section>
+          <section className="room-section">
+            <div className="room-line">
+              <h3>{draft.sprite==='custom' ? companionName : '浊心斯卡蒂'}</h3>
+              {draft.sprite!=='custom' && <div className="room-model" role="group" aria-label="桌宠显示方式">
+                {([true,false] as const).map(value=><button key={String(value)} type="button"
+                  aria-label={value?'立体 3D':'原画 2D'} title={value?'立体 3D':'原画 2D'} aria-pressed={model===value}
+                  onClick={()=>{try {setModelPreference(value);} catch {setNotice('暂时无法保存显示方式。');}}}>
+                  {value?'3D':'2D'}
+                </button>)}
+              </div>}
+            </div>
+            <div className="room-formats">
+              <Box size={17}/>
+              <select aria-label="宠物外观" value={draft.sprite || 'skadi-v2'}
+                onChange={event=>setEdits({...edits,sprite:event.target.value as CompanionPreferences['sprite']})}>
+                <option value="skadi-v2">浊蒂 · 完整动画</option>
                 <option value="skadi">浊蒂 · 经典</option>
                 {draft.image_id && <option value="custom">自定义图片 / 精灵图</option>}
               </select>
-            </Field>
-
-            <Actions>
               <button
                 type="button"
-                className="secondary-btn"
+                className="icon-btn" aria-label="选择自定义图片" title="选择自定义图片"
                 disabled={busy}
                 onClick={() => {
                   setBusy(true);
                   void window.lobuddy?.pickPet()
                     .then(value => {
                       if (value) {
-                        setDraft(value);
+                        setStored(value);
+                        setEdits(previous=>({...previous,sprite:'custom'}));
                         setTimeout(refreshAppIconPreview, 240);
-                        setNotice('自定义外观已保存，应用图标已同步更新。若上传的是 8×11 精灵图将自动按多状态播放。');
+                        setNotice('自定义外观已保存。');
                       }
                     })
                     .catch(error => setNotice(errorText(error)))
@@ -342,12 +250,8 @@ export function CompanionPanel() {
                 }}
               >
                 <Icon name="image" size={16} />
-                选择自定义图片
               </button>
-              <button type="button" className="secondary-btn" onClick={() => { void window.lobuddy?.windowAction('pet'); }}>显示桌宠</button>
-              <button type="button" className="secondary-btn" onClick={() => { void window.lobuddy?.windowAction('chat'); }}>打开快速聊天</button>
-            </Actions>
-
+            </div>
             {draft.sprite === 'custom' && draft.image_id && (
               <div className="atlas-config-box">
                 <div className="atlas-meta">
@@ -380,15 +284,54 @@ export function CompanionPanel() {
               </div>
             )}
 
+            <label className="room-adjust">
+              <Expand size={15}/>大小
+              <RoomSlider aria-label="桌宠大小" min={0.5} max={2} step="0.05" value={draft.scale ?? 1}
+                onChange={event=>setEdits({...edits,scale:Number(event.target.value)})}/>
+              <span>{Math.round((draft.scale ?? 1)*100)}%</span>
+            </label>
+            <label className="room-adjust">
+              <Droplet size={15}/>不透明度
+              <RoomSlider aria-label="桌宠不透明度" min={0.3} max={1} step="0.05" value={draft.opacity ?? 1}
+                onChange={event=>setEdits({...edits,opacity:Number(event.target.value)})}/>
+              <span>{Math.round((draft.opacity ?? 1)*100)}%</span>
+            </label>
+          </section>
+          <section className="room-section switches">
+            <label><Pin size={16}/>保持置顶
+              <input type="checkbox" aria-label="桌宠保持在最前" checked={draft.always_on_top ?? true}
+                onChange={event=>setEdits({...edits,always_on_top:event.target.checked})}/>
+            </label>
+            {draft.sprite!=='custom' && <label><Paintbrush size={16}/>空闲时做自己的小事
+              <input type="checkbox" checked={pastimes} onChange={event=>{
+                try {setPastimePreference(event.target.checked);} catch {setNotice('暂时无法保存小动作设置。');}
+              }}/>
+            </label>}
+            <label title="打字、对话和专注时会停下来"><Footprints size={16}/>桌面闲逛
+              <input type="checkbox" aria-label="桌面闲逛与好奇探索" disabled={busy} checked={draft.roam_enabled ?? true}
+                onChange={event=>void toggle('roam_enabled',event.target.checked)}/>
+            </label>
+            <label><Keyboard size={16}/>打字陪伴
+              {typingStatus && (draft.typing_companion_enabled ?? true) &&
+                <small title={TYPING_TIER_LABELS[typingStatus.tier]}>今日 {typingStatus.todayCount.toLocaleString()} 键</small>}
+              <input type="checkbox" aria-label="打字陪伴与今日按键统计" disabled={busy} checked={draft.typing_companion_enabled ?? true}
+                onChange={event=>void toggle('typing_companion_enabled',event.target.checked)}/>
+            </label>
+            {typingStatus && (draft.typing_companion_enabled ?? true) && <div className="key-consent">
+              {typingStatus.keyDetailAccess ? <span>实时键位已开启</span> :
+                <button type="button" disabled={busy} onClick={()=>void requestKeyDetailAccess()}>开启实时键位显示</button>}
+              <small>键位只用于动画，不保存。</small>
+            </div>}
+            <div className="room-extras">
+              <button type="button" onClick={()=>void window.lobuddy?.windowAction('pet')}><Icon name="monitor" size={16}/>显示桌宠</button>
+              <button type="button" onClick={()=>void window.lobuddy?.windowAction('chat')}><Icon name="quick" size={16}/>打开快速聊天</button>
+            </div>
+          </section>
+          <details className="room-extra">
+            <summary><Layers size={15}/>头像与图标</summary>
             <div className="avatar-config-box">
               <CompanionAvatar preferences={draft} name={companionName} size="lg" />
               <div className="avatar-config-copy">
-                <strong>聊天与侧栏头像</strong>
-                <small>
-                  {draft.avatar_image_id
-                    ? '当前使用自定义聊天头像；清空后将自动截取当前桌宠形象。'
-                    : `当前自动跟随桌宠形象；无图时兜底显示「${Array.from(companionName.trim())[0] || '伴'}」。`}
-                </small>
                 <div className="avatar-config-actions">
                   <button
                     type="button"
@@ -399,8 +342,8 @@ export function CompanionPanel() {
                       void window.lobuddy?.pickAvatar()
                         .then(value => {
                           if (value) {
-                            setDraft(value);
-                            setNotice('聊天头像已更新，所有对话窗口已立即生效。');
+                            setStored(value);
+                            setNotice('聊天头像已更新。');
                           }
                         })
                         .catch(error => setNotice(errorText(error)))
@@ -417,10 +360,10 @@ export function CompanionPanel() {
                       disabled={busy}
                       onClick={() => {
                         setBusy(true);
-                        void request('companion.save', { ...draft, avatar_image_id: null })
+                        void request('companion.save', { ...stored, avatar_image_id: null })
                           .then(saved => {
-                            setDraft(saved);
-                            setNotice('已恢复跟随当前桌宠形象作为头像。');
+                            setStored(saved);
+                            setNotice('头像已跟随桌宠。');
                           })
                           .catch(error => setNotice(errorText(error)))
                           .finally(() => setBusy(false));
@@ -447,92 +390,27 @@ export function CompanionPanel() {
                 <CompanionAvatar preferences={draft} name={companionName} size="lg" />
               )}
               <div className="avatar-config-copy">
-                <strong>应用图标联动（Dock 与菜单栏）</strong>
-                <small>
-                  每个人的应用图标都会自动跟随当前虚拟宠物形象与情绪主题生成；切换宠物、上传自定义形象或更换主题后会即时更新。
-                </small>
+                <strong>Dock 与菜单栏</strong><small>跟随桌宠与主题</small>
               </div>
             </div>
 
-            <div className="rows">
-              <Row label={<>大小 · {Math.round((draft.scale ?? 1) * 100)}%</>}>
-                <input type="range" min="0.5" max="2" step="0.05" value={draft.scale ?? 1} onChange={event => setDraft({ ...draft, scale: Number(event.target.value) })} />
-              </Row>
-              <Row label={<>不透明度 · {Math.round((draft.opacity ?? 1) * 100)}%</>}>
-                <input type="range" min="0.3" max="1" step="0.05" value={draft.opacity ?? 1} onChange={event => setDraft({ ...draft, opacity: Number(event.target.value) })} />
-              </Row>
-              <Row label="桌宠保持在最前">
-                <input type="checkbox" checked={draft.always_on_top ?? true} onChange={event => setDraft({ ...draft, always_on_top: event.target.checked })} />
-              </Row>
-              <Row
-                label="桌面闲逛与好奇探索"
-                hint="空闲时在桌面散步，并好奇地跑到其他应用图标旁边凑近看看；专注、拖拽、悬停或对话时会自动停下。"
-              >
-                <input
-                  type="checkbox"
-                  aria-label="桌面闲逛与好奇探索"
-                  disabled={busy}
-                  checked={draft.roam_enabled ?? true}
-                  onChange={event => { void toggleRoam(event.target.checked); }}
-                />
-              </Row>
-              <Row
-                label={
-                  <>
-                    打字陪伴与今日按键统计
-                    {typingStatus && (draft.typing_companion_enabled ?? true) && (
-                      <span className="eyebrow-pill" style={{ marginLeft: 8 }}>
-                        今日 {typingStatus.todayCount} 键 · {TYPING_TIER_LABELS[typingStatus.tier]}
-                      </span>
-                    )}
-                    {typingStatus?.keyDetailAccess && (draft.typing_companion_enabled ?? true) && (
-                      <span className="eyebrow-pill" style={{ marginLeft: 6 }}>
-                        实时键位已同步
-                      </span>
-                    )}
-                  </>
-                }
-                hint="默认仅统计按键次数与节奏；授权 macOS「输入监控」后，小键盘可实时点亮你按下的具体键位，桌宠双手也会精准敲到对应按键（纯实时动画，绝不保存或上传任何按键内容）。"
-              >
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                  {(draft.typing_companion_enabled ?? true) && typingStatus && !typingStatus.keyDetailAccess && (
-                    <button
-                      type="button"
-                      className="secondary-btn"
-                      disabled={busy}
-                      onClick={() => { void requestKeyDetailAccess(); }}
-                    >
-                      开启实时键位显示
-                    </button>
-                  )}
-                  <input
-                    type="checkbox"
-                    aria-label="打字陪伴与今日按键统计"
-                    disabled={busy}
-                    checked={draft.typing_companion_enabled ?? true}
-                    onChange={event => { void toggleTyping(event.target.checked); }}
-                  />
+          </details>
+          <details className="room-extra">
+            <summary><Keyboard size={15}/>全局快捷键</summary>
+            <dl className="shortcut-list">
+              {Object.entries(status?.shortcuts || {}).map(([key, registered]) => (
+                <div key={key}>
+                  <dd>{key.endsWith('Space') ? '快速聊天' : key.endsWith('L') ? '管理窗口' : '开始 / 暂停专注'} · {registered ? '已启用' : '被占用，可使用托盘'}</dd>
+                  <dt>{key.replace('CommandOrControl', '⌘ / Ctrl').replaceAll('+', ' + ')}</dt>
                 </div>
-              </Row>
-            </div>
-            <Actions>
-              <button type="button" className="primary" disabled={busy} onClick={() => { void save(); }}>保存外观</button>
-            </Actions>
-            {notice && <p className="notice-banner" role="status">{notice}</p>}
-          </div>
+              ))}
+            </dl>
+          </details>
         </div>
-      </Card>
-
-      <Card title="全局快捷键">
-        <dl className="shortcut-list">
-          {Object.entries(status?.shortcuts || {}).map(([key, registered]) => (
-            <div key={key}>
-              <dd>{key.endsWith('Space') ? '快速聊天' : key.endsWith('L') ? '管理窗口' : '开始 / 暂停专注'} · {registered ? '已启用' : '被占用，可使用托盘'}</dd>
-              <dt>{key.replace('CommandOrControl', '⌘ / Ctrl').replaceAll('+', ' + ')}</dt>
-            </div>
-          ))}
-        </dl>
-      </Card>
+        {notice && <button type="button" className="room-notice" title="关闭" onClick={()=>setNotice('')}>
+          <span role="status">{notice}</span><Icon name="close" size={13}/>
+        </button>}
+      </form>
     </PageShell>
   );
 }

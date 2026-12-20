@@ -57,12 +57,14 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   bounce.position.set(50,-60,100);
   scene.add(fill,key,edge,bounce);
   const tools=sculptor();
-  const actor=joint(scene);
+  // Rotate the whole scene around her feet. Hands and props share the same local space.
+  const turntable=joint(scene);
+  const actor=joint(turntable);
   const {head,cascade,expression,locks,tail}=makeHead(actor,tools,palette);
   const {arms,legs,chest,cape}=makeBody(actor,tools,palette);
   batchPaintedParts(actor);
-  const type=makeKeyboard(scene,tools);
-  const life=makePastimes(scene,tools);
+  const type=makeKeyboard(turntable,tools);
+  const life=makePastimes(turntable,tools);
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   const hands=[new T.Vector3(-30,46,10),new T.Vector3(30,46,10)];
   const target=new T.Vector3(),inverse=new T.Quaternion();
@@ -142,7 +144,9 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     tilt=damp(tilt,(hobby?hobby.tilt:look?-.19*gazeX:alert?.11:listening?-.16:thinking?.1:nod)+.08*lift+snuggle*.14-drowse*.17);
     lean=damp(lean,typing ? 0 : walking?dir*.73:look?gazeX*.19:-.065,7);
     sway=damp(sway,(oldYaw-yaw)*5,5);
-    actor.rotation.set(0,lean+(s.turn ?? 0),.07*lift+.028*stride*sin(t*8));
+    const turning=turntable.rotation.y!==(s.turn ?? 0);
+    turntable.rotation.y=s.turn ?? 0;
+    actor.rotation.set(0,lean,.07*lift+.028*stride*sin(t*8));
     actor.position.y=breath*.48+stride*Math.abs(sin(t*8))*3.3+lift*5+joy*Math.abs(sin((t-patAt)*10))*4;
     chest.position.y=breath*.55+bob*.32;
     head.position.y=119+breath*.44+bob-drowse*3;
@@ -173,7 +177,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
       arms[i](hands[i],typing?1:0);
     }
     renderer.render(scene,camera);
-    const lively=typing || walking || hover || drag || joy || !quiet;
+    const lively=typing || walking || hover || drag || joy || !quiet || turning;
     const fps=calm ? 5 : lively ? 32 : s.focus || drowse>.95 ? 7 : 13;
     timer=window.setTimeout(()=>{frame=requestAnimationFrame(render);},Math.max(1,1000/fps-9));
   }
