@@ -144,12 +144,13 @@ function sleeve(parent:T.Group,d:number,tools:Sculptor,colors:Palette) {
     part.scale.y=Math.max(.38,axis.length()/15);
     part.quaternion.setFromUnitVectors(down,axis.normalize());
   }
-  return (target:T.Vector3,extension:number) => {
+  return (target:T.Vector3,extension:number,grip=0,roll=0) => {
     // Separate the hand from the forearm so the wrist stays inside the
     // cuff, even on the far keyboard rows and during the book animation.
     hand.position.copy(target);
-    hand.rotation.set(-.787*extension,-.15*d,.24*d*(1-extension));
-    wrist.set(0,4.61,0).applyQuaternion(hand.quaternion).add(target);
+    hand.rotation.set(-.787*extension,-.15*d,.24*d*(1-extension)*(1-Math.abs(grip))+grip*1.5-roll);
+    hand.scale.setScalar(1+.24*Math.abs(grip));
+    wrist.set(0,4.61*hand.scale.y,0).applyQuaternion(hand.quaternion).add(target);
     const reach=shoulder.distanceTo(wrist);
     const bend=Math.sqrt(Math.max(0,15**2-reach**2*.25));
     elbow.lerpVectors(shoulder,wrist,.52);

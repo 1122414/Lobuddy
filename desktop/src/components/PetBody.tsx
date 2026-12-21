@@ -583,7 +583,7 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
   const {active:typing,pulseId,keyDetailAccess,pressedKeys,lastKey}=pose.keyboard;
   useLayoutEffect(()=>{
     redraw.current?.();
-  },[typing,pulseId,keyDetailAccess,pressedKeys,lastKey]);
+  },[typing,pulseId,keyDetailAccess,pressedKeys,lastKey,pose.peek,pose.dragging]);
   const scale=preferences.scale ?? 1;
   const active=model && ready;
   const interest=pose.character?.interest;
@@ -591,7 +591,8 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
   return <span className="pet-body" data-interest={interest} data-manner={pose.character?.manner}
     data-pastime={working || frame?.scene} data-renderer={active?'model':failed?'fallback':'atlas'}
     style={active && pose.inspectDesk ? {width:'100%',height:'100%'} : {width:144*scale,height:156*scale}}>
-    {!active && <PetSprite preferences={preferences} activity={pose.activity} facing={pose.facing} roaming={pose.roaming}
+    {!active && <PetSprite preferences={preferences} activity={pose.activity} facing={pose.facing}
+      roaming={pose.peek && preferences.sprite!=='custom' ? 'peeking' : pose.roaming}
       typingIntensity={pose.keyboard.active?pose.keyboard.intensity:'idle'} atlasOverride={atlasOverride} />}
     {!active && frame && ['fold','launch','watch','read'].includes(frame.scene) &&
       <svg className="atlas-pastime" viewBox="0 0 56 34" aria-hidden="true" stroke="#473046" strokeWidth="1.4" strokeLinejoin="round">

@@ -441,9 +441,9 @@ export function PetSurface() {
   const roamEnabled = state.preferences.roam_enabled ?? true;
   const typingEnabled = state.preferences.typing_companion_enabled ?? true;
   const typingActive = typingEnabled && typingState.enabled && typingState.isTyping && state.activity === 'quiet';
-  const isEdgePeeking = dockEdge !== null && !typingActive && !isDragging;
+  const isEdgePeeking = dockEdge !== null && !typingActive;
   const effectiveRoam: PetRoamState['phase'] =
-    !isEdgePeeking && !typingActive && roamEnabled && state.activity === 'quiet' && state.focus.state !== 'focusing' ? roamState.phase : 'idle';
+    !isEdgePeeking && !isDragging && !typingActive && roamEnabled && state.activity === 'quiet' && state.focus.state !== 'focusing' ? roamState.phase : 'idle';
   const effectiveFacing: 'left' | 'right' =
     isEdgePeeking ? (dockEdge === 'right' ? 'left' : 'right') : roamState.facing;
   const effectiveTypingIntensity: PetTypingIntensity = typingActive ? typingState.intensity : 'idle';
@@ -688,7 +688,6 @@ export function PetSurface() {
             if (event.button !== 0) return;
             event.currentTarget.setPointerCapture(event.pointerId);
             drag.current = { x: event.screenX, y: event.screenY, lastX: event.screenX, lastY: event.screenY, dist: 0, moved: false };
-            setIsDragging(true);
             call('drag-start');
           }}
           onPointerMove={event => {
@@ -696,7 +695,10 @@ export function PetSurface() {
               drag.current.dist += Math.hypot(event.screenX - drag.current.lastX, event.screenY - drag.current.lastY);
               drag.current.lastX = event.screenX;
               drag.current.lastY = event.screenY;
-              if (Math.hypot(event.screenX - drag.current.x, event.screenY - drag.current.y) > 4) drag.current.moved = true;
+              if (!drag.current.moved && Math.hypot(event.screenX - drag.current.x, event.screenY - drag.current.y) > 4) {
+                drag.current.moved = true;
+                setIsDragging(true);
+              }
               if (drag.current.moved) call('drag-move');
             }
           }}
@@ -729,11 +731,11 @@ export function PetSurface() {
           onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') call('whisper'); }}
         >
           {(state.ready || state.error) && <PetBody preferences={state.preferences} activity={displayActivity}
-            roaming={effectiveRoam} facing={effectiveFacing} dragging={isDragging} peek={isEdgePeeking}
+            roaming={effectiveRoam} facing={effectiveFacing} dragging={isDragging && !isEdgePeeking} peek={isEdgePeeking}
             sleepy={sleepy} pat={pat} autonomous={autonomous} character={character}
             focus={quietWork || state.focus.state==='focusing'}
             keyboard={{ ...typingState, active:typingActive, intensity:effectiveTypingIntensity }} />}
-          {sleepy && !typingActive && <span className="pet-sleep-mark" aria-hidden="true">zZ</span>}
+          {sleepy && !typingActive && !isEdgePeeking && <span className="pet-sleep-mark" aria-hidden="true">zZ</span>}
         </button>
 
         {letter && <div className="pet-post" data-pet-hit>

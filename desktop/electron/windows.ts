@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TaskFocus,TaskResult,TaskSupport,CompanionPreferences } from '../../shared/desktop-protocol';
 import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, PetStageCue, QuickLayout, WindowAction, WindowStatus } from '../../shared/desktop-api';
-import { clampWindow, petWindowSize, quickBounds, resolvePetEdgeDock, type Rect } from './geometry';
+import { clampWindow, dragPet, petWindowSize, quickBounds, resolvePetEdgeDock, type PetDragOrigin, type Rect } from './geometry';
 import { Courtyard } from './courtyard';
 import type { TaskObserver } from './task-observer';
 import { CompanionPresenceService } from './companion-presence';
@@ -41,7 +41,7 @@ export class Windows {
   private lastTrayTypingBucket = -1;
   private trayKeyAccess = false;
   private dockEdge: PetDockEdge = null;
-  private drag?: { cursor: Electron.Point; bounds: Rect };
+  private drag?: PetDragOrigin & { moved: boolean };
   private shortcuts: Record<string, boolean> = {};
   private readonly stateFile: string;
   private readonly data: string;
@@ -397,38 +397,35 @@ export class Windows {
       case 'drag-start':
         if (surface !== 'pet') throw Error('Only pet can drag');
         this.roam.notifyUserInteraction(18_000);
-        this.drag = { cursor: screen.getCursorScreenPoint(), bounds: this.windows.get('pet')!.getBounds() }; break;
+        this.drag = {
+          cursor: screen.getCursorScreenPoint(), bounds: this.windows.get('pet')!.getBounds(),
+          edge: this.typing.isActivelyTyping() ? null : this.dockEdge, moved: false,
+        };
+        break;
       case 'drag-move':
         if (surface !== 'pet' || !this.drag) return;
-        {
-          const cursor = screen.getCursorScreenPoint();
-          const nextRaw = {
-            ...this.drag.bounds,
-            x: this.drag.bounds.x + cursor.x - this.drag.cursor.x,
-            y: this.drag.bounds.y + cursor.y - this.drag.cursor.y,
-          };
-          this.windows.get('pet')!.setBounds(clampWindow(nextRaw, this.areas(), cursor));
-        }
+        this.drag.moved = true;
+        this.movePet(this.drag, false);
         break;
       case 'drag-end':
         if (surface !== 'pet') throw Error('Only pet can drag');
-        {
-          const pet = this.windows.get('pet');
-          const hadDrag = Boolean(this.drag);
-          this.drag = undefined;
-          if (pet && !pet.isDestroyed() && hadDrag) {
-            const cursor = screen.getCursorScreenPoint();
-            const resolved = resolvePetEdgeDock(pet.getBounds(), this.areas(), { cursor });
-            pet.setBounds(resolved.bounds);
-            this.dockEdge = resolved.edge;
-            this.emitDockState();
-          }
-          this.savePosition();
-          this.positionQuick();
-          this.roam.notifyUserInteraction(18_000);
-        }
+        if (this.drag?.moved) this.movePet(this.drag, true);
+        this.drag = undefined;
+        this.savePosition();
+        this.positionQuick();
+        this.roam.notifyUserInteraction(18_000);
         break;
       default: throw Error('Invalid window action');
+    }
+  }
+  private movePet(start: PetDragOrigin, released: boolean) {
+    const pet = this.windows.get('pet');
+    if (!pet || pet.isDestroyed()) return;
+    const next = dragPet(start, screen.getCursorScreenPoint(), this.areas(), released);
+    pet.setBounds(next.bounds);
+    if (this.dockEdge !== next.edge) {
+      this.dockEdge = next.edge;
+      this.emitDockState();
     }
   }
   async setPetAtlasHint(raw: unknown): Promise<void> {

@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { clampWindow, chatBounds, petWindowSize, quickBounds, resolvePetEdgeDock } = require('../dist-electron/desktop/electron/geometry');
+const { clampWindow, chatBounds, petWindowSize, quickBounds, resolvePetEdgeDock, dragPet } = require('../dist-electron/desktop/electron/geometry');
 
 test('window remains visible on negative-coordinate and removed displays in DIP', () => {
   const areas = [{ x: -1920, y: 0, width: 1920, height: 1080 }, { x: 0, y: 24, width: 1512, height: 900 }];
@@ -60,6 +60,35 @@ test('pet edge docking detects left and right edges on every display and never d
   const resized = resolvePetEdgeDock({ x: 1180, y: 300, width: 340, height: 380 }, displays, { preserveEdge: 'right' });
   assert.equal(resized.edge, 'right');
   assert.equal(resized.bounds.x, 1512 - 340);
+});
+
+test('edge grip follows vertical movement and releases under the pointer without the transparent margin', () => {
+  const displays=[{x:-1512,y:24,width:1512,height:980},{x:0,y:24,width:1512,height:980}];
+  for (const scale of [.5,1,2]) for (const edge of ['left','right']) {
+    const size=petWindowSize(scale);
+    const left=edge==='left',sign=left?1:-1;
+    const bounds={...size,x:left?0:-size.width,y:170};
+    const cursor={x:sign*Math.round(41*scale),y:405};
+    const start={bounds,cursor,edge};
+    const slide=dragPet(start,{x:cursor.x+sign*6,y:480},displays);
+    assert.deepEqual(slide.bounds,{...bounds,y:245});
+    assert.equal(slide.edge,edge);
+    const pull=dragPet(start,{x:sign*118,y:442},displays);
+    assert.equal(pull.edge,null,'inward pull clears the grip before the window has moved');
+    assert.equal(pull.bounds.x,bounds.x);
+    const free=dragPet(start,{x:sign*470,y:366},displays);
+    assert.equal(free.edge,null);
+    assert.equal(free.bounds.x+size.width/2,sign*470);
+    assert.equal(free.bounds.y,131);
+    const seam=dragPet(start,{x:-12*sign,y:366},displays);
+    assert.equal(seam.edge,left?'right':'left');
+    assert.equal(seam.bounds.x,left?-size.width:0);
+  }
+  const bounds={x:341,y:260,...petWindowSize()};
+  const start={bounds,cursor:{x:530,y:490},edge:null};
+  assert.deepEqual(dragPet(start,{x:433,y:450},displays).bounds,{...bounds,x:244,y:220});
+  assert.equal(dragPet(start,{x:168,y:450},displays).edge,null,'free drags snap on release only');
+  assert.equal(dragPet(start,{x:168,y:450},displays,true).edge,'left');
 });
 
 test('one-line input stays next to the body and grows upwards on the pet display', () => {

@@ -218,6 +218,8 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await pet.emulateMedia({reducedMotion:'no-preference'});
     await pulse({...keys,enabled:false});
     await pet.locator('.pet-keyboard-prop').waitFor({state:'detached'});
+    stage='edge grip';
+    await require('./edge-checks.cjs')({app,pet,pulse,space,snap});
     stage='rotate';
     await button('桌宠与专注').click();
     const studio=page.locator('.pet-studio');

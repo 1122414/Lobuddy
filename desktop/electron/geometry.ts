@@ -10,6 +10,10 @@ export function petWindowSize(scale = 1) {
 }
 
 export type PetDockEdge = 'left' | 'right' | null;
+type Point = { x: number; y: number };
+export interface PetDragOrigin { bounds: Rect; cursor: Point; edge: PetDockEdge }
+const windowSnap = 28;
+const cursorSnap = 64;
 
 export interface PetDockResult {
   edge: PetDockEdge;
@@ -60,15 +64,16 @@ export function resolvePetEdgeDock(
   bounds: Rect,
   displays: Rect[],
   options: {
-    cursor?: { x: number; y: number };
+    cursor?: Point;
+    cursorOnly?: boolean;
     windowThresholdPx?: number;
     cursorThresholdPx?: number;
     preserveEdge?: PetDockEdge;
   } = {},
 ): PetDockResult {
   if (!displays.length) throw Error('No display');
-  const windowThreshold = options.windowThresholdPx ?? 28;
-  const cursorThreshold = options.cursorThresholdPx ?? 64;
+  const windowThreshold = options.windowThresholdPx ?? windowSnap;
+  const cursorThreshold = options.cursorThresholdPx ?? cursorSnap;
 
   const anchor = options.cursor ?? { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
   const displayIndex = pickDisplayIndex(anchor, displays);
@@ -82,8 +87,8 @@ export function resolvePetEdgeDock(
     return { edge: 'right', bounds: { ...clamped, x: area.x + area.width - clamped.width }, displayIndex };
   }
 
-  const winDistLeft = clamped.x - area.x;
-  const winDistRight = (area.x + area.width) - (clamped.x + clamped.width);
+  const winDistLeft = options.cursorOnly ? Infinity : clamped.x - area.x;
+  const winDistRight = options.cursorOnly ? Infinity : (area.x + area.width) - (clamped.x + clamped.width);
 
   const cursorInsideX = options.cursor
     ? options.cursor.x >= area.x - 12 && options.cursor.x <= area.x + area.width + 12
@@ -112,6 +117,23 @@ export function resolvePetEdgeDock(
     return { edge: 'right', bounds: { ...clamped, x: area.x + area.width - clamped.width }, displayIndex };
   }
   return { edge: null, bounds: clamped, displayIndex };
+}
+
+export function dragPet(start: PetDragOrigin, cursor: Point, displays: Rect[], released = false): PetDockResult {
+  const { bounds, edge } = start;
+  const y = bounds.y + cursor.y - start.cursor.y;
+  if (edge) {
+    // The face starts at the window edge but returns to its centre on release.
+    // Test the pointer here, since the transparent window can still be flush.
+    const inset = edge === 'left' ? start.cursor.x - bounds.x : bounds.x + bounds.width - start.cursor.x;
+    const x = cursor.x - bounds.width / 2;
+    return resolvePetEdgeDock({ ...bounds, x, y }, displays, {
+      cursor, cursorOnly: true, cursorThresholdPx: Math.max(cursorSnap, inset + windowSnap),
+    });
+  }
+  const next = { ...bounds, x: bounds.x + cursor.x - start.cursor.x, y };
+  if (released) return resolvePetEdgeDock(next, displays, { cursor });
+  return { bounds: clampWindow(next, displays, cursor), edge: null, displayIndex: pickDisplayIndex(cursor, displays) };
 }
 
 export function chatBounds(pet: Rect, displays: Rect[]): Rect {

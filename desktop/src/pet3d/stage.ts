@@ -79,8 +79,9 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
   const hands=[new T.Vector3(-31,44,6),new T.Vector3(31,44,6)];
   const target=new T.Vector3(),inverse=new T.Quaternion();
+  const rollAxis=new T.Vector3(0,0,1);
   let x=0,y=0,gazeX=0,gazeY=0,hover=false,lastPat=0,patAt=-10;
-  let tilt=0,pitch=0,yaw=0,lean=0,lift=0,stride=0,sway=0,drowse=0,singing=0;
+  let tilt=0,pitch=0,yaw=0,lean=0,lift=0,stride=0,sway=0,drowse=0,singing=0,grip=0,reach=0;
   let timer=0,frame=0,previous=0,clock=0;
   const zone=canvas.closest('.pet-touch') ?? canvas;
   const aim=(event:Event)=>{
@@ -162,23 +163,33 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     const joy=calm?0:Math.max(0,1-(t-patAt)/1.25);
     const snuggle=Math.min(1,joy*2.5);
     const damp=(v:number,dest:number,rate=9)=>calm?dest:T.MathUtils.damp(v,dest,rate,dt);
-    const hobby=life(calm || typing || drag || !quiet ? undefined : s.pastime,t,dt,s.character);
+    const edgePose=s.peek && !drag && !typing ? dir : 0;
+    // Only tuck the torso once the stage reaches the edge. Sampling the
+    // slide keeps the feet upright even if the first frame is late.
+    if (!edgePose || calm) grip=edgePose;
+    else if (grip!==edgePose) {
+      const box=zone.getBoundingClientRect();
+      const inset=Math.abs(box.left+box.width/2-(dir>0?0:window.innerWidth));
+      grip=dir*(1-T.MathUtils.smoothstep(inset,1,box.width*.32));
+    }
+    const hold=Math.abs(grip);
+    const hobby=life(calm || typing || drag || edgePose || !quiet ? undefined : s.pastime,t,dt,s.character);
     const {sin,PI}=Math;
     stride=damp(stride,walking?1:0);
     lift=damp(lift,drag?1:0,17);
-    drowse=damp(drowse,!typing && quiet && !hover && !walking && !drag && s.sleepy?1:0,3);
+    drowse=damp(drowse,!edgePose && !typing && quiet && !hover && !walking && !drag && s.sleepy?1:0,3);
     const pace=s.keyboard.intensity==='fever'?22:s.keyboard.intensity==='steady'?15:10;
     const bob=typing ? Math.sin(t*pace)*.86 : 0;
     const breath=calm?0:sin(t*2.22)*(s.character?.manner==='quiet' ? .68 : 1.08);
-    const look=hover && !calm && !s.focus;
+    const look=hover && !drag && !calm && !s.focus;
     gazeX=damp(gazeX,hobby?hobby.x:look?x:typing?sin(t*4)*.4:thinking?-.72:peek?dir:sin(t*.73)*.18,15);
     gazeY=damp(gazeY,hobby?hobby.y:look?y:typing?.9:thinking?-.9:listening?-.35:0,15);
     const nod=calm?0:.022*sin(t*1.68);
     const oldYaw=yaw;
-    yaw=damp(yaw,typing?gazeX*.09:look?gazeX*.53:peek?dir*.45:thinking?-.19:gazeX*.23+nod,6.4);
-    pitch=damp(pitch,.006+gazeY*.22+drowse*.42+.12*snuggle+(typing?bob*.023:nod*.4));
-    tilt=damp(tilt,(hobby?hobby.tilt:look?-.19*gazeX:alert?.11:listening?-.16:thinking?.1:nod)+.08*lift+snuggle*.14-drowse*.17);
-    lean=damp(lean,typing ? 0 : walking?dir*.73:look?gazeX*.19:s.turn===undefined?-.065:0,7);
+    yaw=damp(yaw,edgePose?dir*.22+gazeX*.05:typing?gazeX*.09:look?gazeX*.53:peek?dir*.45:thinking?-.19:gazeX*.23+nod,6.4);
+    pitch=damp(pitch,edgePose?.045+gazeY*.08:.006+gazeY*.22+drowse*.42+.12*snuggle+(typing?bob*.023:nod*.4));
+    tilt=drag?0:damp(tilt,edgePose?-dir*.09+nod:(hobby?hobby.tilt:look?-.19*gazeX:alert?.11:listening?-.16:thinking?.1:nod)+snuggle*.14-drowse*.17);
+    lean=damp(lean,typing || edgePose || drag ? 0 : walking?dir*.73:look?gazeX*.19:s.turn===undefined?-.065:0,7);
     sway=damp(sway,(oldYaw-yaw)*5,5);
     const turning=turntable.rotation.y!==(s.turn ?? 0);
     turntable.rotation.y=s.turn ?? 0;
@@ -196,12 +207,19 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     const elevation=inspect?.667:typing?.18+.487*forward*(1-.68*Math.abs(sin(azimuth))):0;
     turntable.rotation.x=elevation;
     turntable.position.y=26.9*(1-Math.cos(elevation))+(inspect ? 0 : 34.5*sin(elevation)*Math.cos(azimuth));
-    actor.rotation.set(0,lean,.07*lift+.028*stride*sin(t*8));
-    actor.position.y=breath*.48+stride*Math.abs(sin(t*8))*3.3+lift*5+joy*Math.abs(sin((t-patAt)*10))*4;
+    // Keep the torso behind the edge. Pivot about the neck and counter-
+    // rotate the head so she can rest her chin against the upper glove.
+    reach=damp(reach,edgePose && look ? 1 : 0,10);
+    const roll=-.76*grip;
+    actor.rotation.set(0,lean,roll+.028*stride*sin(t*8));
+    actor.position.x=grip*(23+3*reach+breath*.8)+119*sin(roll);
+    actor.position.y=119*(1-Math.cos(roll))+hold*1.8+breath*.48+stride*Math.abs(sin(t*8))*3.3+lift*5+joy*Math.abs(sin((t-patAt)*10))*4;
     chest.position.y=breath*.55+bob*.32;
     head.position.y=119+breath*.44+bob-drowse*3;
     head.rotation.set(pitch-elevation*forward,yaw,tilt,'YXZ');
-    cascade.rotation.set(-pitch*.64+elevation*forward*.83-.05*stride,.04*sin(t*1.5)+sway,-tilt*.57+stride*dir*.21);
+    if (edgePose) head.quaternion.premultiply(inverse.setFromAxisAngle(rollAxis,-roll));
+    cascade.scale.y=1-.105*hold;
+    cascade.rotation.set(-pitch*.64+elevation*forward*.83-.05*stride,.04*sin(t*1.5)+sway,-tilt*.57+stride*dir*.21-grip*.46);
     locks.forEach((lock,i)=>{lock.rotation.z=.022*sin(t*2+i*1.8)+sway*.14;});
     tassels.forEach((part,i)=>{
       part.rotation.z=classic ? nod*1.8+.14*snuggle+sway*.4 :
@@ -213,7 +231,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     const voice=s.activity==='speaking' ? syllable : 0;
     // The prop shares the same wrist as the keyboard. A keystroke or a
     // hobby takes that hand back immediately, including on the first frame.
-    const occupied=typing || drag || walking || !!hobby || snuggle>.2;
+    const occupied=typing || drag || walking || !!hobby || snuggle>.2 || !!edgePose;
     singing=!staff || occupied ? 0 : damp(singing,voice>0 ? 1 : 0,12);
     expression(gazeX,gazeY,(1-blink)*(1-drowse)*(1-snuggle)+.16*lift,snuggle,Math.max(voice,lift*.7),s.activity==='error'?1:0);
     const palms=type(s.keyboard,t,dt,calm,inspect);
@@ -221,7 +239,12 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
       const d=i===0?-1:1;
       const step=sin(t*8+PI*i)*stride;
       legs[i].rotation.set(step*.69-lift*(.32+.12*d*sin(t*6)),d*.09,d*(.011+.14*lift+.1*snuggle));
-      if (typing || hobby?.hands) {
+      if (hold) {
+        const top=d!==dir;
+        target.set(dir*7.5,top?77.6:52,top?31:23);
+        target.sub(actor.position).applyQuaternion(inverse.copy(actor.quaternion).invert());
+        target.y-=chest.position.y;
+      } else if (typing || hobby?.hands) {
         target.copy(hobby?.hands?.[i] ?? palms[i]).applyQuaternion(inverse.copy(actor.quaternion).invert());
         target.y-=actor.position.y+chest.position.y;
       } else {
@@ -232,12 +255,12 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
         else if((alert || s.activity==='speaking') && i===0) target.set(-45+sin(t*9)*4,72+sin(t*5)*4,20);
         if(drag) target.set(d*52,51+sin(t*6)*4,10);
       }
-      hands[i].lerp(target,calm?1:1-Math.exp(-dt*(typing?37:15)));
-      arms[i](hands[i],typing?1:0);
+      hands[i].lerp(target,calm ? 1 : Math.max(hold,1-Math.exp(-dt*(typing?37:15))));
+      arms[i](hands[i],typing?1:0,grip,roll);
     }
     staff?.(hands[0],singing,voice);
     contact.render(scene);
-    const lively=typing || walking || hover || drag || joy || !quiet || turning;
+    const lively=(edgePose && hold<.995) || typing || walking || hover || drag || joy || !quiet || turning;
     const fps=calm ? 5 : lively ? 32 : s.focus || drowse>.95 ? 7 : 13;
     timer=window.setTimeout(()=>{timer=0;frame=requestAnimationFrame(render);},Math.max(1,1000/fps-9));
   }
