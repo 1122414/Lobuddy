@@ -10,6 +10,8 @@ export interface KeyboardKeyDef {
   side: 'left' | 'right' | 'center';
 }
 
+// The catalogue and hand assignments use the typist's point of view.
+export const KEYBOARD_CENTER = { x: 71, y: 135.5 } as const;
 export const KEYBOARD_KEYS: readonly KeyboardKeyDef[] = [
   // Row 0: 1..0 + Backspace (y = 120.5)
   { code: '1', label: '1', x: 14, y: 120.5, w: 9.0, h: 5.2, side: 'left' },
@@ -82,7 +84,7 @@ export interface KeyboardInput {
 }
 
 // A count can animate the wrists, but only a confirmed key can light a cap.
-export function keyboardPose({ active, keyDetailAccess, pressedKeys = [], lastKey }: KeyboardInput) {
+export function keyboardPose({ active, keyDetailAccess, pressedKeys = [], lastKey, pulseId }: KeyboardInput) {
   const activeKeySet = new Set<string>();
   let popKey: PetTypedKey | undefined;
   if (active !== false && keyDetailAccess) {
@@ -94,19 +96,24 @@ export function keyboardPose({ active, keyDetailAccess, pressedKeys = [], lastKe
     }
   }
 
-  // Locate target key coordinates for her left and right hands.
-  let leftTargetKey: KeyboardKeyDef | undefined;
-  let rightTargetKey: KeyboardKeyDef | undefined;
-  let spacePressed = false;
+  // The sampler enumerates by key code. Let a fresh letter win over a
+  // held modifier on the same hand regardless of enumeration order.
+  const targets: Partial<Record<KeyboardKeyDef['side'], KeyboardKeyDef>> = {};
   for (const code of activeKeySet) {
     const def = KEY_BY_CODE.get(code);
-    if (!def) continue;
-    if (def.side === 'left') leftTargetKey = def;
-    else if (def.side === 'right') rightTargetKey = def;
-    else if (def.side === 'center') spacePressed = true;
+    if (def && (!lastKey || targets[def.side]?.code !== lastKey.code)) targets[def.side] = def;
   }
 
-  return { activeKeySet, leftTargetKey, rightTargetKey, spacePressed, popKey };
+  // Both rigs index the sleeves from our left to right. She faces us, so her
+  // right hand is first. Use the free hand for Space, alternating when alone.
+  const { left: leftTargetKey, right: rightTargetKey, center } = targets;
+  const space = leftTargetKey && rightTargetKey && lastKey?.code !== 'SPACE' ? undefined : center;
+  const leftThumb = !leftTargetKey && (!!rightTargetKey || pulseId % 2 === 0);
+  const hands = [
+    space && !leftThumb ? space : rightTargetKey,
+    space && leftThumb ? space : leftTargetKey,
+  ] as const;
+  return { activeKeySet, leftTargetKey, rightTargetKey, spacePressed: !!center, popKey, hands };
 }
 
 export function keyAccent(idx: number, { tier, intensity, pulseId }: KeyboardInput) {

@@ -1,10 +1,10 @@
 import * as T from 'three';
-import { KEYBOARD_KEYS, keyAccent, type KeyboardInput } from '../petKeyboard';
+import { KEYBOARD_CENTER, KEYBOARD_KEYS, keyAccent, type KeyboardInput } from '../petKeyboard';
 import { roundedProfile } from './surfaces';
 
 const across=1.164, back=1.43;
 export const caps=KEYBOARD_KEYS.map(k=>({
-  ...k,x:(k.x+k.w/2-71)*across,z:(k.y+k.h/2-135.5)*back,
+  ...k,x:(k.x+k.w/2-KEYBOARD_CENTER.x)*across,z:(k.y+k.h/2-KEYBOARD_CENTER.y)*back,
   width:k.w*across,depth:k.h*back,
 }));
 export const capHeight=4.23, depression=1.52;

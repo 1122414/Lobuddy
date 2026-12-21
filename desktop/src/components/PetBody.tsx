@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CompanionPreferences } from '../../../shared/desktop-protocol';
 import type { PetRoamState, PetTypingIntensity } from '../../../shared/desktop-api';
-import { KEYBOARD_KEYS, keyAccent, keyboardPose, type KeyboardInput } from '../petKeyboard';
+import { KEYBOARD_CENTER, KEYBOARD_KEYS, keyAccent, keyboardPose, type KeyboardInput, type KeyboardKeyDef } from '../petKeyboard';
 import { usePastime } from '../usePastime';
 import { isCodex8x11Atlas, readModelPreference, readPastimePreference, readPetAtlasConfig, subscribeUiPrefs, type PetAtlasConfig } from '../theme';
 import type { Pose } from '../pet3d/stage';
@@ -28,11 +28,13 @@ const rows: Record<PetActivity, [number, number[]]> = {
   error: [5, [140, 140, 140, 140, 140, 140, 140, 240]],
 };
 
-function clampArmPoint(x: number, y: number, minX: number, maxX: number, minY: number, maxY: number) {
-  return {
-    x: Math.max(minX, Math.min(maxX, x)),
-    y: Math.max(minY, Math.min(maxY, y)),
-  };
+// Rotate the target with the printed keys, keeping the short sprite arms in reach.
+function spriteHand(key: KeyboardKeyDef | undefined, restX: number, thumbX: number) {
+  if (!key) return { x: restX, y: 124.5 };
+  const x = 2 * KEYBOARD_CENTER.x - (key.x + key.w / 2);
+  const y = 2 * KEYBOARD_CENTER.y - (key.y + key.h / 2);
+  if (key.code === 'SPACE') return { x: thumbX, y: y - 1.3 };
+  return { x: restX + (x - restX) * 0.42, y: 122 + (y - 122) * 0.36 };
 }
 
 export function PetDeskKeyboard(input: KeyboardInput & {
@@ -45,44 +47,14 @@ export function PetDeskKeyboard(input: KeyboardInput & {
   const edgeId=useId();
   const faceId=useId();
   if (!active) return null;
-  const { activeKeySet, leftTargetKey, rightTargetKey, spacePressed, popKey } = keyboardPose(input);
-  // Short chibi forearms emerging naturally from her real white sleeves right at the desk edge (49, 117.5) & (88, 117.5).
+  const { activeKeySet, hands, popKey } = keyboardPose(input);
   const leftOrigin = { x: 49, y: 117.5 };
   const rightOrigin = { x: 88, y: 117.5 };
-  const leftRest = { x: 46, y: 124.5 };
-  const rightRest = { x: 91, y: 124.5 };
-
-  let leftHand = leftRest;
-  let leftPressing = false;
-  let rightHand = rightRest;
-  let rightPressing = false;
-
-  // Map pressed key direction gently into a natural short chibi reach box (~11-15px max arm length).
-  if (leftTargetKey) {
-    const cx = leftTargetKey.x + leftTargetKey.w / 2;
-    const cy = leftTargetKey.y + leftTargetKey.h / 2;
-    leftHand = clampArmPoint(46 + (cx - 46) * 0.42, 125.5 + (cy - 122) * 0.24, 36, 62, 124.5, 131);
-    leftPressing = true;
-  }
-  if (rightTargetKey) {
-    const cx = rightTargetKey.x + rightTargetKey.w / 2;
-    const cy = rightTargetKey.y + rightTargetKey.h / 2;
-    rightHand = clampArmPoint(91 + (cx - 91) * 0.42, 125.5 + (cy - 122) * 0.24, 76, 104, 124.5, 131);
-    rightPressing = true;
-  }
-  if (spacePressed) {
-    if (!leftPressing && (!rightPressing ? pulseId % 2 === 0 : true)) {
-      leftHand = { x: 60, y: 130 };
-      leftPressing = true;
-    } else {
-      rightHand = { x: 78, y: 130 };
-      rightPressing = true;
-    }
-  } else if (!popKey) {
-    // In count-only mode keep the little tapping gesture above the board.
-    leftPressing = pulseId % 2 === 0;
-    rightPressing = !leftPressing;
-  }
+  const leftHand = spriteHand(hands[0], 46, 60);
+  const rightHand = spriteHand(hands[1], 91, 81);
+  // In count-only mode keep the little tapping gesture above the board.
+  const leftPressing = !!hands[0] || (!popKey && pulseId % 2 === 0);
+  const rightPressing = !!hands[1] || (!popKey && pulseId % 2 !== 0);
 
   const sleeveColor = isCustom
     ? (accentColor && /^#[0-9a-fA-F]{6}$/.test(accentColor) ? '#f1f5f9' : '#f1f5f9')
@@ -103,7 +75,7 @@ export function PetDeskKeyboard(input: KeyboardInput & {
   };
 
   // Floating live keycap badge when real key info is active (shows exact pressed key without covering her face)
-  const popX = popKey?.side === 'right' ? 124 : 18;
+  const popX = popKey?.side === 'left' || (popKey?.side === 'center' && hands[1]?.code === 'SPACE') ? 124 : 18;
   const popWidth = popKey && popKey.label.length > 2 ? 34 : 20;
   const dark = tier >= 3;
 
@@ -180,49 +152,51 @@ export function PetDeskKeyboard(input: KeyboardInput & {
         />
 
         {/* Real 5-row compact QWERTY keycaps */}
-        {KEYBOARD_KEYS.map((key, idx) => {
-          const pressed = activeKeySet.has(key.code);
-          const accent = keyAccent(idx, input);
-          const fontSize = key.code === 'SPACE' ? 4.0 : key.label.length > 1 ? 3.8 : 4.2;
-          return (
-            <g key={key.code}>
-              {pressed && (
+        <g className="pet-kb-caps" transform={`rotate(180 ${KEYBOARD_CENTER.x} ${KEYBOARD_CENTER.y})`}>
+          {KEYBOARD_KEYS.map((key, idx) => {
+            const pressed = activeKeySet.has(key.code);
+            const accent = keyAccent(idx, input);
+            const fontSize = key.code === 'SPACE' ? 4.0 : key.label.length > 1 ? 3.8 : 4.2;
+            return (
+              <g key={key.code}>
+                {pressed && (
+                  <rect
+                    x={key.x - 1.2}
+                    y={key.y - 1.2}
+                    width={key.w + 2.4}
+                    height={key.h + 2.4}
+                    rx="2.1"
+                    fill={accent}
+                    opacity="0.45"
+                  />
+                )}
                 <rect
-                  x={key.x - 1.2}
-                  y={key.y - 1.2}
-                  width={key.w + 2.4}
-                  height={key.h + 2.4}
-                  rx="2.1"
-                  fill={accent}
-                  opacity="0.45"
+                  x={key.x}
+                  y={pressed ? key.y - 0.8 : key.y}
+                  width={key.w}
+                  height={key.h}
+                  rx="1.2"
+                  fill={pressed ? accent : tier >= 3 ? '#334155' : '#cbd5e1'}
+                  stroke={pressed ? '#ffffff' : 'rgba(15, 23, 42, 0.45)'}
+                  strokeWidth={pressed ? '0.85' : '0.48'}
                 />
-              )}
-              <rect
-                x={key.x}
-                y={pressed ? key.y + 0.8 : key.y}
-                width={key.w}
-                height={key.h}
-                rx="1.2"
-                fill={pressed ? accent : tier >= 3 ? '#334155' : '#cbd5e1'}
-                stroke={pressed ? '#ffffff' : 'rgba(15, 23, 42, 0.45)'}
-                strokeWidth={pressed ? '0.85' : '0.48'}
-              />
-              <text
-                x={key.x + key.w / 2}
-                y={(pressed ? key.y + 0.8 : key.y) + key.h / 2 + 1.25}
-                textAnchor="middle"
-                fontSize={fontSize}
-                fontWeight="700"
-                fontFamily="ui-monospace, SFMono-Regular, Menlo, sans-serif"
-                fill={pressed ? '#0f172a' : tier >= 3 ? '#e2e8f0' : '#1e293b'}
-              >
-                {key.label}
-              </text>
-            </g>
-          );
-        })}
+                <text
+                  x={key.x + key.w / 2}
+                  y={(pressed ? key.y - 0.8 : key.y) + key.h / 2 + 1.25}
+                  textAnchor="middle"
+                  fontSize={fontSize}
+                  fontWeight="700"
+                  fontFamily="ui-monospace, SFMono-Regular, Menlo, sans-serif"
+                  fill={pressed ? '#0f172a' : tier >= 3 ? '#e2e8f0' : '#1e293b'}
+                >
+                  {key.label}
+                </text>
+              </g>
+            );
+          })}
+        </g>
 
-        {/* Her LEFT short chibi forearm emerging seamlessly from her real white sleeve at the desk edge */}
+        {/* Screen left, her right hand */}
         <g className="pet-kb-arm" clipPath="url(#petArmClip)">
           <path
             d={`M ${leftOrigin.x} ${leftOrigin.y - 1.5} Q ${leftElbow.x} ${leftElbow.y} ${leftTip.x} ${leftTip.y}`}
@@ -255,7 +229,7 @@ export function PetDeskKeyboard(input: KeyboardInput & {
           />
         </g>
 
-        {/* Her RIGHT short chibi forearm emerging seamlessly from her real white sleeve at the desk edge */}
+        {/* Screen right, her left hand */}
         <g className="pet-kb-arm" clipPath="url(#petArmClip)">
           <path
             d={`M ${rightOrigin.x} ${rightOrigin.y - 1.5} Q ${rightElbow.x} ${rightElbow.y} ${rightTip.x} ${rightTip.y}`}

@@ -75,7 +75,8 @@ module.exports=async function checkEdge({app,pet,pulse,space,snap}) {
       await pulse({...space,enabled:false});
       await expectEdge(edge);
       const x=box.x+box.width/2+sign*22,y=box.y+80;
-      await pet.mouse.move(x,y);
+      // Wait for the hit target to settle after the keyboard retracts.
+      await touch.hover({position:{x:box.width/2+sign*22,y:80}});
       const strip=await pet.locator('.pet-quick-strip').boundingBox();
       const view=await pet.evaluate(()=>({width:innerWidth,height:innerHeight}));
       assert.ok(strip.x>=0 && strip.x+strip.width<=view.width && strip.y>=box.y+box.height-2 && strip.y+strip.height<=view.height,JSON.stringify({box,strip,view}));

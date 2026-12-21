@@ -6,7 +6,7 @@ const { setTimeout: delay } = require('node:timers/promises');
 // exposing a renderer debug API or sampling the user's keyboard.
 async function keyboardFrame(pet) {
   const {KEYBOARD_KEYS}=await import('../src/petKeyboard.ts');
-  const {offsets,lit}=await pet.locator('.pet-model').evaluate(async (canvas,count)=>{
+  const {offsets,lit,centres}=await pet.locator('.pet-model').evaluate(async (canvas,count)=>{
     const gl=canvas.getContext('webgl2');
     const original=gl.drawElementsInstanced;
     let timer;
@@ -30,7 +30,14 @@ async function keyboardFrame(pet) {
             } finally {
               gl.bindBuffer(gl.COPY_READ_BUFFER,saved);
             }
-            resolve({offsets:Array.from({length:count},(_,i)=>transforms[16*i+13]),
+            // Camera space includes the physical keyboard's placement relative to the pet.
+            const view=gl.getUniform(program,gl.getUniformLocation(program,'modelViewMatrix'));
+            const centres=Array.from({length:count},(_,i)=>{
+              const [x,y,z]=transforms.subarray(16*i+12,16*i+15);
+              return {x:view[0]*x+view[4]*y+view[8]*z+view[12],
+                y:view[1]*x+view[5]*y+view[9]*z+view[13]};
+            });
+            resolve({centres,offsets:Array.from({length:count},(_,i)=>transforms[16*i+13]),
               lit:Array.from({length:count},(_,i)=>accents[3*i]+accents[3*i+1]+accents[3*i+2]>.002)});
           }
           return original.apply(gl,args);
@@ -42,6 +49,9 @@ async function keyboardFrame(pet) {
     }
   },KEYBOARD_KEYS.length);
   assert.ok(offsets.every(y=>Number.isFinite(y) && y<=0 && y>=-1.53));
+  const at=code=>centres[KEYBOARD_KEYS.findIndex(k=>k.code===code)];
+  assert.ok(at('A').x>at('L').x && at('SPACE').y>at('5').y,
+    'the pet faces us, with A on our right and Space nearest her');
   return {down:KEYBOARD_KEYS.filter((_,i)=>offsets[i]<-.1).map(k=>k.code),
     lit:KEYBOARD_KEYS.filter((_,i)=>lit[i]).map(k=>k.code)};
 }
@@ -250,13 +260,16 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await pulse({...keys,pulseId:20,pressedKeys:['A'],lastKey:{code:'A',label:'A',side:'left'}});
     await pet.locator('.pet-kb-keypop').getByText('A',{exact:true}).waitFor();
     await delay(420);
-    const left=await typingEyes(pet);
-    await snap(pet,'look-left');
+    const a=await typingEyes(pet);
+    await snap(pet,'look-a');
+    assert.deepEqual(await keyboardFrame(pet),{down:['A'],lit:['A']});
+    assert.equal(await pet.locator('.pet-kb-keypop text').getAttribute('x'),'124');
     await pulse(keys);
     await pet.locator('.pet-kb-keypop').getByText('L',{exact:true}).waitFor();
     await delay(520);
-    const right=await typingEyes(pet);
+    const l=await typingEyes(pet);
     await snap(pet,'typing3d');
+    assert.equal(await pet.locator('.pet-kb-keypop text').getAttribute('x'),'18');
     const glint=await pet.locator('.pet-kb-spark-3').boundingBox();
     const desk=await pet.locator('.pet-keyboard-prop').boundingBox();
     assert.ok(glint.x>desk.x+.84*desk.width,'the extra 3D spark clears the brooch');
@@ -285,9 +298,9 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await delay(1240);
     const paused=await typingEyes(pet);
     await snap(pet,'look-up');
-    console.log('Typing eye centres', {left,right,paused});
-    assert.ok(right.x-left.x>.032,'eyes follow the latest lit key across both hands');
-    assert.ok(Math.min(left.y,right.y)-paused.y>.021,'eyes lower for the keys and lift during a pause');
+    console.log('Typing eye centres', {a,l,paused});
+    assert.ok(a.x-l.x>.032,'eyes look right for A and left for L from our viewpoint');
+    assert.ok(Math.min(a.y,l.y)-paused.y>.021,'eyes lower for the keys and lift during a pause');
     await pet.emulateMedia({reducedMotion:'reduce'});
     await pulse({...space,pulseId:24});
     await spaceBadge.waitFor();
@@ -477,6 +490,16 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await spaceBadge.waitFor();
     const lit2d=pet.locator('.pet-keyboard-prop rect[stroke-width="0.85"] + text');
     assert.deepEqual(await lit2d.allTextContents(),['Space']);
+    await pet.locator('.pet-keyboard-prop').evaluate(el=>Promise.all(
+      el.getAnimations().filter(anim=>anim.animationName==='pet-kb-pop').map(anim=>anim.finished)));
+    const printed=await pet.locator('.pet-kb-caps text').evaluateAll(labels=>Object.fromEntries(
+      labels.map(label=>{
+        const {x,y}=label.getBoundingClientRect();
+        const {a,d}=label.getScreenCTM();
+        return [label.textContent,{x,y,facingPet:a<0 && d<0}];
+      })));
+    assert.ok(printed.A.x>printed.L.x && printed.Space.y<printed['5'].y && printed.A.facingPet);
+    await snap(pet,'space2d');
     await pulse({...space,keyDetailAccess:false});
     await spaceBadge.waitFor({state:'detached'});
     assert.deepEqual(await lit2d.allTextContents(),[]);

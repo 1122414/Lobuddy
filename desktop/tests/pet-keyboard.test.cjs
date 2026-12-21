@@ -13,7 +13,10 @@ test('both keyboard renderers share the five rows, live key positions and colour
     const cap=KEYBOARD_KEYS.find(key=>key.code===spec.code);
     assert.ok(cap,spec.code);
     if (cap.side==='center') assert.equal(pose.spacePressed,true);
-    else assert.equal(pose[cap.side+'TargetKey'],cap);
+    else {
+      assert.equal(pose[cap.side+'TargetKey'],cap);
+      assert.equal(pose.hands[cap.side==='right'?0:1],cap);
+    }
   }
   const both=keyboardPose({keyDetailAccess:true,pressedKeys:['1','SHIFT','ENTER','SPACE'],pulseId:5});
   assert.deepEqual([both.leftTargetKey.code,both.rightTargetKey.code,both.spacePressed],['SHIFT','ENTER',true]);
@@ -22,6 +25,24 @@ test('both keyboard renderers share the five rows, live key positions and colour
   assert.notEqual(keyAccent(2,{tier:3,pulseId:2}),colors[3]);
   assert.equal(keyAccent(2,{tier:4,pulseId:2}),colors[4]);
   assert.equal(keyAccent(1,{tier:0,intensity:'fever',pulseId:0}),'#fb923c');
+});
+
+test('facing the typist puts her right glove on our left and leaves a hand free for Space', async () => {
+  const {keyboardPose}=await import('../src/petKeyboard.ts');
+  const hands=(pressedKeys,pulseId=1,last=pressedKeys.at(-1))=>keyboardPose({
+    active:true,keyDetailAccess:true,pressedKeys,pulseId,lastKey:keySpecForCode(last),
+  }).hands.map(k=>k?.code);
+  assert.deepEqual(hands(['A','L']),['L','A']);
+  assert.deepEqual(hands(['1','BACKSPACE']),['BACKSPACE','1']);
+  assert.deepEqual(hands(['A','SHIFT'],1,'A'),[undefined,'A']);
+  assert.deepEqual(hands(['L','A','SPACE'],1,'L'),['L','A']);
+  assert.deepEqual(hands(['L','A','SPACE'],1,'SPACE'),['SPACE','A']);
+  assert.deepEqual(hands(['SPACE']),['SPACE',undefined]);
+  assert.deepEqual(hands(['SPACE'],2),[undefined,'SPACE']);
+  for(const id of [1,2]) {
+    assert.deepEqual(hands(['SPACE','L'],id),['L','SPACE']);
+    assert.deepEqual(hands(['A','SPACE'],id),['SPACE','A']);
+  }
 });
 
 test('a count, a revoked sample or an expired key never selects a made-up keycap', async () => {
@@ -34,6 +55,7 @@ test('a count, a revoked sample or an expired key never selects a made-up keycap
       assert.deepEqual([...pose.activeKeySet],[]);
       assert.equal(pose.spacePressed,false);
       assert.equal(pose.leftTargetKey ?? pose.rightTargetKey,undefined);
+      assert.deepEqual(pose.hands,[undefined,undefined]);
     }
     const space=keyboardPose({active:true,keyDetailAccess:true,pulseId,pressedKeys:['SPACE'],lastKey:keySpecForCode('SPACE')});
     assert.deepEqual([...space.activeKeySet],['SPACE']);
