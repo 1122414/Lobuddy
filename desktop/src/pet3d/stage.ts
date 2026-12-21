@@ -178,25 +178,35 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     stride=damp(stride,walking?1:0);
     lift=damp(lift,drag?1:0,17);
     drowse=damp(drowse,!edgePose && !typing && quiet && !hover && !walking && !drag && s.sleepy?1:0,3);
+    const closeup=detail && typing && !!s.inspectDesk;
+    const {palms,across,down,tap}=type(s.keyboard,t,dt,calm,closeup);
+    const watching=typing && !classic && !drag && down>0;
+    const classicTyping=typing && classic;
     const pace=s.keyboard.intensity==='fever'?22:s.keyboard.intensity==='steady'?15:10;
-    const bob=typing ? Math.sin(t*pace)*.86 : 0;
+    const bob=classicTyping ? sin(t*pace)*.86 : -tap;
     const breath=calm?0:sin(t*2.22)*(s.character?.manner==='quiet' ? .68 : 1.08);
-    const look=hover && !drag && !calm && !s.focus;
-    gazeX=damp(gazeX,hobby?hobby.x:look?x:typing?sin(t*4)*.4:thinking?-.72:peek?dir:sin(t*.73)*.18,15);
-    gazeY=damp(gazeY,hobby?hobby.y:look?y:typing?.9:thinking?-.9:listening?-.35:0,15);
+    const look=hover && !drag && !calm && !s.focus && !watching;
     const nod=calm?0:.022*sin(t*1.68);
     const oldYaw=yaw;
-    yaw=damp(yaw,edgePose?dir*.22+gazeX*.05:typing?gazeX*.09:look?gazeX*.53:peek?dir*.45:thinking?-.19:gazeX*.23+nod,6.4);
-    // With the silver fringe the pupils can reach the keys without
-    // dipping the entire face behind the upper lashes.
-    const lookDown=typing && !look && !classic ? .074 : .22;
-    pitch=damp(pitch,edgePose?.045+gazeY*.08:.006+gazeY*lookDown+drowse*.42+.12*snuggle+(typing?bob*.023:nod*.4));
-    tilt=drag?0:damp(tilt,edgePose?-dir*.09+nod:(hobby?hobby.tilt:look?-.19*gazeX:alert?.11:listening?-.16:thinking?.1:nod)+snuggle*.14-drowse*.17);
+    if(watching) {
+      // Eyes lead the head. The slower neck response filters quick changes
+      // of hand. A resting pointer cannot distract her from a tap.
+      gazeX=damp(gazeX,across,20);
+      gazeY=damp(gazeY,down,20);
+      yaw=damp(yaw,gazeX*.22,5.4);
+      pitch=damp(pitch,.006+.32*gazeY+.026*tap+drowse*.42+.12*snuggle);
+      tilt=damp(tilt,-.042*gazeX+snuggle*.14-drowse*.17);
+    } else {
+      gazeX=damp(gazeX,hobby?hobby.x:look?x:classicTyping?sin(t*4)*.4:thinking?-.72:peek?dir:sin(t*.73)*.18,15);
+      gazeY=damp(gazeY,hobby?hobby.y:look?y:classicTyping?.9:thinking?-.9:listening?-.35:0,15);
+      yaw=damp(yaw,edgePose?dir*.22+gazeX*.05:classicTyping?gazeX*.09:look?gazeX*.53:peek?dir*.45:thinking?-.19:gazeX*.23+nod,6.4);
+      pitch=damp(pitch,edgePose?.045+gazeY*.08:.006+gazeY*.22+drowse*.42+.12*snuggle+(classicTyping?bob*.023:nod*.4));
+      tilt=drag?0:damp(tilt,edgePose?-dir*.09+nod:(hobby?hobby.tilt:look?-.19*gazeX:alert?.11:listening?-.16:thinking?.1:nod)+snuggle*.14-drowse*.17);
+    }
     lean=damp(lean,typing || edgePose || drag ? 0 : walking?dir*.73:look?gazeX*.19:s.turn===undefined?-.065:0,7);
     sway=damp(sway,(oldYaw-yaw)*5,5);
     const turning=turntable.rotation.y!==(s.turn ?? 0);
     turntable.rotation.y=s.turn ?? 0;
-    const closeup=detail && typing && !!s.inspectDesk;
     if(closeup!==inspect || typing!==seated || (typing && turning)) {
       inspect=closeup;
       seated=typing;
@@ -236,8 +246,9 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     // hobby takes that hand back immediately, including on the first frame.
     const occupied=typing || drag || walking || !!hobby || snuggle>.2 || !!edgePose;
     singing=!staff || occupied ? 0 : damp(singing,voice>0 ? 1 : 0,12);
-    expression(gazeX,gazeY,(1-blink)*(1-drowse)*(1-snuggle)+.16*lift,snuggle,Math.max(voice,lift*.7),s.activity==='error'?1:0);
-    const palms=type(s.keyboard,t,dt,calm,inspect);
+    const dip=watching ? Math.max(0,gazeY) : 0;
+    const open=(1-blink)*(1-drowse)*(1-snuggle)*(1-.116*dip)+.16*lift;
+    expression(gazeX*(1+.32*dip),gazeY+3.52*dip,open,snuggle,Math.max(voice,lift*.7),s.activity==='error'?1:0);
     for (let i=0;i<2;i++) {
       const d=i===0?-1:1;
       const step=sin(t*8+PI*i)*stride;

@@ -13,16 +13,25 @@ export function makeKeyboard(scene:T.Object3D,tools:Sculptor) {
   const coffee=makeCoffee(desk,tools);
   const type=makeKeycaps(board,tools.detail,light);
   const palms=[new T.Vector3(),new T.Vector3()];
+  const frame={palms,across:0,down:0,tap:0};
   let previous:KeyboardInput|undefined;
   let pose:ReturnType<typeof keyboardPose>;
+  let focus:typeof caps[number]|undefined;
   let strike=-1, levelAt=-1, lastTier=-1;
   return (input:KeyboardInput,time:number,dt:number,reduced:boolean,inspect:boolean) => {
     desk.visible=input.active;
-    if (!input.active) {previous=undefined;return palms;}
+    if (!input.active) {
+      previous=undefined;
+      focus=undefined;
+      frame.across=frame.down=frame.tap=0;
+      return frame;
+    }
     const reset=!previous || previous.keyDetailAccess!==input.keyDetailAccess;
     if(previous!==input) {
       if(reset || previous?.pulseId!==input.pulseId) strike=time;
       pose=keyboardPose(input);
+      const code=pose.popKey?.code;
+      focus=code && pose.activeKeySet.has(code) ? caps.find(k=>k.code===code) : undefined;
       previous=input;
     }
     const {tier,intensity,pulseId}=input;
@@ -39,6 +48,13 @@ export function makeKeyboard(scene:T.Object3D,tools:Sculptor) {
     desk.updateMatrix();
     arrange(tier);
     coffee(tier,time,reduced);
+    // Follow the same physical cap as the hand, including the offset for
+    // the coffee cup. Anonymous pulses only draw attention to the board.
+    // A pause lets her look back up before the keyboard itself goes away.
+    const watching=pose.activeKeySet.size ? 1 : 1-T.MathUtils.smoothstep(time-strike,.45,1.12);
+    frame.across=reduced ? 0 : watching*T.MathUtils.clamp(((focus?.x ?? 0)+board.position.x)/61,-1,1);
+    frame.down=reduced ? .8 : watching*(.95+(focus?.z ?? 0)/350);
+    frame.tap=reduced ? 0 : hit;
     const travel=type(input,pose.activeKeySet,hit,dt,reduced,reset);
     const spaceLeft=pose.spacePressed && !pose.leftTargetKey && (pose.rightTargetKey || pulseId%2===0);
     for(let i=0;i<2;i++) {
@@ -54,6 +70,6 @@ export function makeKeyboard(scene:T.Object3D,tools:Sculptor) {
       const height=key ? capHeight-depression*travel[index]+4.28+(1-hit)*5.9 : 15-beat;
       palms[i].set(x,height,(key?.z ?? -11)-2.62).applyMatrix4(board.matrix).applyMatrix4(desk.matrix);
     }
-    return palms;
+    return frame;
   };
 }

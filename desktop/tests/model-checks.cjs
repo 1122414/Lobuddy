@@ -165,6 +165,30 @@ async function checkFace(canvas) {
   }
 }
 
+// Measure the visible irises in the typing pose, with the same camera for
+// both hands and the pause. Skip blink frames instead of disabling motion.
+async function typingEyes(pet) {
+  for(let attempt=0;attempt<6;attempt++) {
+    const {data,info:{width,height}}=await require('sharp')(
+      await pet.locator('.pet-model').screenshot({omitBackground:true,scale:'device'})
+    ).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+    let count=0,sumX=0,sumY=0;
+    for(let y=Math.round(.495*height);y<.623*height;y++) {
+      for(let x=Math.round(.315*width);x<.685*width;x++) {
+        const i=4*(y*width+x),r=data[i],g=data[i+1],b=data[i+2];
+        if(r>70 && r>g*2.15 && r>b*1.34) {
+          count++;
+          sumX+=x;
+          sumY+=y;
+        }
+      }
+    }
+    if(count>height*height*.004) return {x:sumX/count/width,y:sumY/count/height};
+    await delay(68);
+  }
+  assert.fail('missing open eyes in typing pose');
+}
+
 module.exports = async function checkModel({app,page,preview,surface,root}) {
   const pet=await surface(app,'pet');
   const errors=[];
@@ -223,9 +247,15 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     },state);
     const keys={enabled:true,available:true,keyDetailAccess:true,todayCount:7050,kpm:245,isTyping:true,intensity:'fever',
       tier:4,pulseId:21,pressedKeys:['A','L'],lastKey:{code:'L',label:'L',side:'right'}};
+    await pulse({...keys,pulseId:20,pressedKeys:['A'],lastKey:{code:'A',label:'A',side:'left'}});
+    await pet.locator('.pet-kb-keypop').getByText('A',{exact:true}).waitFor();
+    await delay(420);
+    const left=await typingEyes(pet);
+    await snap(pet,'look-left');
     await pulse(keys);
     await pet.locator('.pet-kb-keypop').getByText('L',{exact:true}).waitFor();
-    await delay(260);
+    await delay(520);
+    const right=await typingEyes(pet);
     await snap(pet,'typing3d');
     const glint=await pet.locator('.pet-kb-spark-3').boundingBox();
     const desk=await pet.locator('.pet-keyboard-prop').boundingBox();
@@ -252,6 +282,12 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     assert.deepEqual((await keyboardFrame(pet)).lit,[]);
     await delay(160);
     assert.deepEqual(await keyboardFrame(pet),{down:[],lit:[]});
+    await delay(1240);
+    const paused=await typingEyes(pet);
+    await snap(pet,'look-up');
+    console.log('Typing eye centres', {left,right,paused});
+    assert.ok(right.x-left.x>.032,'eyes follow the latest lit key across both hands');
+    assert.ok(Math.min(left.y,right.y)-paused.y>.021,'eyes lower for the keys and lift during a pause');
     await pet.emulateMedia({reducedMotion:'reduce'});
     await pulse({...space,pulseId:24});
     await spaceBadge.waitFor();
