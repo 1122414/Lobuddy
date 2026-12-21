@@ -6,7 +6,7 @@
 
 - 2026-12-20. [Keeping an idle gesture](patterns/multiwindow-ownership.md#keeping-an-idle-gesture-2026-12-20) covers inactive native windows, a bounded animation checkpoint and interruption recovery. Verified with synthetic typing and a real isolated restart.
 
-- 2026-12-21. [Articulated pet](patterns/multiwindow-ownership.md#articulated-pet-2026-12-20) covers atlas fallback, edge grip and drag across displays, anonymous typing pulses, short taps, key permissions and travel, GPU ownership across direct 3D switches, preview clipping, hair seams, cheek volume after hair occlusion, moving eyelids, gaze while typing and checking the rendered costume and props. Includes simulated key timing, isolated macOS rendering checks and one user-confirmed physical Space press after installation. Also see the [dependency inventory](patterns/runtime-version-boundary.md#renderer-build-dependencies).
+- 2026-12-21. [Articulated pet](patterns/multiwindow-ownership.md#articulated-pet-2026-12-20) covers atlas fallback, edge grip and drag across displays, anonymous typing pulses, short taps, key permissions and travel, GPU ownership across direct 3D switches, preview clipping, hair seams, cheek volume after hair occlusion, moving eyelids, gaze while typing, capture colour and checking the rendered costume and props. Includes simulated key timing, isolated macOS rendering checks and one user-confirmed physical Space press after installation. Also see the [dependency inventory](patterns/runtime-version-boundary.md#renderer-build-dependencies).
 
 - 2026-12-20. [Pet input and reader](patterns/multiwindow-ownership.md#pet-input-and-reader-2026-12-20) covers non-activating opens, bounded native resizing, and verifying hidden windows while the renderer is throttled. Verified in isolated macOS Electron and simulated display geometry.
 
@@ -20,7 +20,7 @@
 
 - 2026-12-17. [Private channels for one resident](patterns/typed-advisory-decisions.md#private-channels-for-one-resident-2026-12-17) covers channel attribution, rejecting sleep before reservation, preserving the shared counter and distinguishing cumulative work from current activity. Verified in source and an isolated package build.
 
-- 2026-12-20. [Installed build and first launch](patterns/native-upgrade-boundaries.md#installed-build-and-first-launch-2026-12-20) distinguishes same-version builds and a pending macOS Keychain prompt from a working pet window. Observed once on arm64 with passing isolated checks.
+- 2026-12-21. [Installed build and first launch](patterns/native-upgrade-boundaries.md#installed-build-and-first-launch-2026-12-20) covers same-version builds, Keychain waits, service readiness and an Input Monitoring switch that disagreed with live key access after an ad hoc upgrade. Repeated arm64 installs, one verified permission recovery.
 
 - 2026-12-16. [Local preview integrity](patterns/native-upgrade-boundaries.md#local-preview-integrity-and-isolation-2026-12-16) covers resource sealing, repeatable CSS and credential isolation. [Two clocks](patterns/typed-advisory-decisions.md#two-residents-using-one-model-2026-12-16) covers the local midnight regression in four time zones. [Long dated history](patterns/task-reward-traits.md#long-dated-history-2026-12-16) checks recall, withdrawal and personality after 36,520 synthetic entries in the packaged service.
 
