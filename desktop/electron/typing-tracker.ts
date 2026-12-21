@@ -14,6 +14,7 @@ const LAST_KEY_HOLD_MS = 520;
 const RATE_WINDOW_MS = 6000;
 const SAVE_DEBOUNCE_MS = 3000;
 const ACCESS_RECHECK_MS = 3000;
+const MODIFIER_CODES = new Set(['CTRL', 'CMD', 'SHIFT', 'OPT']);
 
 export interface MacKeySpec extends PetTypedKey {
   vk: number;
@@ -101,7 +102,7 @@ export interface KeystrokeSample {
   pressedKeys?: string[];
 }
 
-export type KeystrokeSampler = () => KeystrokeSample | null;
+export type KeystrokeSampler = (includeKeys?: boolean) => KeystrokeSample | null;
 
 interface MacKeystrokeBackend {
   sample: KeystrokeSampler;
@@ -224,7 +225,7 @@ function getMacKeystrokeBackend(): MacKeystrokeBackend | null {
     let cachedAccess = Boolean(preflightFn());
     let lastAccessCheckAt = Date.now();
 
-    const sample: KeystrokeSampler = () => {
+    const sample: KeystrokeSampler = (includeKeys = true) => {
       try {
         const nowMs = Date.now();
         if (nowMs - lastAccessCheckAt >= ACCESS_RECHECK_MS) {
@@ -235,7 +236,7 @@ function getMacKeystrokeBackend(): MacKeystrokeBackend | null {
         const secondsSinceLastKeyDown = Number(secondsFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_EVENT_KEY_DOWN));
         const secondsSinceAnyInput = Number(secondsFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, K_CG_ANY_INPUT_EVENT_TYPE));
         let pressedKeys: string[] = [];
-        if (cachedAccess && secondsSinceLastKeyDown < 3.0) {
+        if (includeKeys && cachedAccess && secondsSinceLastKeyDown < 3.0) {
           const unique = new Set<string>();
           for (const spec of MAC_KEY_CATALOG) {
             if (keyStateFn(K_CG_EVENT_SOURCE_COMBINED_SESSION_STATE, spec.vk)) {
@@ -322,7 +323,7 @@ export class TypingTracker {
     this.day = localDayKey(this.now());
     this.loadPersisted();
     if (this.sampler) {
-      const probe = this.sampler();
+      const probe = this.sampler(false);
       if (probe && typeof probe.keyDetailAccess === 'boolean') {
         this.keyDetailAccess = probe.keyDetailAccess;
       }
@@ -336,7 +337,7 @@ export class TypingTracker {
 
   getIdleSeconds(): number {
     if (!this.sampler) return 0;
-    const sample = this.sampler();
+    const sample = this.sampler(false);
     if (!sample) return 0;
     const idle = sample.secondsSinceAnyInput ?? sample.secondsSinceLastKeyDown;
     return Number.isFinite(idle) && idle >= 0 ? idle : 0;
@@ -353,7 +354,10 @@ export class TypingTracker {
   requestKeyDetailAccess(): boolean {
     if (!this.requestAccessFn) return this.keyDetailAccess;
     this.keyDetailAccess = Boolean(this.requestAccessFn());
-    this.emitState(this.buildState(this.currentState.isTyping, this.currentState.kpm, this.currentState.pressedKeys), true);
+    this.prevPressedKeys.clear();
+    this.lastKey = undefined;
+    this.emitState(this.buildState(this.currentState.isTyping, this.currentState.kpm, []), true);
+    this.scheduleNextPoll(this.currentState.isTyping);
     return this.keyDetailAccess;
   }
 
@@ -377,7 +381,7 @@ export class TypingTracker {
     }
     this.rolloverDayIfNeeded(this.now());
     if (this.sampler) {
-      const sample = this.sampler();
+      const sample = this.sampler(false);
       if (sample) {
         this.lastRawCounter = sample.keyDownCount;
         if (typeof sample.keyDetailAccess === 'boolean') {
@@ -409,36 +413,37 @@ export class TypingTracker {
           delta = computeKeystrokeDelta(this.lastRawCounter, sample.keyDownCount);
           this.lastRawCounter = sample.keyDownCount;
         }
-        if (Array.isArray(sample.pressedKeys)) {
-          pressedKeys = sample.pressedKeys;
+        if (this.keyDetailAccess && Array.isArray(sample.pressedKeys)) {
+          pressedKeys = sample.pressedKeys.filter(code => KEY_SPEC_BY_CODE.has(code));
         }
-      }
+      } else this.lastKey = undefined;
     }
 
     let newlyPressed: PetTypedKey | undefined;
     for (const code of pressedKeys) {
       if (!this.prevPressedKeys.has(code)) {
         const spec = keySpecForCode(code);
-        if (spec) newlyPressed = spec;
+        if (spec && (!newlyPressed || !MODIFIER_CODES.has(code))) newlyPressed = spec;
       }
     }
     this.prevPressedKeys = new Set(pressedKeys);
 
-    if (newlyPressed) {
+    if (!this.keyDetailAccess) {
+      this.lastKey = undefined;
+    } else if (newlyPressed) {
       this.lastKey = newlyPressed;
       this.lastKeyShownAt = nowMs;
       this.lastKeyAt = nowMs;
       if (delta === 0) this.pulseId += 1;
     } else if (pressedKeys.length > 0) {
       this.lastKeyAt = nowMs;
-      if (!this.lastKey) {
-        const spec = keySpecForCode(pressedKeys[0]!);
-        if (spec) {
-          this.lastKey = spec;
-          this.lastKeyShownAt = nowMs;
-        }
+      if (!this.lastKey || !this.prevPressedKeys.has(this.lastKey.code)) {
+        this.lastKey = keySpecForCode(pressedKeys.find(code => !MODIFIER_CODES.has(code)) ?? pressedKeys[0]!);
       }
-    } else if (this.lastKey && nowMs - this.lastKeyShownAt > LAST_KEY_HOLD_MS) {
+      this.lastKeyShownAt = nowMs;
+    } else if (delta > 0 || nowMs - this.lastKeyShownAt > LAST_KEY_HOLD_MS) {
+      // A different tap may have started and ended between two samples.
+      // Never replay the previous letter to explain the new count.
       this.lastKey = undefined;
     }
 
@@ -494,11 +499,14 @@ export class TypingTracker {
   private scheduleNextPoll(fast: boolean): void {
     if (!this.enabled || !this.sampler) return;
     if (this.timer) clearTimeout(this.timer);
+    // A 120 ms idle poll loses the entire first tap. Keep count-only mode
+    // inexpensive and sample authorised key state within a display frame.
+    const interval = fast ? this.activePollMs : this.idlePollMs;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       const state = this.pollOnce();
       this.scheduleNextPoll(state.isTyping);
-    }, fast ? this.activePollMs : this.idlePollMs);
+    }, this.keyDetailAccess ? Math.min(interval, fast ? 12 : 16) : interval);
   }
 
   private computeKpm(nowMs: number, isTyping: boolean): number {
@@ -516,7 +524,7 @@ export class TypingTracker {
     pressedKeys: string[],
     milestone?: number,
   ): PetTypingState {
-    const activeLastKey = isTyping ? this.lastKey : undefined;
+    const activeLastKey = isTyping && this.keyDetailAccess ? this.lastKey : undefined;
     return {
       enabled: this.enabled,
       available: this.available,

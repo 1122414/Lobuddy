@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CompanionPreferences } from '../../../shared/desktop-protocol';
 import type { PetRoamState, PetTypingIntensity } from '../../../shared/desktop-api';
 import { KEYBOARD_KEYS, keyAccent, keyboardPose, type KeyboardInput } from '../petKeyboard';
@@ -78,6 +78,10 @@ export function PetDeskKeyboard(input: KeyboardInput & {
       rightHand = { x: 78, y: 130 };
       rightPressing = true;
     }
+  } else if (!popKey) {
+    // In count-only mode keep the little tapping gesture above the board.
+    leftPressing = pulseId % 2 === 0;
+    rightPressing = !leftPressing;
   }
 
   const sleeveColor = isCustom
@@ -100,7 +104,7 @@ export function PetDeskKeyboard(input: KeyboardInput & {
 
   // Floating live keycap badge when real key info is active (shows exact pressed key without covering her face)
   const popX = popKey?.side === 'right' ? 124 : 18;
-  const popWidth = popKey && popKey.label.length > 2 ? 30 : 20;
+  const popWidth = popKey && popKey.label.length > 2 ? 34 : 20;
   const dark = tier >= 3;
 
   return (
@@ -321,9 +325,9 @@ export function PetDeskKeyboard(input: KeyboardInput & {
               strokeWidth={effectsOnly?'.75':'1.3'}/>
             <text
               x={popX}
-              y="109.6"
+              y="110.1"
               textAnchor="middle"
-              fontSize={popKey.label.length > 2 ? '6.6' : '8'}
+              fontSize={popKey.label.length > 2 ? '8.4' : '10'}
               fontWeight="700"
               fontFamily="ui-monospace, SFMono-Regular, Menlo, sans-serif"
               fill={effectsOnly?(dark?'#fff2d9':'#252134'):'#f8fafc'}
@@ -554,6 +558,7 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
   const [failed,setFailed]=useState(false);
   const [ready,setReady]=useState(false);
   const canvas=useRef<HTMLCanvasElement>(null);
+  const redraw=useRef<(() => void) | undefined>(undefined);
   const latest=useRef(pose);
   latest.current={...pose,pastime:frame};
   const classic=preferences.sprite==='skadi';
@@ -571,10 +576,14 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
     const fallback=()=>{ if (!controller.signal.aborted) setFailed(true); };
     void import('../pet3d/stage')
       .then(({mountBody})=>mountBody(screen,classic,()=>latest.current,fallback,controller.signal))
-      .then(()=>{if(!controller.signal.aborted) setReady(true);})
+      .then(refresh=>{if(!controller.signal.aborted) {redraw.current=refresh;setReady(true);}})
       .catch(fallback);
-    return ()=>{controller.abort();setReady(false);};
+    return ()=>{redraw.current=undefined;controller.abort();setReady(false);};
   },[classic,model]);
+  const {active:typing,pulseId,keyDetailAccess,pressedKeys,lastKey}=pose.keyboard;
+  useLayoutEffect(()=>{
+    redraw.current?.();
+  },[typing,pulseId,keyDetailAccess,pressedKeys,lastKey]);
   const scale=preferences.scale ?? 1;
   const active=model && ready;
   const interest=pose.character?.interest;

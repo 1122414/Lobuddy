@@ -93,6 +93,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   const leave=()=>{hover=false;};
   const stop=()=>{
     clearTimeout(timer);
+    timer=0;
     cancelAnimationFrame(frame);
     previous=0;
   };
@@ -238,7 +239,7 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     contact.render(scene);
     const lively=typing || walking || hover || drag || joy || !quiet || turning;
     const fps=calm ? 5 : lively ? 32 : s.focus || drowse>.95 ? 7 : 13;
-    timer=window.setTimeout(()=>{frame=requestAnimationFrame(render);},Math.max(1,1000/fps-9));
+    timer=window.setTimeout(()=>{timer=0;frame=requestAnimationFrame(render);},Math.max(1,1000/fps-9));
   }
   const onLost=(event:Event)=>{event.preventDefault();stop();fallback();};
   zone.addEventListener('pointermove',aim);
@@ -263,4 +264,12 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
   observer.observe(canvas);
   visible.observe(canvas);
   resize();
+  // A first key can arrive in the middle of a 5 fps reduced-motion wait.
+  // Bring that frame forward without running a second animation loop.
+  return () => {
+    if (!timer || signal.aborted || !shown || document.hidden) return;
+    clearTimeout(timer);
+    timer=0;
+    frame=requestAnimationFrame(render);
+  };
 }

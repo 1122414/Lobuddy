@@ -69,8 +69,6 @@ export const KEYBOARD_KEYS: readonly KeyboardKeyDef[] = [
 ];
 
 const KEY_BY_CODE = new Map<string, KeyboardKeyDef>(KEYBOARD_KEYS.map(key => [key.code, key]));
-const FALLBACK_LEFT_KEYS = ['A', 'S', 'D', 'F', 'W', 'E', 'R', 'C', 'V'];
-const FALLBACK_RIGHT_KEYS = ['J', 'K', 'L', 'U', 'I', 'O', 'H', 'N', 'M'];
 export const RGB_COLORS = ['#60a5fa', '#a78bfa', '#f472b6', '#fbbf24', '#34d399', '#38bdf8', '#fb7185'];
 
 export interface KeyboardInput {
@@ -83,24 +81,16 @@ export interface KeyboardInput {
   keyDetailAccess?: boolean;
 }
 
-// Both renderers use the same physical layout and the same simulated cadence.
-// A stale key from a previous sample must not appear after access is withdrawn.
-export function keyboardPose({ pulseId, keyDetailAccess, pressedKeys = [], lastKey }: KeyboardInput) {
-  // Build active key set: prefer real-time macOS key state when available, otherwise lively fallback cadence.
+// A count can animate the wrists, but only a confirmed key can light a cap.
+export function keyboardPose({ active, keyDetailAccess, pressedKeys = [], lastKey }: KeyboardInput) {
   const activeKeySet = new Set<string>();
-  const hasRealKeyData = Boolean(keyDetailAccess && (pressedKeys.length > 0 || lastKey));
-  if (hasRealKeyData) {
-    for (const code of pressedKeys) activeKeySet.add(code);
-    if (lastKey) activeKeySet.add(lastKey.code);
-  } else {
-    const leftFallback = FALLBACK_LEFT_KEYS[pulseId % FALLBACK_LEFT_KEYS.length]!;
-    const rightFallback = FALLBACK_RIGHT_KEYS[(pulseId * 3 + 1) % FALLBACK_RIGHT_KEYS.length]!;
-    if (pulseId % 5 === 0) {
-      activeKeySet.add('SPACE');
-    } else if (pulseId % 2 === 0) {
-      activeKeySet.add(leftFallback);
-    } else {
-      activeKeySet.add(rightFallback);
+  let popKey: PetTypedKey | undefined;
+  if (active !== false && keyDetailAccess) {
+    for (const code of pressedKeys) if (KEY_BY_CODE.has(code)) activeKeySet.add(code);
+    popKey = lastKey ?? KEY_BY_CODE.get(pressedKeys[0] ?? '');
+    // A short tap may already be up when the renderer draws its first frame.
+    if (lastKey && !pressedKeys.length && KEY_BY_CODE.has(lastKey.code)) {
+      activeKeySet.add(lastKey.code);
     }
   }
 
@@ -116,7 +106,6 @@ export function keyboardPose({ pulseId, keyDetailAccess, pressedKeys = [], lastK
     else if (def.side === 'center') spacePressed = true;
   }
 
-  const popKey = hasRealKeyData ? (lastKey ?? KEY_BY_CODE.get(pressedKeys[0] ?? '')) : undefined;
   return { activeKeySet, leftTargetKey, rightTargetKey, spacePressed, popKey };
 }
 

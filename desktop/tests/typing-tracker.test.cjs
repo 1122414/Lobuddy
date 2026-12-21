@@ -8,6 +8,7 @@ const {
   crossedMilestone,
   keySpecForCode,
   localDayKey,
+  MAC_KEY_CATALOG,
   TypingTracker,
   typingIntensityFor,
   typingTierFor,
@@ -38,6 +39,70 @@ test('typing counter helpers handle wraparound, spike clamping, tiers, intensity
   assert.equal(crossedMilestone(502, 510, [500]), undefined);
   assert.equal(crossedMilestone(990, 2005, [500]), 2000);
   assert.equal(crossedMilestone(495, 502, [500]), undefined);
+});
+
+test('an authorised first tap after idle and a fast space between letters both reach the display', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'lobuddy-typing-'));
+  t.mock.timers.enable({apis:['setTimeout','Date'],now:Date.UTC(2026,11,20,12)});
+  const states=[];
+  let count=10, pressedKeys=[];
+  const tracker=new TypingTracker({dataDir:dir,onState:s=>states.push(s),
+    sampler:()=>({keyDownCount:count,keyDetailAccess:true,pressedKeys,secondsSinceLastKeyDown:0})});
+  try {
+    tracker.setEnabled(true);
+    t.mock.timers.tick(121);
+    for(const code of ['SPACE','A','SPACE','L']) {
+      count++;
+      pressedKeys=[code];
+      t.mock.timers.tick(23);
+      assert.equal(states.at(-1).lastKey?.code,code);
+      assert.deepEqual(states.at(-1).pressedKeys,[code]);
+      pressedKeys=[];
+      t.mock.timers.tick(21);
+      assert.equal(states.at(-1).lastKey?.code,code);
+      assert.deepEqual(states.at(-1).pressedKeys,[]);
+    }
+    assert.equal(tracker.getState().todayCount,4);
+    t.mock.timers.tick(600);
+    assert.equal(tracker.getState().lastKey,undefined);
+  } finally {tracker.stop();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('space, held modifiers, unreadable taps and permission changes cannot replay the previous label', () => {
+  const dir=mkdtempSync(join(tmpdir(), 'lobuddy-typing-'));
+  let time=1_000_000,count=0,access=true,pressedKeys=[];
+  const tracker=new TypingTracker({dataDir:dir,now:()=>time,onState:()=>{},
+    sampler:()=>({keyDownCount:count,secondsSinceLastKeyDown:.01,keyDetailAccess:access,pressedKeys}),
+    requestKeyDetailAccess:()=>access});
+  const next=(keys,delta=1,ms=30)=>{
+    time+=ms;count+=delta;pressedKeys=keys;
+    return tracker.pollOnce();
+  };
+  try {
+    assert.equal(MAC_KEY_CATALOG.find(k=>k.vk===49).code,'SPACE');
+    tracker.setEnabled(true);
+    assert.equal(next(['A']).lastKey.code,'A');
+    assert.equal(next([],0).lastKey.code,'A');
+    assert.equal(next([]).lastKey,undefined,'a new count alone must clear the old key');
+    assert.equal(next(['A','CMD']).lastKey.code,'A');
+    assert.equal(next(['CMD','SPACE']).lastKey.code,'SPACE');
+    assert.equal(next(['CMD'],0,600).lastKey?.code,'CMD');
+    assert.equal(next(['SPACE']).lastKey.code,'SPACE');
+    assert.equal(next(['SPACE'],0,640).lastKey.code,'SPACE');
+    access=false;
+    assert.equal(tracker.requestKeyDetailAccess(),false);
+    assert.deepEqual(tracker.getState().pressedKeys,[]);
+    assert.equal(tracker.getState().lastKey,undefined);
+    assert.deepEqual(next(['A']).pressedKeys,[]);
+    access=true;
+    assert.equal(next([],0).lastKey,undefined);
+    assert.equal(next(['A']).lastKey.code,'A');
+    access=false;
+    assert.equal(next(['A'],0).lastKey,undefined);
+    assert.deepEqual(tracker.getState().pressedKeys,[]);
+    tracker.setEnabled(false);
+    assert.equal(tracker.getState().isTyping,false);
+  } finally {tracker.stop();rmSync(dir,{recursive:true,force:true});}
 });
 
 test('TypingTracker tracks daily counts, cadence, real-time pressed keys, milestones, persistence, and midnight rollover', () => {

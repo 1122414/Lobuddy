@@ -50,7 +50,8 @@ export function makeKeyboard(scene:T.Object3D,tools:Sculptor) {
       const x=isSpace?d*12:key?.x ?? d*29;
       // The shift for the saucer, key travel and upgrade bounce apply to
       // both the contact point and the cap, even on a turned desk.
-      const height=key ? capHeight-depression*travel[index]+4.28+(1-hit)*5.9 : 15;
+      const beat=!pose.popKey && !reduced && i===pulseId%2 ? hit*4.1 : 0;
+      const height=key ? capHeight-depression*travel[index]+4.28+(1-hit)*5.9 : 15-beat;
       palms[i].set(x,height,(key?.z ?? -11)-2.62).applyMatrix4(board.matrix).applyMatrix4(desk.matrix);
     }
     return palms;

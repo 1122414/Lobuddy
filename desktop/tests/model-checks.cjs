@@ -4,9 +4,9 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 // Read one synthetic frame from the actual instance buffer, without
 // exposing a renderer debug API or sampling the user's keyboard.
-async function depressedKeys(pet) {
+async function keyboardFrame(pet) {
   const {KEYBOARD_KEYS}=await import('../src/petKeyboard.ts');
-  const offsets=await pet.locator('.pet-model').evaluate(async (canvas,count)=>{
+  const {offsets,lit}=await pet.locator('.pet-model').evaluate(async (canvas,count)=>{
     const gl=canvas.getContext('webgl2');
     const original=gl.drawElementsInstanced;
     let timer;
@@ -17,15 +17,21 @@ async function depressedKeys(pet) {
           if(args[4]===count) {
             const program=gl.getParameter(gl.CURRENT_PROGRAM);
             const location=gl.getAttribLocation(program,'instanceMatrix');
+            const color=gl.getAttribLocation(program,'instanceColor');
+            if (color<0) return original.apply(gl,args);
             const saved=gl.getParameter(gl.COPY_READ_BUFFER_BINDING);
             const transforms=new Float32Array(count*16);
+            const accents=new Float32Array(count*3);
             try {
               gl.bindBuffer(gl.COPY_READ_BUFFER,gl.getVertexAttrib(location,gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING));
               gl.getBufferSubData(gl.COPY_READ_BUFFER,0,transforms);
+              gl.bindBuffer(gl.COPY_READ_BUFFER,gl.getVertexAttrib(color,gl.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING));
+              gl.getBufferSubData(gl.COPY_READ_BUFFER,0,accents);
             } finally {
               gl.bindBuffer(gl.COPY_READ_BUFFER,saved);
             }
-            resolve(Array.from({length:count},(_,i)=>transforms[16*i+13]));
+            resolve({offsets:Array.from({length:count},(_,i)=>transforms[16*i+13]),
+              lit:Array.from({length:count},(_,i)=>accents[3*i]+accents[3*i+1]+accents[3*i+2]>.002)});
           }
           return original.apply(gl,args);
         };
@@ -36,7 +42,8 @@ async function depressedKeys(pet) {
     }
   },KEYBOARD_KEYS.length);
   assert.ok(offsets.every(y=>Number.isFinite(y) && y<=0 && y>=-1.53));
-  return KEYBOARD_KEYS.filter((_,i)=>offsets[i]<-.1).map(k=>k.code);
+  return {down:KEYBOARD_KEYS.filter((_,i)=>offsets[i]<-.1).map(k=>k.code),
+    lit:KEYBOARD_KEYS.filter((_,i)=>lit[i]).map(k=>k.code)};
 }
 
 // Observe the staff's glass pass in the isolated renderer. A hidden prop
@@ -185,11 +192,30 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     assert.ok(await pet.locator('.pet-kb-keypop').evaluate(g=>
       Array.from(g.querySelectorAll('rect'),r=>r.getAttribute('fill')).every(fill=>
         fill.startsWith('url(#') && document.getElementById(fill.slice(5,-1)) instanceof SVGLinearGradientElement)));
-    assert.deepEqual(await depressedKeys(pet),['A','L']);
+    assert.deepEqual(await keyboardFrame(pet),{down:['A','L'],lit:['A','L']});
     await pulse({...keys,keyDetailAccess:false,pulseId:22});
     await pet.locator('.pet-kb-keypop').waitFor({state:'detached'});
     await pet.locator('.pet-kb-tier-4.pet-kb-fever').waitFor();
-    assert.deepEqual(await depressedKeys(pet),['W']); // Synthetic pulse 22, no remaining A/L travel.
+    assert.deepEqual(await keyboardFrame(pet),{down:[],lit:[]});
+    const space={...keys,pulseId:23,pressedKeys:['SPACE'],lastKey:{code:'SPACE',label:'Space',side:'center'}};
+    await pulse(space);
+    const spaceBadge=pet.locator('.pet-kb-keypop').getByText('Space',{exact:true});
+    await spaceBadge.waitFor();
+    assert.deepEqual(await keyboardFrame(pet),{down:['SPACE'],lit:['SPACE']});
+    await pulse({...space,pressedKeys:[]});
+    await spaceBadge.waitFor();
+    assert.deepEqual((await keyboardFrame(pet)).lit,['SPACE']);
+    await snap(pet,'space3d');
+    await pulse({...space,pressedKeys:[],lastKey:undefined});
+    await spaceBadge.waitFor({state:'detached'});
+    assert.deepEqual((await keyboardFrame(pet)).lit,[]);
+    await delay(160);
+    assert.deepEqual(await keyboardFrame(pet),{down:[],lit:[]});
+    await pet.emulateMedia({reducedMotion:'reduce'});
+    await pulse({...space,pulseId:24});
+    await spaceBadge.waitFor();
+    assert.deepEqual(await keyboardFrame(pet),{down:[],lit:['SPACE']});
+    await pet.emulateMedia({reducedMotion:'no-preference'});
     await pulse({...keys,enabled:false});
     await pet.locator('.pet-keyboard-prop').waitFor({state:'detached'});
     stage='rotate';
@@ -367,6 +393,14 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     stage='original';
     await button('原画 2D').click();
     await pet.locator('.pet-sprite').waitFor();
+    await pulse(space);
+    await spaceBadge.waitFor();
+    const lit2d=pet.locator('.pet-keyboard-prop rect[stroke-width="0.85"] + text');
+    assert.deepEqual(await lit2d.allTextContents(),['Space']);
+    await pulse({...space,keyDetailAccess:false});
+    await spaceBadge.waitFor({state:'detached'});
+    assert.deepEqual(await lit2d.allTextContents(),[]);
+    await pulse({...keys,enabled:false});
     await studio.locator('.pet-kb-mug').waitFor();
     await studio.locator('.pet-kb-sparks').waitFor();
     await studio.locator('.pet-kb-halo').waitFor();

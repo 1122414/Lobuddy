@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { MAC_KEY_CATALOG,typingTierFor } = require('../dist-electron/desktop/electron/typing-tracker');
+const { MAC_KEY_CATALOG,typingTierFor,keySpecForCode } = require('../dist-electron/desktop/electron/typing-tracker');
 
 test('both keyboard renderers share the five rows, live key positions and colour progression', async () => {
   const { KEYBOARD_KEYS, keyboardPose, keyAccent }=await import('../src/petKeyboard.ts');
@@ -24,12 +24,20 @@ test('both keyboard renderers share the five rows, live key positions and colour
   assert.equal(keyAccent(1,{tier:0,intensity:'fever',pulseId:0}),'#fb923c');
 });
 
-test('a revoked key sample cannot leak through the fallback cadence or pop-up', async () => {
+test('a count, a revoked sample or an expired key never selects a made-up keycap', async () => {
   const {keyboardPose}=await import('../src/petKeyboard.ts');
   for(let pulseId=0;pulseId<20;pulseId++) {
-    const fake=keyboardPose({keyDetailAccess:false,pressedKeys:['1'],lastKey:{code:'ESC',label:'Esc',side:'left'},pulseId});
-    assert.equal(fake.popKey,undefined);
-    assert.deepEqual(fake.activeKeySet,keyboardPose({pulseId}).activeKeySet);
-    assert.equal(fake.activeKeySet.has('SPACE'),pulseId%5===0);
+    for(const sample of [{keyDetailAccess:false,pressedKeys:['1'],lastKey:keySpecForCode('ESC')},
+      {keyDetailAccess:true,pressedKeys:[]}, {keyDetailAccess:true,pressedKeys:['OTHER']}, {}]) {
+      const pose=keyboardPose({active:true,pulseId,...sample});
+      assert.equal(pose.popKey,undefined);
+      assert.deepEqual([...pose.activeKeySet],[]);
+      assert.equal(pose.spacePressed,false);
+      assert.equal(pose.leftTargetKey ?? pose.rightTargetKey,undefined);
+    }
+    const space=keyboardPose({active:true,keyDetailAccess:true,pulseId,pressedKeys:['SPACE'],lastKey:keySpecForCode('SPACE')});
+    assert.deepEqual([...space.activeKeySet],['SPACE']);
+    assert.equal(space.popKey.label,'Space');
+    assert.equal(space.spacePressed,true);
   }
 });

@@ -39,6 +39,7 @@ export class Windows {
   private roamEnabled = true;
   private typingEnabled = true;
   private lastTrayTypingBucket = -1;
+  private trayKeyAccess = false;
   private dockEdge: PetDockEdge = null;
   private drag?: { cursor: Electron.Point; bounds: Rect };
   private shortcuts: Record<string, boolean> = {};
@@ -75,8 +76,9 @@ export class Windows {
       onState: state => {
         this.broadcast('pet:typing', state);
         const bucket = state.todayCount === 0 ? 0 : Math.floor(state.todayCount / 50) + 1;
-        if (bucket !== this.lastTrayTypingBucket) {
+        if (bucket !== this.lastTrayTypingBucket || this.trayKeyAccess !== state.keyDetailAccess) {
           this.lastTrayTypingBucket = bucket;
+          this.trayKeyAccess = state.keyDetailAccess;
           this.menu();
         }
       },
@@ -578,24 +580,28 @@ export class Windows {
       this.show('manage');
     }
   }
-  private menu() {
+  private typingItems(showCount: boolean): Electron.MenuItemConstructorOptions[] {
     const typingState = this.typing.getState();
     const todayTyping = typingState.todayCount;
     const typingItems: Electron.MenuItemConstructorOptions[] = [
-      { label: todayTyping > 0 ? `打字陪伴（今日 ${todayTyping} 键）` : '打字陪伴与按键统计', type: 'checkbox', checked: this.typingEnabled, click: () => { void this.typingToggle(); } },
+      { label: !showCount ? '打字陪伴' : todayTyping > 0 ? `打字陪伴（今日 ${todayTyping} 键）` : '打字陪伴与按键统计',
+        type: 'checkbox', checked: this.typingEnabled, click: () => { void this.typingToggle(); } },
     ];
-    if (this.typingEnabled && process.platform === 'darwin' && !typingState.keyDetailAccess) {
+    if (this.typingEnabled && typingState.available && process.platform === 'darwin' && !typingState.keyDetailAccess) {
       typingItems.push({
-        label: '授权实时键位显示（输入监控）…',
+        label: '开启实时键位显示…',
         click: () => { void this.requestTypingKeyAccess(); },
       });
     }
+    return typingItems;
+  }
+  private menu() {
     this.tray?.setContextMenu(Menu.buildFromTemplate([
       { label: '快速聊天', click: () => this.show('quick') }, { label: '管理窗口', click: () => this.show('manage') },
       { label: '立即生成今日管家日报', click: () => { this.show('manage'); void this.journal.generateReport(); } },
       { label: this.focusState === 'focusing' ? '暂停专注' : this.focusState === 'paused' ? '继续专注' : '开始专注 · 25 分钟', click: () => { void this.focusToggle(); } },
       { label: '桌面闲逛与好奇', type: 'checkbox', checked: this.roamEnabled, click: () => { void this.roamToggle(); } },
-      ...typingItems,
+      ...this.typingItems(true),
       { label: '显示桌宠', click: () => this.show('pet') },
       { label: '检查更新…', click: () => { this.onCheckUpdates?.(); } },
       { type: 'separator' }, { label: '退出 Lobuddy', click: () => app.quit() },
@@ -610,7 +616,7 @@ export class Windows {
       { type: 'separator' },
       { label: this.focusState === 'focusing' ? '暂停专注' : this.focusState === 'paused' ? '继续专注' : '开始专注 · 25 分钟', click: () => { void this.focusToggle(); } },
       { label: '桌面闲逛与好奇', type: 'checkbox', checked: this.roamEnabled, click: () => { void this.roamToggle(); } },
-      { label: '打字陪伴', type: 'checkbox', checked: this.typingEnabled, click: () => { void this.typingToggle(); } },
+      ...this.typingItems(false),
       { label: '隐藏桌宠', click: () => { this.windows.get('pet')?.hide(); } },
       { type: 'separator' },
       { label: '退出 Lobuddy', click: () => app.quit() },
