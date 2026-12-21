@@ -4,28 +4,68 @@ const { test } = require('node:test');
 test('the lower cheeks rise on both sides of a round chin at desktop and studio resolution',async()=>{
   const {Mesh,Raycaster,Vector3}=await import('three');
   const {cheeks}=await import('../src/pet3d/surfaces.ts');
-  for(const detail of [false,true]) {
-    const skin=new Mesh(cheeks(detail));
+  for(const detail of [false,true]) for(const classic of [true,false]) {
+    const skin=new Mesh(cheeks(detail,classic));
     const hit=(x,y,side=1)=>new Raycaster(new Vector3(x,y,70*side),new Vector3(0,0,-side))
       .intersectObject(skin)[0];
     // Bracket the visible lower edge independently of the mesh's row count.
-    for(const [offset,inside,outside] of [[0,-42.8,-43.2],[10,-41,-42.3],[20,-37,-39],[30,-32,-35]]) {
+    // The short silver face keeps its cheek volume out to the side locks.
+    // Checking only the centre would also pass the previous oval profile.
+    const profile=classic ? [[0,-42.8,-43.2],[10,-41,-42.3],[20,-37,-39],[30,-32,-35]] :
+      [[0,-42.4,-42.6],[4,-42.15,-42.45],[10,-41.2,-41.65],[20,-38.4,-39],
+        [25,-36.35,-36.9],[30,-33.3,-33.85],[35,-29,-29.5]];
+    for(const [offset,inside,outside] of profile) {
       for(const x of [-offset,offset]) {
         assert.ok(hit(x,inside),`missing cheek at ${x},${inside}`);
         assert.equal(hit(x,outside),undefined,`jaw too wide at ${x},${outside}`);
       }
     }
-    for(const [x,y] of [[-21,-17],[21,-17],[0,-33.3]]) {
+    const features=classic ? [[-21,-17],[21,-17],[0,-33.3]] :
+      [[-18.6,-13.77],[18.6,-13.77],[0,-31.4],[-16,4.5],[16,4.5]];
+    for(const [x,y] of features) {
       const {uv}=hit(x,y);
-      assert.ok(Math.abs(uv.x-(.5+x/108))<1e-5 && Math.abs(uv.y-(y+44)/54)<1e-5);
+      assert.ok(Math.abs(uv.x-(.5+x/108))<1e-5 && Math.abs(uv.y-(y+44)/(classic?54:62))<1e-5);
     }
-    const chin=hit(0,-42.8).point.z;
+    const chin=hit(0,classic?-42.8:-42.4).point.z;
     assert.ok(chin>22 && chin<hit(0,-38).point.z);
     // The classic neck ends at 83, the head pivot is at 119. Keep the
     // attachment inside the face when pitching towards the keyboard.
-    for(const pitch of [-.47,0,.24]) {
+    for(const pitch of [-.6,-.47,0,.24]) {
       const {x,y,z}=new Vector3(1,83-119,0).applyAxisAngle(new Vector3(1,0,0),-pitch);
       assert.ok(hit(x,y,-1).point.z<z && hit(x,y).point.z>z);
+    }
+  }
+});
+
+test('the silver look keeps both raised lashes on the painted lid during blinks and pats',async()=>{
+  const {Mesh,Raycaster,Vector3}=await import('three');
+  const {cheeks,tideEyes,tideLid}=await import('../src/pet3d/surfaces.ts');
+  for(const detail of [false,true]) {
+    const skin=new Mesh(cheeks(detail,false));
+    const {geometry,curve,move}=tideLid(detail);
+    const {position,normal}=geometry.attributes;
+    const row=position.count/5;
+    const middle=(row-1)/2;
+    const resting=position.getY(middle);
+    for(const [open,joy] of [[1,0],[.55,0],[.04,0],[0,0],[0,.5],[0,1],[.5,.5],[1,0]]) {
+      move(open,joy);
+      const centre=position.getY(middle);
+      if(open===1) assert.equal(centre,resting);
+      if(open===0) assert.ok(joy===1 ? centre>position.getY(0) : centre<resting);
+      for(let i=0;i<row;i++) {
+        const point=curve.getPoint(i/(row-1));
+        assert.ok(Math.abs(position.getX(i)-tideEyes.x-point.x)<1e-4);
+        assert.ok(Math.abs(position.getY(i)+tideEyes.y+point.y)<1e-4);
+        const k=i+2*row;
+        const x=position.getX(k),y=position.getY(k),z=position.getZ(k);
+        for(const d of [-1,1]) {
+          const ray=new Raycaster(new Vector3(d*x,y,70),new Vector3(0,0,-1));
+          const depth=z-ray.intersectObject(skin)[0].point.z;
+          assert.ok(depth>-.4 && depth<1.6,'lash must follow the skin');
+          if(i===middle) assert.ok(depth>.55,'raised centre of the lash');
+        }
+      }
+      for(const v of normal.array) assert.ok(Number.isFinite(v));
     }
   }
 });

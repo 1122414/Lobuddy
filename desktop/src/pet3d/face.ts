@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { sides, type Palette, type Sculptor } from './sculpt';
-import { cheeks, tau } from './surfaces';
+import { cheeks, faceTop, tau } from './surfaces';
+import { tideExpression } from './tideFace';
 
 type Paint = string | CanvasGradient;
 
@@ -31,8 +32,11 @@ function brush(c:CanvasRenderingContext2D) {
     oval(0,0,1,1,glow);
     c.restore();
   }
-  return {oval,line,fill,wash};
+  return {c,oval,line,fill,wash};
 }
+
+export type FaceBrush=ReturnType<typeof brush>;
+export type Expression=(x:number,y:number,open:number,smile:number,speech:number,shy:number)=>void;
 
 // Paint the radial fibres and the lower caustic just once. Iris motion
 // and eyelid closure are independent, including during a speaking frame.
@@ -72,43 +76,21 @@ function rubyIris(iris:string) {
   return disc;
 }
 
-export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris,classic}:Palette) {
-  const canvas=document.createElement('canvas');
-  canvas.width=detail?1024:512;
-  canvas.height=canvas.width/2;
-  const c=canvas.getContext('2d')!;
-  const {oval,fill,line,wash}=brush(c);
-  const ruby=rubyIris('#'+new T.Color(iris).lerp(new T.Color(classic?'#bd0b32':'#cb0327'),classic?.69:.88).getHexString());
-  const texture=new T.CanvasTexture(canvas);
-  texture.colorSpace=T.SRGBColorSpace;
-  texture.generateMipmaps=false;
-  texture.minFilter=T.LinearFilter;
-  const skin=new T.MeshStandardMaterial({map:texture,roughness:.87,emissiveMap:texture,
-    emissive:'#ffffff',emissiveIntensity:.21});
-  mesh(head,skin,cheeks(detail));
-  let last='';
-  return (x:number,y:number,open:number,smile:number,speech:number,shy:number) => {
-    open=Math.min(1,open);
-    const next=[x,y,open,smile,speech,shy].map(v=>Math.round(v*22)).join('/');
-    if (next===last) return;
-    last=next;
-    c.setTransform(canvas.width/108,0,0,canvas.height/54,canvas.width/2,10*canvas.height/54);
+function classicExpression({c,oval,fill,line,wash}:FaceBrush,tint:string):Expression {
+  const ruby=rubyIris(tint);
+  return (x,y,open,smile,speech,shy)=>{
     const skinTone=c.createLinearGradient(0,-6,0,44);
     for(const [stop,color] of [[0,'#df938e'],[.32,'#ffd6c5'],[.64,'#ffe3d9'],[.86,'#ffddd2'],[1,'#f5b1a3']] as const)
       skinTone.addColorStop(stop,color);
     c.fillStyle=skinTone;
     c.fillRect(-55,-11,110,56);
-    if(!classic) {
-      c.fillStyle='rgba(254,237,236,.29)';
-      c.fillRect(-55,-11,110,56);
-    }
     wash(0,22,23,15,'#fff6edcc');
     wash(0,37.94,10.4,3.15,'#fff4e641');
     for(const d of sides) {
       c.save();
       c.scale(d,1);
-      wash(35,22,17,18,classic?'#e8657080':'#d5587248');
-      wash(26,29.4,14+smile*3,7.4,classic?'#ff746e99':'#ff74707d');
+      wash(35,22,17,18,'#e8657080');
+      wash(26,29.4,14+smile*3,7.4,'#ff746e99');
       for(let i=0;i<6;i++) {
         const q=i*1.35;
         line('M'+(21.8+q)+' '+(27.5+.3*Math.sin(i))+' l1.35 2.6','#ff6f7257',.22);
@@ -117,12 +99,12 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris,classic}:Pale
       c.translate(21,17);
       c.save();
       c.translate(0,1.31-shy*2);
-      c.rotate(.09*shy+(classic?0:.096));
+      c.rotate(.09*shy);
       fill('M-11 -11 Q-4 -17 10 -10 Q-5 -14.4 -11 -11','#a16f8377');
       fill('M-11 -12 Q-5 -17.2 10 -10.8 Q-6 -15 -11 -12','#a793a2');
       c.restore();
 
-      const lid=5-12.5*open, bend=smile*4-shy*1.8+(classic?0:open*.83);
+      const lid=5-12.5*open, bend=smile*4-shy*1.8;
       const upper='M-11.7 '+(lid+3.25)+' C-8 '+(lid-.12-bend)+' 10 '+(lid-.63-bend)+' 17.3 '+lid;
       if(open>.08) {
         c.save();
@@ -134,7 +116,7 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris,classic}:Pale
         c.fillStyle=sclera;
         c.fillRect(-14,-13,35,27);
         const gx=x*d*3.63-.55, gy=y*1.81+.43;
-        const radius=classic?10.8:10.45;
+        const radius=10.8;
         c.drawImage(ruby,gx-radius,gy-11,2*radius,22);
         const shade=c.createLinearGradient(0,lid,0,lid+6.6);
         shade.addColorStop(0,'#2d081b99');shade.addColorStop(1,'#3d011000');
@@ -144,10 +126,6 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris,classic}:Pale
           oval(gx,gy-4.5,.72,.96,'#fff8f3');
           oval(-5.89+gx*.43,gy-3.71,.42,.27,'#fff0e9ca');
           wash(gx,gy-4.5,1.71,1.69,'#ffffff64');
-        }
-        if(!classic && open>.83) {
-          oval(gx-d*3.58,gy-3.32,1.02,.79,'#fff7f4',-.36*d);
-          oval(gx+d*1.65,gy+5.15,.44,.32,'#ffdfc9');
         }
         c.restore();
         line('M-6.5 7.52 Q1 8.42 6.6 7.83','#cf4f61ad',.38);
@@ -166,32 +144,49 @@ export function makeFace(head:T.Group,{mesh,detail}:Sculptor,{iris,classic}:Pale
     }
     wash(0,26.4,2.55,1.69,'#ed91706e');
     oval(0,25,.55,.26,'#fffdf3');
-    if(speech>.12 && !classic) {
-      const shade=c.createLinearGradient(0,30,0,37);
-      shade.addColorStop(0,'#4d1026');
-      shade.addColorStop(1,'#a32641');
-      const width=2.98+.81*speech, top=33.05-speech*2.74, lower=33.33+speech*3.46;
-      const lips='M-'+width+' 32.64 Q0 '+top+' '+width+' 32.64 Q'+width+' '+lower+' 0 '+lower+
-        ' Q-'+width+' '+lower+' -'+width+' 32.64';
-      c.save();
-      c.clip(new Path2D(lips));
-      c.fillStyle=shade;
-      c.fillRect(-5,29,10,10);
-      oval(0,lower+.18,2.54,speech*1.63,'#ff8f99');
-      if(speech>.58) oval(0,32.12-speech*1.51,2.72,.9,'#fff1e7');
-      c.restore();
-      line(lips,'#91243a',.31);
-    } else if(speech>.12) {
+    if(speech>.12) {
       oval(0,33.2,3.8,1.05+speech*3.14,'#8b2039');
       oval(0,33.4+speech*1.84,2.62,speech*1.53,'#ff9992');
-    } else if(!classic) {
-      const h=34.35+smile*3.05-shy*3.87;
-      line('M-3.85 33.12 Q-2.5 '+h+' 0 33.46 Q2.5 '+h+' 3.85 33.12','#92243b',.53);
-      wash(0,34.34,3.72,1.38,'#f091902f');
     } else {
       const h=34.88+smile*1.62-shy*4;
       line('M-5.9 32.67 Q-3.56 '+h+' 0 33.34 Q3.56 '+h+' 5.9 32.67','#af3039',.53);
     }
+  };
+}
+
+export function makeFace(head:T.Group,tools:Sculptor,{iris,classic}:Palette) {
+  const {mesh,detail}=tools;
+  const canvas=document.createElement('canvas');
+  canvas.width=detail?1024:512;
+  const top=faceTop(classic),height=top+44;
+  canvas.height=Math.round(canvas.width*height/108);
+  const c=canvas.getContext('2d')!;
+  const tint='#'+new T.Color(iris).lerp(new T.Color(classic?'#bd0b32':'#cb0327'),classic?.69:.88).getHexString();
+  const view=new T.Vector3();
+  const paint=classic ? classicExpression(brush(c),tint) : tideExpression(brush(c),tint,head,tools,view);
+  const texture=new T.CanvasTexture(canvas);
+  texture.colorSpace=T.SRGBColorSpace;
+  texture.generateMipmaps=false;
+  texture.minFilter=T.LinearFilter;
+  const skin=new T.MeshStandardMaterial({map:texture,roughness:.87,emissiveMap:texture,
+    emissive:'#ffffff',emissiveIntensity:classic?.21:.665});
+  if(!classic) skin.color.setScalar(.55);
+  mesh(head,skin,cheeks(detail,classic));
+  let last='';
+  return (x:number,y:number,open:number,smile:number,speech:number,shy:number) => {
+    open=Math.min(1,open);
+    // The orthographic camera looks straight down -Z. Transform its
+    // direction into head space so highlights can move even at rest.
+    if(!classic) {
+      head.updateWorldMatrix(true,false);
+      const m=head.matrixWorld.elements;
+      view.set(m[2],m[6],m[10]);
+    }
+    const next=[x,y,open,smile,speech,shy,view.x,view.y].map(v=>Math.round(v*22)).join('/');
+    if (next===last) return;
+    last=next;
+    c.setTransform(canvas.width/108,0,0,canvas.height/height,canvas.width/2,top*canvas.height/height);
+    paint(x,y,open,smile,speech,shy);
     texture.needsUpdate=true;
   };
 }

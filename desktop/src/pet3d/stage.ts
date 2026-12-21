@@ -187,7 +187,10 @@ export async function mountBody(canvas:HTMLCanvasElement, classic:boolean, pose:
     const nod=calm?0:.022*sin(t*1.68);
     const oldYaw=yaw;
     yaw=damp(yaw,edgePose?dir*.22+gazeX*.05:typing?gazeX*.09:look?gazeX*.53:peek?dir*.45:thinking?-.19:gazeX*.23+nod,6.4);
-    pitch=damp(pitch,edgePose?.045+gazeY*.08:.006+gazeY*.22+drowse*.42+.12*snuggle+(typing?bob*.023:nod*.4));
+    // With the silver fringe the pupils can reach the keys without
+    // dipping the entire face behind the upper lashes.
+    const lookDown=typing && !look && !classic ? .074 : .22;
+    pitch=damp(pitch,edgePose?.045+gazeY*.08:.006+gazeY*lookDown+drowse*.42+.12*snuggle+(typing?bob*.023:nod*.4));
     tilt=drag?0:damp(tilt,edgePose?-dir*.09+nod:(hobby?hobby.tilt:look?-.19*gazeX:alert?.11:listening?-.16:thinking?.1:nod)+snuggle*.14-drowse*.17);
     lean=damp(lean,typing || edgePose || drag ? 0 : walking?dir*.73:look?gazeX*.19:s.turn===undefined?-.065:0,7);
     sway=damp(sway,(oldYaw-yaw)*5,5);

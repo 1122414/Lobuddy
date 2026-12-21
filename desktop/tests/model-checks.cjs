@@ -124,6 +124,47 @@ async function bootLightness(pet) {
   return light/count;
 }
 
+// In the neutral front view the orthographic scale follows canvas height.
+// Check both brows and irises after lighting and hair occlusion, independent
+// of the studio's size or device scale. Geometry alone can't see the fringe.
+async function checkFace(canvas) {
+  const {data,info:{width,height}}=await require('sharp')(
+    await canvas.screenshot({omitBackground:true,scale:'device'})
+  ).ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  // Read the warm skin above the dark hair and collar. At 24 units from
+  // centre the oval draft rose by 4% of the frame, the round cheeks by 2.5%.
+  function skinEdge(offset) {
+    const x=Math.floor(width/2)+Math.round(offset*height/223);
+    for(let y=Math.floor(height*.625);y>height*.56;y--) {
+      const i=4*(width*y+x),r=data[i],g=data[i+1],b=data[i+2];
+      if(r>=145 && g>86 && r>g*1.13 && r>b*1.08) return y/height;
+    }
+    assert.fail('jaw hidden at offset '+offset);
+  }
+  const chin=skinEdge(0);
+  for(const side of [-1,1]) {
+    const rise=chin-skinEdge(side*24);
+    assert.ok(rise>.014 && rise<.034,'rounded cheek and visible chin on side '+side+' (rise '+rise+')');
+    let iris=0,centre=0,brow=0;
+    for(let y=Math.ceil(height*.392);y<height*.531;y++) {
+      for(let offset=Math.ceil(height*.036);offset<height*.134;offset++) {
+        const x=Math.floor(width/2)+side*offset;
+        const i=4*(width*y+x),r=data[i],g=data[i+1],b=data[i+2];
+        if(y<height*.427) {
+          if(r>75 && r>g*1.62 && r>b*1.32) brow++;
+        } else if(r>70 && r>g*2.15 && r>b*1.34) {
+          iris++;
+          centre+=y;
+        }
+      }
+    }
+    assert.ok(brow>height*height*.00012,'visible brow above each lash');
+    assert.ok(iris>height*height*.003,'open cherry iris on both sides');
+    const y=centre/iris/height;
+    assert.ok(y>.47 && y<.50,'eye line leaves room for cheeks and chin');
+  }
+}
+
 module.exports = async function checkModel({app,page,preview,surface,root}) {
   const pet=await surface(app,'pet');
   const errors=[];
@@ -356,10 +397,11 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     await studio.locator('[data-renderer=model]').waitFor();
     assert.equal(await page.getByRole('slider',{name:'键盘等级预览'}).inputValue(),'4');
     await button('敲键盘').click();
+    stage='face';
+    await page.emulateMedia({reducedMotion:'reduce'});
     await change(rotation,0);
+    await checkFace(studio.locator('.pet-model'));
     if (preview) {
-      // Neutral gaze and no mid-blink frames on the inspection sheet.
-      await page.emulateMedia({reducedMotion:'reduce'});
       // Isolate a larger version of the same model for shape and contact inspection.
       await studio.locator('.pet-body').evaluate(el=>{
         Object.assign(el.style,{width:'383px',height:'415px',position:'fixed',top:'124px',left:'265px',zIndex:'25'});
@@ -383,7 +425,7 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
       await capture('turn'+angle);
     }
     await change(rotation,0);
-    if(preview) await page.emulateMedia({reducedMotion:'no-preference'});
+    await page.emulateMedia({reducedMotion:'no-preference'});
     stage='keyboard';
     await button('敲键盘').click();
     const tier=page.getByRole('slider',{name:'键盘等级预览'});

@@ -43,36 +43,96 @@ function joinNormals(geo:T.BufferGeometry,cols:number) {
 
 export const signedPower=(n:number,p:number)=>Math.sign(n)*Math.pow(Math.abs(n),p);
 
-// The face map is projected in x/y. Keep the eyes fixed and narrow the
-// jaw only below them. Moving the bottom pole forward rounds the chin in
-// profile without lengthening the face into the collar.
-export function cheeks(detail:boolean) {
+// The silver fringe opens higher on the forehead than the classic cut.
+// The eye centres are shared by the corneal relief and the face painter.
+export const tideEyes={x:18.6,y:13.77};
+export const faceTop=(classic:boolean)=>classic ? 10 : 18;
+
+// Use the same profile for the skin and the moving lid. Moving the bottom
+// pole forward keeps the neck inside the chin as the head tips up.
+function cheekRing(y:number,ring:number,classic:boolean) {
+  const jaw=T.MathUtils.smoothstep(-y,19,38);
+  const taper=classic ? 1-.25*T.MathUtils.smoothstep(y,-12,10) :
+    1-.24*T.MathUtils.smoothstep(y,-4,28);
+  // Keep the silver cheeks full below the eyes. Tighten only the last
+  // rings so the small chin blends into the jaw without a sharp point.
+  const width=classic ? 53*Math.pow(ring,.58+.58*jaw)*(1-.16*jaw) :
+    (47-1.5*T.MathUtils.smoothstep(-y,5,22))*Math.pow(ring,.96+.12*T.MathUtils.smoothstep(-y,35,44));
+  const chin=T.MathUtils.smoothstep(-y,29,43);
+  const advance=18*chin;
+  const depth=(42-advance)*Math.pow(ring,.32+.36*chin);
+  return {y,ring,taper,advance,depth,width:width*taper};
+}
+
+function faceDepth({y,ring,taper,advance,depth}:ReturnType<typeof cheekRing>,x:number,front:number,classic:boolean) {
+  const nose=Math.exp(-x*x*.091-(y+(classic?25:22.5))**2/6);
+  const radius=classic ? ((Math.abs(x)-21.1)/15.9)**2+((y+17.7)/10.42)**2 :
+    ((Math.abs(x)-tideEyes.x)/15.6)**2+((y+tideEyes.y)/12.3)**2;
+  const lens=Math.max(0,1-radius)**2;
+  const tip=ring*Math.max(0,front)*Math.exp(-x*x/118-(y+38)**2/12);
+  const relief=classic ? nose*1.91+lens*2.17+tip*1.42 : nose*.56+lens*1.7+tip*.57;
+  return 1+advance+depth*signedPower(front,classic?1.25:.84)*taper+(front>0 ? relief : 0);
+}
+
+const tidePower=.79;
+
+export function cheeks(detail:boolean, classic=true) {
   const geo=grid(detail?112:72,detail?68:44,(u,v)=>{
-    const a=(u-.5)*tau,b=Math.PI*(.5-v),front=Math.cos(a);
-    const y=3+46*signedPower(Math.sin(b),.81);
-    const ring=Math.max(.00001,Math.cos(b));
-    const jaw=T.MathUtils.smoothstep(-y,19,38);
-    const width=53*Math.pow(ring,.58+.58*jaw)*(1-.16*jaw);
-    const taper=1-.25*T.MathUtils.smoothstep(y,-12,10);
-    const x=width*signedPower(Math.sin(a),.88)*taper;
-    const nose=Math.exp(-x*x*.091-(y+25)**2/6);
-    const radius=((Math.abs(x)-21.1)/15.9)**2+((y+17.7)/10.42)**2;
-    const lens=Math.max(0,1-radius)**2;
-    // Let the neck enter the back of the jaw even when she tilts up.
-    const chin=T.MathUtils.smoothstep(-y,29,43);
-    const advance=18*chin;
-    const depth=(42-advance)*Math.pow(ring,.32+.36*chin);
-    const tip=ring*Math.max(0,front)*Math.exp(-x*x/118-(y+38)**2/12);
-    const z=1+advance+depth*signedPower(front,1.25)*taper+
-      (front>0 ? nose*1.91+lens*2.17+tip*1.42 : 0);
-    return new T.Vector3(x,y,z);
+    const a=(u-.5)*tau,b=Math.PI*(.5-v);
+    const base=3+46*signedPower(Math.sin(b),.81);
+    // Shorten the jaw below the lids, leaving their inverse projection intact.
+    const y=classic ? base : base+.48*T.MathUtils.smoothstep(-base,22,43);
+    const profile=cheekRing(y,Math.max(.00001,Math.cos(b)),classic);
+    const x=profile.width*signedPower(Math.sin(a),classic?.88:tidePower);
+    return new T.Vector3(x,y,faceDepth(profile,x,Math.cos(a),classic));
   },true);
   const {position,uv}=geo.attributes;
+  const height=44+faceTop(classic);
   for(let i=0;i<position.count;i++) {
     const x=position.getX(i), y=position.getY(i);
-    uv.setXY(i,x/108+.5,position.getZ(i)>0 ? (y+44)/54 : .99);
+    uv.setXY(i,x/108+.5,position.getZ(i)>0 ? (y+44)/height : .99);
   }
   return geo;
+}
+
+// Mirror one raised lash across the face. The cubic is also the clipping
+// path for the iris, so it cannot slide past the lash during a blink.
+export function tideLid(detail:boolean) {
+  const cols=detail?34:18;
+  const geometry=grid(cols,4,()=>new T.Vector3(),false,true);
+  const {position}=geometry.attributes;
+  const curve=new T.CubicBezierCurve(new T.Vector2(-11.15,0),new T.Vector2(-8.94,0),
+    new T.Vector2(8.2,0),new T.Vector2(15.2,0));
+  const point=new T.Vector2();
+  let previous=-1,joy=-1;
+  function move(open:number,smile:number) {
+    if(previous===open && joy===smile) return;
+    previous=open;
+    joy=smile;
+    const top=(1-open)*(6.9-9.6*smile)-9.36*open;
+    curve.v0.y=curve.v3.y=3.8-8.18*open;
+    curve.v1.y=top-1.3*open;
+    curve.v2.y=top+.67*open;
+    for(let i=0;i<=cols;i++) {
+      const t=i/cols,k=Math.sin(t*Math.PI);
+      curve.getPoint(t,point);
+      const x=tideEyes.x+point.x;
+      for(let j=0;j<=4;j++) {
+        const v=j/4;
+        const y=-tideEyes.y-point.y+(.03+2.01*k)*v;
+        // Invert the face projection at this point on the front hemisphere.
+        const profile=cheekRing(y,Math.sqrt(1-Math.abs((3-y)/46)**(2/.81)),false);
+        const front=Math.sqrt(1-(x/profile.width)**(2/tidePower));
+        const z=faceDepth(profile,x,front,false);
+        position.setXYZ(j*(cols+1)+i,x,y,z+k*(Math.sin(Math.PI*v)*.81+.13)-.04);
+      }
+    }
+    position.needsUpdate=true;
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+  }
+  move(1,0);
+  return {geometry,curve,move};
 }
 
 export function loft(rings:Ring[],power=1,sides=32) {
