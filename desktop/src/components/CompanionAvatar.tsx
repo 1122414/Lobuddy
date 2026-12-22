@@ -2,12 +2,6 @@ import { useEffect, useState } from 'react';
 import type { CompanionPreferences } from '../../../shared/desktop-protocol';
 import { isCodex8x11Atlas, readPetAtlasConfig, subscribeUiPrefs, type PetAtlasConfig } from '../theme';
 
-const SIZES = {
-  sm: 26,
-  md: 34,
-  lg: 56,
-} as const;
-
 export function firstInitial(name: string): string {
   const trimmed = (name || '').trim();
   if (!trimmed) return '伴';
@@ -23,11 +17,10 @@ export function CompanionAvatar({
 }: {
   preferences?: CompanionPreferences;
   name: string;
-  size?: keyof typeof SIZES;
+  size?: 'sm' | 'md' | 'lg';
   thinking?: boolean;
   className?: string;
 }) {
-  const px = SIZES[size];
   const [failedAvatar, setFailedAvatar] = useState('');
   const [failedPet, setFailedPet] = useState('');
   const [builtinFailed, setBuiltinFailed] = useState(false);
@@ -104,10 +97,6 @@ export function CompanionAvatar({
   if ((isCustomPet && (atlasMode === 'atlas-8x11' || atlasMode === 'atlas-custom')) || (!isCustomPet && !builtinFailed)) {
     const cols = atlasMode === 'atlas-custom' ? Math.max(1, storedAtlas.cols || 8) : 8;
     const rows = atlasMode === 'atlas-custom' ? Math.max(1, storedAtlas.rows || 11) : 11;
-    const cellW = px * 1.4;
-    const cellH = cellW * (13 / 12);
-    const bgX = -((cellW - px) / 2);
-    const bgY = -(cellH * 0.05);
     const spriteUrl = isCustomPet
       ? petSrc
       : `/pets/${preferences?.sprite === 'skadi' ? 'skadi' : 'skadi-v2'}.webp`;
@@ -116,10 +105,10 @@ export function CompanionAvatar({
       <span className={classes} aria-hidden="true">
         <span
           className="companion-avatar-sprite"
+          data-builtin={isCustomPet ? undefined : true}
           style={{
             backgroundImage: `url(${spriteUrl})`,
-            backgroundSize: `${cellW * cols}px ${cellH * rows}px`,
-            backgroundPosition: `${bgX}px ${bgY}px`,
+            backgroundSize: `${cols * 100}% ${rows * 100}%`,
           }}
         />
         {!isCustomPet && (

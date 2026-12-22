@@ -1,6 +1,6 @@
 # Project troubleshooting experience
 
-- 2026-12-20. [Appearance drafts and report bookmarks](patterns/multiwindow-ownership.md#appearance-drafts-and-report-bookmarks-2026-12-20) covers unsaved scale across theme changes, a reproducible eight-point shift on cold start, and reading the correct report when several exist. Repeated isolated macOS runs and a standalone build passed.
+- 2026-12-22. [Appearance drafts and report bookmarks](patterns/multiwindow-ownership.md#appearance-drafts-and-report-bookmarks-2026-12-20) covers sidebar avatar drift at responsive widths, unsaved scale across theme changes, an eight-point shift on cold start, and reading the correct report when several exist. Repeated isolated macOS runs and a standalone build passed.
 
 - 2026-12-20. [Visible habits without a second memory](patterns/task-reward-traits.md#visible-habits-without-a-second-memory-2026-12-20) ties the pet's props and timing to a revocable projection. Verified with synthetic multi-day evidence and native forgetting.
 
@@ -20,7 +20,7 @@
 
 - 2026-12-17. [Private channels for one resident](patterns/typed-advisory-decisions.md#private-channels-for-one-resident-2026-12-17) covers channel attribution, rejecting sleep before reservation, preserving the shared counter and distinguishing cumulative work from current activity. Verified in source and an isolated package build.
 
-- 2026-12-21. [Installed build and first launch](patterns/native-upgrade-boundaries.md#installed-build-and-first-launch-2026-12-20) covers same-version builds, Keychain waits, service readiness and an Input Monitoring switch that disagreed with live key access after an ad hoc upgrade. Repeated arm64 installs and two verified permission recoveries.
+- 2026-12-22. [Installed build and first launch](patterns/native-upgrade-boundaries.md#installed-build-and-first-launch-2026-12-20) covers same-version builds, Keychain waits, service readiness and an Input Monitoring switch that disagreed with live key access after an ad hoc upgrade. Repeated arm64 installs and three verified permission recoveries.
 
 - 2026-12-16. [Local preview integrity](patterns/native-upgrade-boundaries.md#local-preview-integrity-and-isolation-2026-12-16) covers resource sealing, repeatable CSS and credential isolation. [Two clocks](patterns/typed-advisory-decisions.md#two-residents-using-one-model-2026-12-16) covers the local midnight regression in four time zones. [Long dated history](patterns/task-reward-traits.md#long-dated-history-2026-12-16) checks recall, withdrawal and personality after 36,520 synthetic entries in the packaged service.
 

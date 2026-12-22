@@ -1,6 +1,28 @@
 const assert=require('node:assert/strict');
 const {join}=require('node:path');
 const {setTimeout:delay}=require('node:timers/promises');
+const sharp=require('sharp');
+
+// The circle can be centred while the artwork inside drifts. Measure the
+// red eyes in the default avatar, excluding the ribbon below the face.
+async function checkBrandAvatar(page) {
+  const avatar=page.locator('.brand-avatar');
+  await avatar.locator('img').evaluate(image=>image.decode());
+  const {data,info:{width,height}}=await sharp(await avatar.screenshot({scale:'device'}))
+    .ensureAlpha().raw().toBuffer({resolveWithObject:true});
+  let n=0,sumX=0,sumY=0;
+  for(let y=Math.round(height*.3);y<height*.7;y++) for(let x=0;x<width;x++) {
+    const i=4*(y*width+x),r=data[i];
+    if(r>165 && data[i+1]<r*.77 && data[i+2]<r*.75) {
+      sumX+=x+.5;
+      sumY+=y+.5;
+      n++;
+    }
+  }
+  assert.ok(n>width*height*.005,'missing eyes in sidebar avatar');
+  assert.ok(Math.abs(sumX/n/width-.5)<.04 && Math.abs(sumY/n/height-.5)<.04,
+    `sidebar avatar off-centre at ${width} × ${height}`);
+}
 
 module.exports=async function checkRoom({app,page,surface,preview}) {
   const pet=await surface(app,'pet');
@@ -41,6 +63,7 @@ module.exports=async function checkRoom({app,page,surface,preview}) {
     const prefs=await read('config.ui.get');
     await button('选择界面主题').click();
     await page.locator('.pet-studio [data-renderer="model"]').waitFor();
+    await checkBrandAvatar(page);
     assert.deepEqual(await read('config.ui.get'),prefs);
     await bounds();
     await snap('room-paper');
@@ -98,6 +121,7 @@ module.exports=async function checkRoom({app,page,surface,preview}) {
     await page.locator('.room').evaluate(node=>{node.scrollTop=0;});
     await delay(180);
     await bounds();
+    await checkBrandAvatar(page);
     await snap('room-small');
     await button('放大预览').click();
     const gallery=page.getByRole('dialog',{name:'立体预览'});
