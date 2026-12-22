@@ -1,8 +1,19 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { House, Layers3 } from 'lucide-react';
 import type { ChatSession, CompanionPreferences, UsageToday } from '../../../shared/desktop-protocol';
+import tideThumb from '../assets/skadi-theme/tide.webp';
+import crimsonThumb from '../assets/skadi-theme/crimson.webp';
+import abyssThumb from '../assets/skadi-theme/abyss.webp';
 import { request } from '../api';
-import { activeAtmosphere, readUiThemePrefs, subscribeUiPrefs } from '../theme';
+import {
+  applyThemeTokens,
+  readUiThemePrefs,
+  resolveSkadiSpacetime,
+  SKADI_SPACETIMES,
+  subscribeUiPrefs,
+  writeUiThemePrefs,
+  type SkadiSpacetime,
+} from '../theme';
 import { CompanionAvatar } from './CompanionAvatar';
 import { Icon, type IconName } from './Icon';
 import type { Page } from './KnowledgePanel';
@@ -18,13 +29,27 @@ export function pageToSpace(page: Page): SpaceId {
   return 'settings';
 }
 
-const primarySpaces: Array<{ id: Exclude<SpaceId, 'settings'>|'inbox'; defaultPage: Page; label: string; hint?: string; icon: IconName }> = [
+const primarySpaces: Array<{ id: Exclude<SpaceId, 'settings'>; defaultPage: Page; label: string; hint?: string; icon: IconName }> = [
   { id: 'chat', defaultPage: 'chat', label: '对话', icon: 'chat' },
-  { id: 'briefing', defaultPage: 'daily-report', label: '手记', hint: '管家简报', icon: 'journal' },
-  { id: 'profile', defaultPage: 'memory', label: '记忆', hint: '记忆与画像', icon: 'profile' },
-  { id: 'inbox', defaultPage: 'delegations', label: '委托', icon: 'tasks' },
-  { id: 'companion', defaultPage: 'appearance', label: '小屋', hint: '桌宠与专注', icon: 'companionship' },
+  { id: 'briefing', defaultPage: 'daily-report', label: '管家简报', icon: 'journal' },
+  { id: 'profile', defaultPage: 'memory', label: '记忆与画像', hint: '记忆与画像', icon: 'profile' },
+  { id: 'companion', defaultPage: 'appearance', label: '桌宠与专注', hint: '桌宠与专注', icon: 'companionship' },
 ];
+
+const SKADI_THUMBS: Record<SkadiSpacetime, string> = {
+  tide: tideThumb,
+  crimson: crimsonThumb,
+  abyss: abyssThumb,
+};
+
+function pad2(n: number) {
+  return String(n).padStart(2, '0');
+}
+
+function clockLabel() {
+  const d = new Date();
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
 
 const PRESET_GROUPS = ['工作', '求职', '学习', '日常'] as const;
 
@@ -67,15 +92,76 @@ export function Sidebar({
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [showArchived, setShowArchived] = useState(false);
   const [todayUsage, setTodayUsage] = useState<UsageToday | null>(null);
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [clock, setClock] = useState(clockLabel);
   const menuRef = useRef<HTMLDivElement>(null);
+  const themeBtnRef = useRef<HTMLButtonElement>(null);
+  const themePopRef = useRef<HTMLDivElement>(null);
+  const [popPos, setPopPos] = useState<{ left: number; bottom: number } | null>(null);
 
-  const theme = activeAtmosphere(uiPrefs);
-  const space = page==='delegations' || page==='tasks' || page==='notifications' ? 'inbox' : pageToSpace(page);
+  const spacetime = resolveSkadiSpacetime(uiPrefs);
+  const skadiMeta = spacetime ? SKADI_SPACETIMES[spacetime] : null;
+  const space = pageToSpace(page);
+  const autoOn = uiPrefs.skadiMode === 'auto';
 
   useEffect(() => {
     const sync = () => setUiPrefs(readUiThemePrefs());
     return subscribeUiPrefs(sync);
   }, []);
+
+  useEffect(() => {
+    const tick = () => setClock(clockLabel());
+    tick();
+    const id = window.setInterval(tick, 30_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!themeOpen || !themeBtnRef.current) {
+      setPopPos(null);
+      return;
+    }
+    const place = () => {
+      const r = themeBtnRef.current!.getBoundingClientRect();
+      setPopPos({
+        left: Math.max(12, Math.min(r.left, window.innerWidth - 292)),
+        bottom: window.innerHeight - r.top + 8,
+      });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [themeOpen]);
+
+  useEffect(() => {
+    if (!themeOpen) return;
+    const close = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (themePopRef.current?.contains(target) || themeBtnRef.current?.contains(target)) return;
+      setThemeOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setThemeOpen(false);
+    };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [themeOpen]);
+
+  const setSkadiMode = (mode: typeof uiPrefs.skadiMode) => {
+    const next = writeUiThemePrefs({ skadiMode: mode });
+    setUiPrefs(next);
+    applyThemeTokens(next);
+  };
+
+  const setSkadiAlpha = (alpha: number) => {
+    const next = writeUiThemePrefs({ skadiAlpha: alpha });
+    setUiPrefs(next);
+    applyThemeTokens(next);
+  };
 
   useEffect(() => {
     let alive = true;
@@ -255,20 +341,12 @@ export function Sidebar({
       <div className="sidebar-brand-row">
         <div className="brand">
           <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" className="brand-avatar" />
-          <div className="brand-name"><span>Lobuddy</span>
-            {companionName!=='Lobuddy' && <small title={companionName}>{companionName}</small>}
+          <div className="brand-name">
+            <span>{companionName !== 'Lobuddy' ? companionName : 'Lobuddy'}</span>
+            <small title={skadiMeta?.name || '经典纯色'}>{skadiMeta?.name || '经典外观'}</small>
           </div>
         </div>
         <div className="sidebar-tools">
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="选择界面主题"
-            title={`选择界面主题 · ${theme.name}`}
-            onClick={()=>onPage('appearance')}
-          >
-            <Icon name="palette" size={15} />
-          </button>
           <button
             type="button"
             className="icon-btn"
@@ -304,7 +382,7 @@ export function Sidebar({
             {item.id==='companion' ? <House size={18}/> : item.id==='profile' ? <Layers3 size={18}/> :
               <Icon name={item.icon} size={18} />}
             <span className="nav-label">{item.label}</span>
-            {item.id === 'inbox' && activeTaskCount > 0 && (
+            {item.id === 'briefing' && activeTaskCount > 0 && (
               <span className="nav-badge" aria-label={`${activeTaskCount} 个运行中任务`}>{activeTaskCount}</span>
             )}
           </button>
@@ -470,31 +548,106 @@ export function Sidebar({
 
       <div className="sidebar-footer">
         <button
+          ref={themeBtnRef}
           type="button"
-          className={`footer-nav-btn ${space === 'settings' ? 'selected' : ''}`}
-          onClick={() => onPage('settings')}
+          className="skadi-theme-btn"
+          aria-expanded={themeOpen}
+          aria-haspopup="dialog"
+          onClick={() => setThemeOpen(open => !open)}
         >
-          <Icon name="settings" size={17} />
-          <span>设置</span>
+          <span className="skadi-dots" aria-hidden="true">
+            <i className="dot-sw tide" />
+            <i className="dot-sw crimson" />
+            <i className="dot-sw abyss" />
+          </span>
+          <span className="skadi-theme-copy">
+            <strong>{skadiMeta?.name || '经典纯色'}</strong>
+            <small>{(autoOn ? '自动' : '锁定') + ' · ' + clock}</small>
+          </span>
         </button>
-        <button
-          type="button"
-          className="sidebar-usage-card"
-          onClick={() => onPage('settings')}
-          title={todayUsage
-            ? `今日模型：${todayUsage.model || '未配置'}\n总计：${todayUsage.total_tokens.toLocaleString()} tokens（${todayUsage.calls} 次）\n未命中输入：${todayUsage.uncached_input_tokens.toLocaleString()} | 缓存命中：${todayUsage.cached_tokens.toLocaleString()}（${Math.round(todayUsage.cache_hit_rate * 100)}%）| 输出：${todayUsage.output_tokens.toLocaleString()}${todayUsage.active_rule_label ? `\n当前时段：${todayUsage.active_rule_label}` : ''}${todayUsage.offpeak_savings_cny && todayUsage.offpeak_savings_cny > 0 ? `\n今日闲时/折扣已省：¥${todayUsage.offpeak_savings_cny.toFixed(4)}` : ''}\n点击前往设置自定义或让 Lobuddy 填写单价`
-            : '点击查看今日 Token 消耗与模型人民币定价'}
-        >
-          <div className="sidebar-usage-top">
-            <Icon name="coins" size={15} />
-            <span className="quiet-label">
-              今日消耗
-              {todayUsage?.active_multiplier !== null && todayUsage?.active_multiplier !== undefined && todayUsage.active_multiplier < 1 && (
-                <span className="sidebar-usage-discount">
-                  {Number((todayUsage.active_multiplier * 10).toFixed(1))}折
-                </span>
-              )}
-            </span>
+
+        {themeOpen && popPos && (
+          <div
+            ref={themePopRef}
+            className="skadi-theme-pop"
+            role="dialog"
+            aria-label="时空与通透度"
+            style={{ left: popPos.left, bottom: popPos.bottom }}
+          >
+            <div className="skadi-auto-row">
+              <span>随时间自动切换</span>
+              <button
+                type="button"
+                className="skadi-switch"
+                role="switch"
+                aria-checked={autoOn}
+                aria-label="随时间自动切换"
+                onClick={() => setSkadiMode(autoOn ? (spacetime || 'tide') : 'auto')}
+              >
+                <i />
+              </button>
+            </div>
+            <div className="skadi-theme-grid" role="group" aria-label="选择时空">
+              {(['tide', 'crimson', 'abyss'] as const).map(id => (
+                <button
+                  key={id}
+                  type="button"
+                  className="skadi-theme-item"
+                  aria-pressed={spacetime === id && !autoOn}
+                  onClick={() => setSkadiMode(id)}
+                >
+                  <img src={SKADI_THUMBS[id]} alt="" />
+                  <span>
+                    <strong>{SKADI_SPACETIMES[id].name}</strong>
+                    <small>{SKADI_SPACETIMES[id].hours}</small>
+                  </span>
+                </button>
+              ))}
+            </div>
+            <p className="skadi-clock-line">
+              本机 {clock} · {SKADI_SPACETIMES[resolveSkadiSpacetime({ ...uiPrefs, skadiMode: 'auto' }) || 'tide'].shortHint}
+            </p>
+            <div className="skadi-alpha-row">
+              <div className="skadi-alpha-head">
+                <span>界面通透度</span>
+                <strong>{Math.round(uiPrefs.skadiAlpha * 100)}%</strong>
+              </div>
+              <input
+                type="range"
+                min={0.35}
+                max={0.95}
+                step={0.01}
+                value={uiPrefs.skadiAlpha}
+                aria-label="界面通透度"
+                onChange={e => setSkadiAlpha(Number(e.target.value))}
+              />
+              <div className="skadi-alpha-marks">
+                <button type="button" onClick={() => setSkadiAlpha(0.45)}>通透</button>
+                <button type="button" onClick={() => setSkadiAlpha(0.62)}>均衡</button>
+                <button type="button" onClick={() => setSkadiAlpha(0.82)}>专注</button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="sidebar-foot-row">
+          <button
+            type="button"
+            className={`footer-nav-btn ${space === 'settings' ? 'selected' : ''}`}
+            onClick={() => onPage('settings')}
+          >
+            <Icon name="settings" size={17} />
+            <span>设置</span>
+          </button>
+          <button
+            type="button"
+            className="sidebar-usage-inline"
+            onClick={() => onPage('settings')}
+            title={todayUsage
+              ? `今日模型：${todayUsage.model || '未配置'}\n总计：${todayUsage.total_tokens.toLocaleString()} tokens（${todayUsage.calls} 次）\n未命中输入：${todayUsage.uncached_input_tokens.toLocaleString()} | 缓存命中：${todayUsage.cached_tokens.toLocaleString()}（${Math.round(todayUsage.cache_hit_rate * 100)}%）| 输出：${todayUsage.output_tokens.toLocaleString()}${todayUsage.active_rule_label ? `\n当前时段：${todayUsage.active_rule_label}` : ''}${todayUsage.offpeak_savings_cny && todayUsage.offpeak_savings_cny > 0 ? `\n今日闲时/折扣已省：¥${todayUsage.offpeak_savings_cny.toFixed(4)}` : ''}\n点击前往设置自定义或让 Lobuddy 填写单价`
+              : '点击查看今日 Token 消耗与模型人民币定价'}
+          >
+            <span className="quiet-label">今日</span>
             <strong className={todayUsage?.cost_cny === 0 ? 'quiet-label' : 'sidebar-usage-cost'}>
               {!todayUsage
                 ? '—'
@@ -508,11 +661,11 @@ export function Sidebar({
                         ? `¥${todayUsage.cost_cny.toFixed(2)}`
                         : `¥${todayUsage.cost_cny.toFixed(1)}`}
             </strong>
-          </div>
-        </button>
+          </button>
+        </div>
         <div className="connection" role="status" title={connected ? '服务已连接' : '服务未连接'}>
           <span className={connected ? 'dot connected' : 'dot'} />
-          <span className={connected ? 'quiet-label' : undefined}>{connected ? '服务已连接' : '服务未连接'}</span>
+          <span className={connected ? 'quiet-label' : undefined}>{connected ? '在线' : '离线'}</span>
         </div>
       </div>
     </aside>

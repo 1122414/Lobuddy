@@ -1,5 +1,7 @@
 # Project troubleshooting experience
 
+- 2026-12-22. [Skadi Personal OS skin](patterns/runtime-version-boundary.md#skadi-personal-os-skin-without-contract-churn-2026-12-22) keeps three-spacetime prefs in renderer localStorage, Vite-imported webp art, and classic atmospheres for WCAG contracts. Root `npm run check` passed once after landing.
+
 - 2026-12-22. [Appearance drafts and report bookmarks](patterns/multiwindow-ownership.md#appearance-drafts-and-report-bookmarks-2026-12-20) covers sidebar avatar drift at responsive widths, unsaved scale across theme changes, an eight-point shift on cold start, and reading the correct report when several exist. Repeated isolated macOS runs and a standalone build passed.
 
 - 2026-12-20. [Visible habits without a second memory](patterns/task-reward-traits.md#visible-habits-without-a-second-memory-2026-12-20) ties the pet's props and timing to a revocable projection. Verified with synthetic multi-day evidence and native forgetting.

@@ -10,7 +10,7 @@ import { MediaLensSettings } from './MediaLensSettings';
 import { PricingAndLocksSettings } from './PricingAndLocksSettings';
 import { SelfEvolutionSettings } from './SelfEvolutionSettings';
 import { VoiceSettings } from './VoiceSettings';
-import { Actions, Card, Chip, Disclosure, PageShell, Row } from './ui';
+import { Actions, Card, Chip, Disclosure, Row } from './ui';
 
 const common: Record<string, string> = {
   user_name: '怎么称呼你',
@@ -40,6 +40,16 @@ const credentials = {
   typesafe_api_key: 'TypeSafe Jev',
   llm_multimodal_api_key: '旧版图片模型',
 } as const;
+
+type SettingsSection = 'general' | 'credentials' | 'desktop' | 'plugins' | 'advanced';
+
+const SECTIONS: Array<{ id: SettingsSection; label: string; hint: string }> = [
+  { id: 'general', label: '常规与模型', hint: '称呼、模型、远程更新' },
+  { id: 'credentials', label: '凭据与费用', hint: '钥匙串与定价保护锁' },
+  { id: 'desktop', label: '桌面操控与语音', hint: '桌面操控、语音、媒体透镜' },
+  { id: 'plugins', label: '插件与自演进', hint: 'MCP、自演进与学习' },
+  { id: 'advanced', label: '保护锁与高级', hint: 'Jev、高级参数与数据目录' },
+];
 
 function SettingField({
   name,
@@ -90,6 +100,7 @@ export function SettingsPanel() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('');
+  const [section, setSection] = useState<SettingsSection>('general');
 
   const refresh = async () => setData(await request('settings.get', {}));
   useEffect(() => {
@@ -154,79 +165,129 @@ export function SettingsPanel() {
     : [];
 
   return (
-    <PageShell title="按你的习惯相处" description="密钥存储在 macOS 钥匙串中；模型与执行设置在重新启动后生效。">
-      {error && <p className="error" role="alert">{error}</p>}
-      {notice && <p className="notice-banner" role="status">{notice}</p>}
-      <AboutSettings />
-      {data && (
-        <>
-          <form className="detail-stack" onSubmit={event => { event.preventDefault(); void save(); }}>
-            <Card title="常用设置">
-              <fieldset disabled={busy} className="rows plain-fieldset">
-                {Object.keys(common).filter(key => key in data.values).map(field)}
-              </fieldset>
-            </Card>
+    <section className="management-panel page settings-dual" aria-label="设置">
+      <nav className="settings-side-nav" aria-label="设置分组">
+        {SECTIONS.map(item => (
+          <button
+            key={item.id}
+            type="button"
+            className={section === item.id ? 'active' : ''}
+            aria-current={section === item.id ? 'page' : undefined}
+            onClick={() => setSection(item.id)}
+          >
+            <strong>{item.label}</strong>
+            <small>{item.hint}</small>
+          </button>
+        ))}
+      </nav>
 
-            <Disclosure className="card-disclosure" summary="全部兼容与高级设置">
-              <p className="quiet">高级运行参数与历史兼容字段；一般无需手动修改。</p>
-              <input
-                className="settings-filter"
-                aria-label="查找设置"
-                type="search"
-                placeholder="按配置名称筛选"
-                value={filter}
-                onChange={event => setFilter(event.target.value)}
-              />
-              <div className="rows">{extraKeys.map(field)}</div>
-              {legacyKeys.length > 0 && (
-                <Disclosure summary={<>旧版引擎遗留键（{legacyKeys.length} 项，仅用于兼容迁移）</>}>
-                  <div className="rows">{legacyKeys.map(field)}</div>
-                </Disclosure>
+      <div className="settings-main-col">
+        <div className="settings-scroll">
+          <header className="page-intro">
+            <div>
+              <h2>按你的习惯相处</h2>
+              <p>密钥存储在 macOS 钥匙串中；模型与执行设置在重新启动后生效。</p>
+            </div>
+          </header>
+
+          {error && <p className="error" role="alert">{error}</p>}
+          {notice && <p className="notice-banner" role="status">{notice}</p>}
+
+          {section === 'general' && (
+            <>
+              <AboutSettings />
+              {data && (
+                <form className="detail-stack" onSubmit={event => { event.preventDefault(); void save(); }}>
+                  <Card title="常用设置">
+                    <fieldset disabled={busy} className="rows plain-fieldset">
+                      {Object.keys(common).filter(key => key in data.values).map(field)}
+                    </fieldset>
+                  </Card>
+                </form>
               )}
-            </Disclosure>
+            </>
+          )}
 
-            <div className={Object.keys(patch).length ? 'save-bar dirty' : 'save-bar'}>
-              <span className="meta">{Object.keys(patch).length ? `${Object.keys(patch).length} 项修改待保存` : '没有未保存的修改'}</span>
-              <Actions>
-                {data.restart_required && (
-                  <button type="button" className="secondary-btn" disabled={busy} onClick={() => void window.lobuddy?.restart()}>重新启动</button>
-                )}
-                <button className="primary" type="submit" disabled={busy || !Object.keys(patch).length}>保存设置</button>
-              </Actions>
-            </div>
-          </form>
-
-          <Card title="服务凭据" description="在系统密码输入框中填写，仅保存在本机 macOS 钥匙串，不写入明文配置。配置博查或 Tavily 可显著提升聊天联网搜索与关注速报准确度；未配置时自动使用免费公开检索。">
-            <div className="rows">
-              {Object.entries(credentials).map(([key, label]) => (
-                <div className="row credential-row" key={key}>
-                  <div className="credential-line">
-                    <span className="row-label">{label}</span>
-                    <Chip tone={data.credentials[key] ? 'success' : 'neutral'}>{data.credentials[key] ? '已配置' : '未配置'}</Chip>
-                    <button
-                      type="button"
-                      className="secondary-btn"
-                      disabled={busy}
-                      onClick={() => void configure(key as keyof typeof credentials)}
-                    >
-                      设置{label}凭据
-                    </button>
-                  </div>
+          {section === 'credentials' && data && (
+            <>
+              <Card title="服务凭据" description="在系统密码输入框中填写，仅保存在本机 macOS 钥匙串，不写入明文配置。配置博查或 Tavily 可显著提升聊天联网搜索与关注速报准确度；未配置时自动使用免费公开检索。">
+                <div className="rows">
+                  {Object.entries(credentials).map(([key, label]) => (
+                    <div className="row credential-row" key={key}>
+                      <div className="credential-line">
+                        <span className="row-label">{label}</span>
+                        <Chip tone={data.credentials[key] ? 'success' : 'neutral'}>{data.credentials[key] ? '已配置' : '未配置'}</Chip>
+                        <button
+                          type="button"
+                          className="secondary-btn"
+                          disabled={busy}
+                          onClick={() => void configure(key as keyof typeof credentials)}
+                        >
+                          设置{label}凭据
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </Card>
+              </Card>
+              <PricingAndLocksSettings />
+            </>
+          )}
 
-          <PricingAndLocksSettings />
-          <SelfEvolutionSettings />
-          <ComputerUseSettings />
-          <VoiceSettings />
-          <LearningSettings />
-          <JevSettings />
-          <MediaLensSettings />
-          <ExternalMcpSettings />
-        </>
-      )}
-    </PageShell>
+          {section === 'desktop' && (
+            <>
+              <ComputerUseSettings />
+              <VoiceSettings />
+              <MediaLensSettings />
+            </>
+          )}
+
+          {section === 'plugins' && (
+            <>
+              <ExternalMcpSettings />
+              <SelfEvolutionSettings />
+              <LearningSettings />
+            </>
+          )}
+
+          {section === 'advanced' && data && (
+            <>
+              <JevSettings />
+              <form className="detail-stack" onSubmit={event => { event.preventDefault(); void save(); }}>
+                <Disclosure className="card-disclosure" summary="全部兼容与高级设置">
+                  <p className="quiet">高级运行参数与历史兼容字段；一般无需手动修改。</p>
+                  <input
+                    className="settings-filter"
+                    aria-label="查找设置"
+                    type="search"
+                    placeholder="按配置名称筛选"
+                    value={filter}
+                    onChange={event => setFilter(event.target.value)}
+                  />
+                  <div className="rows">{extraKeys.map(field)}</div>
+                  {legacyKeys.length > 0 && (
+                    <Disclosure summary={<>旧版引擎遗留键（{legacyKeys.length} 项，仅用于兼容迁移）</>}>
+                      <div className="rows">{legacyKeys.map(field)}</div>
+                    </Disclosure>
+                  )}
+                </Disclosure>
+              </form>
+            </>
+          )}
+        </div>
+
+        {data && (
+          <div className={Object.keys(patch).length ? 'settings-savebar dirty' : 'settings-savebar'}>
+            <span className="meta">{Object.keys(patch).length ? `${Object.keys(patch).length} 项修改待保存` : '没有未保存的修改'}</span>
+            <Actions>
+              {data.restart_required && (
+                <button type="button" className="secondary-btn" disabled={busy} onClick={() => void window.lobuddy?.restart()}>重新启动</button>
+              )}
+              <button className="primary" type="button" disabled={busy || !Object.keys(patch).length} onClick={() => void save()}>保存设置</button>
+            </Actions>
+          </div>
+        )}
+      </div>
+    </section>
   );
 }

@@ -15,6 +15,7 @@ import { ProfileAuditDrawer } from './components/ProfileAuditDrawer';
 import { ProjectsPanel, ProjectSelector } from './components/ProjectsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
 import { pageToSpace, Sidebar, type SpaceId } from './components/Sidebar';
+import { SkadiBackdrop } from './components/SkadiBackdrop';
 import { active } from './components/TaskList';
 import { useDesktop } from './useDesktop';
 import { useEngagement } from './useEngagement';
@@ -122,6 +123,17 @@ export function App() {
   const activeTabPage = normalizePage(page);
   const tabs = SUB_TABS[space];
   const activeTaskCount = state.tasks.filter(active).length;
+  const surfaceMode = space === 'chat' ? 'chat' : 'manage';
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.space = space;
+    root.dataset.mode = surfaceMode;
+    return () => {
+      delete root.dataset.space;
+      delete root.dataset.mode;
+    };
+  }, [space, surfaceMode]);
 
   const title =
     space === 'chat'
@@ -129,7 +141,8 @@ export function App() {
       : SPACE_TITLES[space];
 
   return (
-    <div className="shell" data-view={activeTabPage}>
+    <div className="shell" data-view={activeTabPage} data-space={space} data-mode={surfaceMode}>
+      <SkadiBackdrop />
       <Sidebar
         sessions={state.sessions}
         selected={state.selected}

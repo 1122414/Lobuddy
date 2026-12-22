@@ -36,7 +36,15 @@ export function useCompanion() {
 
   useEffect(() => {
     applyThemeTokens();
-    return subscribeUiPrefs(() => applyThemeTokens());
+    const unsub = subscribeUiPrefs(() => applyThemeTokens());
+    // Auto spacetime: re-resolve once a minute so hour-boundary switches apply without reload.
+    const timer = window.setInterval(() => {
+      if (readUiThemePrefs().skadiMode === 'auto') applyThemeTokens();
+    }, 60_000);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+    };
   }, []);
 
   useEffect(() => {

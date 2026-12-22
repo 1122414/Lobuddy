@@ -223,7 +223,8 @@ export function Conversation({
           ) : (
             <div className="empty-friend-hero">
               <DeskCorner key={JSON.stringify([sessionId,deskProject])} sessionId={sessionId} preferences={companionPreferences} name={companionName} />
-              <h2>{greeting.title}</h2>
+              <h2 className="skadi-hero-title">{greeting.title}</h2>
+              <p className="skadi-hero-lead">潮水已经就位。想聊什么都可以。</p>
               {onQuickSend && (
                 <div className="starter-chips" role="group" aria-label="快捷开场">
                   {starters.map(({ label, prompt, icon }) => (

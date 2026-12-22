@@ -97,7 +97,11 @@ export function CompanionPanel() {
         ...(picked ? {atmosphere_id:picked.id as AtmosphereId} : {}),
         ...(patch.intensity!==undefined ? {intensity:patch.intensity} : {}),
       });
-      const ui = writeUiThemePrefs({atmosphereId:current.atmosphere_id,intensity:current.intensity});
+      const ui = writeUiThemePrefs({
+        atmosphereId: current.atmosphere_id,
+        intensity: current.intensity,
+        ...(picked ? { skadiMode: 'classic' as const } : {}),
+      });
       applyThemeTokens(ui);
       if (picked) {
         // Picking a scene must not also commit an unsaved change of avatar or size.
@@ -191,13 +195,29 @@ export function CompanionPanel() {
         <PetStudio draft={draft} atlas={atlas} model={model}/>
         <div className="room-controls">
           <section className="room-section">
-            <h3>{selectedTheme.name}</h3>
+            <h3>{uiPrefs.skadiMode === 'classic' ? selectedTheme.name : '浊蒂三时空'}</h3>
+            {uiPrefs.skadiMode !== 'classic' ? (
+              <p className="quiet">当前为 Personal OS 原画皮肤。点选下方纯色主题可切回经典外观；侧栏时空卡片可随时回到三时空。</p>
+            ) : (
+              <button
+                type="button"
+                className="secondary-btn"
+                style={{ marginBottom: 10 }}
+                onClick={() => {
+                  const next = writeUiThemePrefs({ skadiMode: 'auto' });
+                  setUiPrefs(next);
+                  applyThemeTokens(next);
+                }}
+              >
+                回到浊蒂三时空（自动）
+              </button>
+            )}
             <div className="room-views" role="group" aria-label="界面主题">
               {ATMOSPHERE_THEMES.map(theme=><button type="button" key={theme.id} disabled={busy}
-                aria-label={theme.name} title={theme.name} aria-pressed={theme.id===selectedTheme.id}
-                onClick={()=>{if (theme.id!==selectedTheme.id) void updateTheme({atmosphereId:theme.id});}}>
+                aria-label={theme.name} title={theme.name} aria-pressed={uiPrefs.skadiMode==='classic' && theme.id===selectedTheme.id}
+                onClick={()=>{if (uiPrefs.skadiMode!=='classic' || theme.id!==selectedTheme.id) void updateTheme({atmosphereId:theme.id});}}>
                 <span aria-hidden="true" className="lake-view" data-lake={theme.id}/>
-                {theme.id===selectedTheme.id && <span className="scene-check"><Icon name="check" size={12}/></span>}
+                {uiPrefs.skadiMode==='classic' && theme.id===selectedTheme.id && <span className="scene-check"><Icon name="check" size={12}/></span>}
               </button>)}
             </div>
             <label className="room-light" title={'光晕强度 · '+Math.round(uiPrefs.intensity*100)+'%'}>

@@ -195,12 +195,32 @@ export const DEFAULT_ATLAS_CONFIG: PetAtlasConfig = {
   fps: 7,
 };
 
+export type SkadiMode = 'auto' | 'tide' | 'crimson' | 'abyss' | 'classic';
+export type SkadiSpacetime = 'tide' | 'crimson' | 'abyss';
+
 export interface UiThemePrefs {
   atmosphereId: string;
   intensity: number;
+  /** Personal OS three-spacetime skin; classic keeps ATMOSPHERE_THEMES solid colors. */
+  skadiMode: SkadiMode;
+  /** Glass transparency 0.35–0.95; drives --ui-alpha. */
+  skadiAlpha: number;
 }
 
 export const DEFAULT_INTENSITY = 0.8;
+export const DEFAULT_SKADI_MODE: SkadiMode = 'auto';
+export const DEFAULT_SKADI_ALPHA = 0.62;
+
+export const SKADI_SPACETIMES: Record<SkadiSpacetime, {
+  name: string;
+  hours: string;
+  scheme: 'light' | 'dark';
+  shortHint: string;
+}> = {
+  tide: { name: '潮汐圣域', hours: '06:00–14:00', scheme: 'light', shortHint: '晨潮浅色' },
+  crimson: { name: '赤色剧场', hours: '14:00–20:00', scheme: 'dark', shortHint: '午后绯影' },
+  abyss: { name: '深海渊潮', hours: '20:00–06:00', scheme: 'dark', shortHint: '夜渊深青' },
+};
 
 const UI_PREFS_KEY = 'lobuddy-ui-prefs-v1';
 const ATLAS_PREFS_KEY = 'lobuddy-pet-atlas-v1';
@@ -226,20 +246,59 @@ export function setModelPreference(enabled: boolean) {
 
 const CHANGE_EVENT = 'lobuddy-ui-prefs-changed';
 
+function clampSkadiAlpha(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_SKADI_ALPHA;
+  return Math.max(0.35, Math.min(0.95, value));
+}
+
+function parseSkadiMode(value: unknown): SkadiMode {
+  return value === 'auto' || value === 'tide' || value === 'crimson' || value === 'abyss' || value === 'classic'
+    ? value
+    : DEFAULT_SKADI_MODE;
+}
+
+export function skadiByHour(hour = new Date().getHours()): SkadiSpacetime {
+  if (hour >= 6 && hour < 14) return 'tide';
+  if (hour >= 14 && hour < 20) return 'crimson';
+  return 'abyss';
+}
+
+/** Resolved spacetime art + tokens; null means classic atmosphere themes. */
+export function resolveSkadiSpacetime(prefs: UiThemePrefs = readUiThemePrefs()): SkadiSpacetime | null {
+  if (prefs.skadiMode === 'classic') return null;
+  if (prefs.skadiMode === 'auto') return skadiByHour();
+  return prefs.skadiMode;
+}
+
 export function readUiThemePrefs(): UiThemePrefs {
   try {
     const raw = JSON.parse(localStorage.getItem(UI_PREFS_KEY) || '{}') as Partial<UiThemePrefs>;
     const atmosphereId = ATMOSPHERE_THEMES.some(item => item.id === raw.atmosphereId) ? String(raw.atmosphereId) : 'paper';
     const intensity = typeof raw.intensity === 'number' && Number.isFinite(raw.intensity) ? Math.max(0, Math.min(1, raw.intensity)) : DEFAULT_INTENSITY;
-    return { atmosphereId, intensity };
+    return {
+      atmosphereId,
+      intensity,
+      skadiMode: parseSkadiMode(raw.skadiMode),
+      skadiAlpha: clampSkadiAlpha(raw.skadiAlpha),
+    };
   } catch {
-    return { atmosphereId: 'paper', intensity: DEFAULT_INTENSITY };
+    return {
+      atmosphereId: 'paper',
+      intensity: DEFAULT_INTENSITY,
+      skadiMode: DEFAULT_SKADI_MODE,
+      skadiAlpha: DEFAULT_SKADI_ALPHA,
+    };
   }
 }
 
 export function writeUiThemePrefs(next: Partial<UiThemePrefs>): UiThemePrefs {
-  const { atmosphereId, intensity } = { ...readUiThemePrefs(), ...next };
-  const merged = { atmosphereId, intensity };
+  const current = readUiThemePrefs();
+  const merged: UiThemePrefs = {
+    atmosphereId: next.atmosphereId ?? current.atmosphereId,
+    intensity: next.intensity ?? current.intensity,
+    skadiMode: next.skadiMode !== undefined ? parseSkadiMode(next.skadiMode) : current.skadiMode,
+    skadiAlpha: next.skadiAlpha !== undefined ? clampSkadiAlpha(next.skadiAlpha) : current.skadiAlpha,
+  };
   try {
     localStorage.setItem(UI_PREFS_KEY, JSON.stringify(merged));
     window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
@@ -496,14 +555,183 @@ export function atmosphereBoost(theme: AtmosphereTheme, intensity: number): numb
   return Math.max(0, Math.min(1, intensity)) * atmosphereMaxBoost(theme);
 }
 
+/** Skadi Personal OS token map — aligns with plan/ui-preview-skadi.html; maps onto existing --* names. */
+function skadiTokens(spacetime: SkadiSpacetime, alpha: number): Record<string, string> {
+  const scale = alpha / 0.62;
+  if (spacetime === 'tide') {
+    return {
+      '--bg': '#E8F2F6',
+      '--bg-elevated': `rgba(255, 255, 255, ${0.72 * scale})`,
+      '--bg-subtle': '#e4eef3',
+      '--side': '#E8F2F6',
+      '--side-alpha': `rgba(246, 251, 253, ${0.66 * scale})`,
+      '--line': 'rgba(18, 43, 53, 0.08)',
+      '--line-strong': 'rgba(197, 160, 89, 0.45)',
+      '--text': '#122B35',
+      '--text-secondary': '#2A4A55',
+      '--muted': '#5A7A86',
+      '--accent': '#1E8E99',
+      '--accent-hover': '#187a84',
+      '--accent-soft': 'rgba(30, 142, 153, 0.12)',
+      '--accent-gradient': 'linear-gradient(135deg, #1E8E99, #45C7BE)',
+      '--on-accent': '#f7fcfd',
+      '--on-side': '#122B35',
+      '--selected': 'rgba(30, 142, 153, 0.16)',
+      '--hover': 'rgba(18, 43, 53, 0.06)',
+      '--bubble-user': 'rgba(24, 134, 145, 0.86)',
+      '--bubble-ai': 'rgba(255, 255, 255, 0.82)',
+      '--glass-bg': `rgba(255, 255, 255, ${0.72 * scale})`,
+      '--glass-border': 'rgba(197, 160, 89, 0.35)',
+      '--shadow-sm': '0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04)',
+      '--shadow-md': '0 8px 28px rgba(0, 0, 0, 0.10)',
+      '--danger': '#C0392B',
+      '--danger-soft': 'rgba(192, 57, 43, 0.12)',
+      '--success': '#1F8A6A',
+      '--success-soft': 'rgba(31, 138, 106, 0.12)',
+      '--warning': '#C5A059',
+      '--warning-soft': 'rgba(197, 160, 89, 0.14)',
+      '--room-tint': 'transparent',
+      '--atmo-side': `rgba(246, 251, 253, ${0.66 * scale})`,
+      '--atmo-particles-a': 'none',
+      '--atmo-particles-b': 'none',
+      '--skadi-void': '#E8F2F6',
+      '--skadi-gold': '#C5A059',
+      '--skadi-glass': `rgba(246, 251, 253, ${0.66 * scale})`,
+      '--skadi-glass-raise': `rgba(255, 255, 255, ${0.72 * scale})`,
+      '--skadi-composer': 'rgba(255, 255, 255, 0.80)',
+      '--skadi-fade': `linear-gradient(90deg, rgba(232,242,246,${0.72 * scale}) 0%, rgba(232,242,246,${0.52 * scale}) 22%, rgba(232,242,246,${0.28 * scale}) 40%, rgba(232,242,246,${0.08 * scale}) 50%, transparent 56%)`,
+      '--skadi-manage-fog': `rgba(232, 244, 249, ${0.56 * scale})`,
+      '--skadi-hilite': 'inset 0 1px 0 rgba(255, 255, 255, 0.65)',
+      '--skadi-bubble-shadow': '0 8px 24px rgba(0, 0, 0, 0.12)',
+      '--skadi-title-glow': '0 1px 12px rgba(255, 255, 255, 0.55), 0 0 1px rgba(255, 255, 255, 0.8)',
+      '--skadi-art-pos': '72% 42%',
+    };
+  }
+  if (spacetime === 'crimson') {
+    return {
+      '--bg': '#120B10',
+      '--bg-elevated': `rgba(26, 14, 21, ${0.64 * scale})`,
+      '--bg-subtle': '#1a0e15',
+      '--side': '#120B10',
+      '--side-alpha': `rgba(18, 11, 16, ${0.58 * scale})`,
+      '--line': 'rgba(223, 177, 130, 0.12)',
+      '--line-strong': 'rgba(223, 177, 130, 0.40)',
+      '--text': '#F5F1EE',
+      '--text-secondary': '#E4D9D2',
+      '--muted': '#B9A79C',
+      '--accent': '#D63352',
+      '--accent-hover': '#e04a66',
+      '--accent-soft': 'rgba(214, 51, 82, 0.18)',
+      '--accent-gradient': 'linear-gradient(135deg, #D63352, #DFB182)',
+      '--on-accent': '#ffffff',
+      '--on-side': '#F5F1EE',
+      '--selected': 'rgba(214, 51, 82, 0.22)',
+      '--hover': 'rgba(245, 241, 238, 0.07)',
+      '--bubble-user': 'rgba(176, 38, 66, 0.78)',
+      '--bubble-ai': 'rgba(24, 13, 20, 0.78)',
+      '--glass-bg': `rgba(26, 14, 21, ${0.64 * scale})`,
+      '--glass-border': 'rgba(223, 177, 130, 0.28)',
+      '--shadow-sm': '0 1px 2px rgba(0, 0, 0, 0.35)',
+      '--shadow-md': '0 8px 28px rgba(0, 0, 0, 0.40)',
+      '--danger': '#FF6B81',
+      '--danger-soft': 'rgba(255, 107, 129, 0.16)',
+      '--success': '#7FBF9A',
+      '--success-soft': 'rgba(127, 191, 154, 0.16)',
+      '--warning': '#DFB182',
+      '--warning-soft': 'rgba(223, 177, 130, 0.16)',
+      '--room-tint': 'transparent',
+      '--atmo-side': `rgba(18, 11, 16, ${0.58 * scale})`,
+      '--atmo-particles-a': 'none',
+      '--atmo-particles-b': 'none',
+      '--skadi-void': '#120B10',
+      '--skadi-gold': '#DFB182',
+      '--skadi-glass': `rgba(18, 11, 16, ${0.58 * scale})`,
+      '--skadi-glass-raise': `rgba(26, 14, 21, ${0.64 * scale})`,
+      '--skadi-composer': 'rgba(26, 14, 21, 0.74)',
+      '--skadi-fade': `linear-gradient(90deg, rgba(18,11,16,${0.70 * scale}) 0%, rgba(18,11,16,${0.48 * scale}) 24%, rgba(18,11,16,${0.24 * scale}) 42%, rgba(18,11,16,${0.06 * scale}) 50%, transparent 56%)`,
+      '--skadi-manage-fog': `rgba(18, 10, 15, ${0.62 * scale})`,
+      '--skadi-hilite': 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+      '--skadi-bubble-shadow': '0 8px 24px rgba(0, 0, 0, 0.32)',
+      '--skadi-title-glow': '0 1px 10px rgba(0, 0, 0, 0.65)',
+      '--skadi-art-pos': '74% 40%',
+    };
+  }
+  return {
+    '--bg': '#08111B',
+    '--bg-elevated': `rgba(11, 22, 34, ${0.64 * scale})`,
+    '--bg-subtle': '#0b1622',
+    '--side': '#08111B',
+    '--side-alpha': `rgba(9, 18, 29, ${0.58 * scale})`,
+    '--line': 'rgba(69, 199, 190, 0.12)',
+    '--line-strong': 'rgba(155, 180, 196, 0.35)',
+    '--text': '#E2ECF4',
+    '--text-secondary': '#C2D2DE',
+    '--muted': '#8FA6B6',
+    '--accent': '#45C7BE',
+    '--accent-hover': '#5ad4cb',
+    '--accent-soft': 'rgba(69, 199, 190, 0.16)',
+    '--accent-gradient': 'linear-gradient(135deg, #45C7BE, #9BB4C4)',
+    '--on-accent': '#08111B',
+    '--on-side': '#E2ECF4',
+    '--selected': 'rgba(69, 199, 190, 0.22)',
+    '--hover': 'rgba(226, 236, 244, 0.07)',
+    '--bubble-user': 'rgba(24, 96, 108, 0.80)',
+    '--bubble-ai': 'rgba(10, 21, 33, 0.78)',
+    '--glass-bg': `rgba(11, 22, 34, ${0.64 * scale})`,
+    '--glass-border': 'rgba(69, 199, 190, 0.28)',
+    '--shadow-sm': '0 1px 2px rgba(0, 0, 0, 0.35)',
+    '--shadow-md': '0 8px 28px rgba(0, 0, 0, 0.40)',
+    '--danger': '#D9465A',
+    '--danger-soft': 'rgba(217, 70, 90, 0.16)',
+    '--success': '#45C7BE',
+    '--success-soft': 'rgba(69, 199, 190, 0.16)',
+    '--warning': '#9BB4C4',
+    '--warning-soft': 'rgba(155, 180, 196, 0.16)',
+    '--room-tint': 'transparent',
+    '--atmo-side': `rgba(9, 18, 29, ${0.58 * scale})`,
+    '--atmo-particles-a': 'none',
+    '--atmo-particles-b': 'none',
+    '--skadi-void': '#08111B',
+    '--skadi-gold': '#9BB4C4',
+    '--skadi-glass': `rgba(9, 18, 29, ${0.58 * scale})`,
+    '--skadi-glass-raise': `rgba(11, 22, 34, ${0.64 * scale})`,
+    '--skadi-composer': 'rgba(11, 22, 34, 0.74)',
+    '--skadi-fade': `linear-gradient(90deg, rgba(8,17,27,${0.70 * scale}) 0%, rgba(8,17,27,${0.48 * scale}) 24%, rgba(8,17,27,${0.24 * scale}) 42%, rgba(8,17,27,${0.06 * scale}) 50%, transparent 56%)`,
+    '--skadi-manage-fog': `rgba(7, 15, 25, ${0.62 * scale})`,
+    '--skadi-hilite': 'inset 0 1px 0 rgba(255, 255, 255, 0.08)',
+    '--skadi-bubble-shadow': '0 8px 24px rgba(0, 0, 0, 0.32)',
+    '--skadi-title-glow': '0 1px 10px rgba(0, 0, 0, 0.65)',
+    '--skadi-art-pos': '72% 46%',
+  };
+}
+
 export function applyThemeTokens(uiPrefs?: UiThemePrefs): boolean {
   const ui = uiPrefs || readUiThemePrefs();
   const theme = activeAtmosphere(ui);
+  const spacetime = resolveSkadiSpacetime(ui);
   const root = document.documentElement;
+  root.style.setProperty('--ui-alpha', String(ui.skadiAlpha));
+  root.style.setProperty('--ui-scale', String(ui.skadiAlpha / 0.62));
+  root.style.setProperty('--room-light', String(ui.intensity));
+
+  if (spacetime) {
+    const meta = SKADI_SPACETIMES[spacetime];
+    root.dataset.theme = meta.scheme;
+    root.dataset.skadi = spacetime;
+    root.dataset.skadiMode = ui.skadiMode;
+    delete root.dataset.atmosphere;
+    delete root.dataset.atmosphereMotion;
+    for (const [key, value] of Object.entries(skadiTokens(spacetime, ui.skadiAlpha))) {
+      root.style.setProperty(key, value);
+    }
+    return meta.scheme === 'dark';
+  }
+
+  delete root.dataset.skadi;
+  root.dataset.skadiMode = 'classic';
   root.dataset.theme = theme.scheme;
   root.dataset.atmosphere = theme.id;
   root.dataset.atmosphereMotion = theme.motion;
-  root.style.setProperty('--room-light',String(ui.intensity));
   for (const [key, value] of Object.entries(atmosphereTokens(theme, atmosphereBoost(theme, ui.intensity)))) {
     root.style.setProperty(key, value);
   }

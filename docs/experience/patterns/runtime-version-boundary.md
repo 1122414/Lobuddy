@@ -61,3 +61,7 @@ Port effective behavior through every policy layer, not just the innermost comma
 ### Renderer build dependencies
 
 A clean root lock for the pinned Three.js renderer still failed `check:qualification` because the transitive type packages were missing from `qualification/ts-runtime/dependency-inventory.json`. Include the seven new rows with their lock paths, versions, licenses and integrity fields. The existing verifier, `npm ls --all` and full root checks passed after the inventory update. This verifies metadata consistency, not a review of arbitrary future packages.
+
+### Skadi Personal OS skin without contract churn (2026-12-22)
+
+Three-spacetime art must ship as Vite-imported `.webp` under `desktop/src/assets/skadi-theme/` (not `plan/` paths). Prefs `skadiMode` / `skadiAlpha` live only in existing `UiThemePrefs` localStorage; keep `AtmosphereIdSchema` and `ATMOSPHERE_THEMES` intact for WCAG tests and classic solid themes. Keep `data-theme` as `light|dark` for form color-scheme, and use `data-skadi` for art/token overrides. Auto mode needs a one-minute re-apply so hour boundaries update CSS and art together. Verified once via `npm run check` (including `theme-contrast.test.cjs`) and hashed webp in `desktop/dist/assets/`.

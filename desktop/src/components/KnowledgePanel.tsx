@@ -432,8 +432,8 @@ export function KnowledgePanel({
                 </defs>
                 <line x1="0" y1="60" x2="260" y2="60" className="spark-axis" />
                 <line x1="0" y1="34" x2="260" y2="34" className="spark-guide" />
-                <path d={sparkline.area} fill="url(#lobuddyRhythmFill)" />
-                <path d={sparkline.line} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" />
+                <path d={sparkline.area} fill="url(#lobuddyRhythmFill)" stroke="none" />
+                <path d={sparkline.line} fill="none" stroke="var(--accent)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                 <circle cx={sparkline.peak.x} cy={sparkline.peak.y} r="3.5" fill="var(--accent)" />
                 <circle cx={sparkline.peak.x} cy={sparkline.peak.y} r="7" fill="var(--accent)" fillOpacity="0.2" />
                 <text x="0" y="74" className="spark-label">08:00</text>
