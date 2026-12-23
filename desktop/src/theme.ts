@@ -205,11 +205,14 @@ export interface UiThemePrefs {
   skadiMode: SkadiMode;
   /** Glass transparency 0.35–0.95; drives --ui-alpha. */
   skadiAlpha: number;
+  /** Background wallpaper visibility 0–1; drives --skadi-bg-opacity. */
+  skadiBgOpacity: number;
 }
 
 export const DEFAULT_INTENSITY = 0.8;
 export const DEFAULT_SKADI_MODE: SkadiMode = 'auto';
 export const DEFAULT_SKADI_ALPHA = 0.62;
+export const DEFAULT_SKADI_BG_OPACITY = 0.72;
 
 export const SKADI_SPACETIMES: Record<SkadiSpacetime, {
   name: string;
@@ -251,6 +254,11 @@ function clampSkadiAlpha(value: unknown): number {
   return Math.max(0.35, Math.min(0.95, value));
 }
 
+function clampSkadiBgOpacity(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_SKADI_BG_OPACITY;
+  return Math.max(0, Math.min(1, value));
+}
+
 function parseSkadiMode(value: unknown): SkadiMode {
   return value === 'auto' || value === 'tide' || value === 'crimson' || value === 'abyss' || value === 'classic'
     ? value
@@ -280,6 +288,7 @@ export function readUiThemePrefs(): UiThemePrefs {
       intensity,
       skadiMode: parseSkadiMode(raw.skadiMode),
       skadiAlpha: clampSkadiAlpha(raw.skadiAlpha),
+      skadiBgOpacity: clampSkadiBgOpacity(raw.skadiBgOpacity),
     };
   } catch {
     return {
@@ -287,6 +296,7 @@ export function readUiThemePrefs(): UiThemePrefs {
       intensity: DEFAULT_INTENSITY,
       skadiMode: DEFAULT_SKADI_MODE,
       skadiAlpha: DEFAULT_SKADI_ALPHA,
+      skadiBgOpacity: DEFAULT_SKADI_BG_OPACITY,
     };
   }
 }
@@ -298,6 +308,7 @@ export function writeUiThemePrefs(next: Partial<UiThemePrefs>): UiThemePrefs {
     intensity: next.intensity ?? current.intensity,
     skadiMode: next.skadiMode !== undefined ? parseSkadiMode(next.skadiMode) : current.skadiMode,
     skadiAlpha: next.skadiAlpha !== undefined ? clampSkadiAlpha(next.skadiAlpha) : current.skadiAlpha,
+    skadiBgOpacity: next.skadiBgOpacity !== undefined ? clampSkadiBgOpacity(next.skadiBgOpacity) : current.skadiBgOpacity,
   };
   try {
     localStorage.setItem(UI_PREFS_KEY, JSON.stringify(merged));
@@ -578,8 +589,8 @@ function skadiTokens(spacetime: SkadiSpacetime, alpha: number): Record<string, s
       '--on-side': '#122B35',
       '--selected': 'rgba(30, 142, 153, 0.16)',
       '--hover': 'rgba(18, 43, 53, 0.06)',
-      '--bubble-user': 'rgba(24, 134, 145, 0.86)',
-      '--bubble-ai': 'rgba(255, 255, 255, 0.82)',
+      '--bubble-user': 'rgba(24, 134, 145, 0.88)',
+      '--bubble-ai': 'rgba(255, 255, 255, 0.86)',
       '--glass-bg': `rgba(255, 255, 255, ${0.72 * scale})`,
       '--glass-border': 'rgba(197, 160, 89, 0.35)',
       '--shadow-sm': '0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 16px rgba(0, 0, 0, 0.04)',
@@ -627,8 +638,8 @@ function skadiTokens(spacetime: SkadiSpacetime, alpha: number): Record<string, s
       '--on-side': '#F5F1EE',
       '--selected': 'rgba(214, 51, 82, 0.22)',
       '--hover': 'rgba(245, 241, 238, 0.07)',
-      '--bubble-user': 'rgba(176, 38, 66, 0.78)',
-      '--bubble-ai': 'rgba(24, 13, 20, 0.78)',
+      '--bubble-user': 'rgba(176, 38, 66, 0.84)',
+      '--bubble-ai': 'rgba(24, 13, 20, 0.84)',
       '--glass-bg': `rgba(26, 14, 21, ${0.64 * scale})`,
       '--glass-border': 'rgba(223, 177, 130, 0.28)',
       '--shadow-sm': '0 1px 2px rgba(0, 0, 0, 0.35)',
@@ -675,8 +686,8 @@ function skadiTokens(spacetime: SkadiSpacetime, alpha: number): Record<string, s
     '--on-side': '#E2ECF4',
     '--selected': 'rgba(69, 199, 190, 0.22)',
     '--hover': 'rgba(226, 236, 244, 0.07)',
-    '--bubble-user': 'rgba(24, 96, 108, 0.80)',
-    '--bubble-ai': 'rgba(10, 21, 33, 0.78)',
+    '--bubble-user': 'rgba(24, 96, 108, 0.84)',
+    '--bubble-ai': 'rgba(10, 21, 33, 0.84)',
     '--glass-bg': `rgba(11, 22, 34, ${0.64 * scale})`,
     '--glass-border': 'rgba(69, 199, 190, 0.28)',
     '--shadow-sm': '0 1px 2px rgba(0, 0, 0, 0.35)',
@@ -712,6 +723,7 @@ export function applyThemeTokens(uiPrefs?: UiThemePrefs): boolean {
   const root = document.documentElement;
   root.style.setProperty('--ui-alpha', String(ui.skadiAlpha));
   root.style.setProperty('--ui-scale', String(ui.skadiAlpha / 0.62));
+  root.style.setProperty('--skadi-bg-opacity', String(ui.skadiBgOpacity));
   root.style.setProperty('--room-light', String(ui.intensity));
 
   if (spacetime) {

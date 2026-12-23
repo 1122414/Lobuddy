@@ -6489,11 +6489,11 @@ button.item .item-body {
   object-fit: cover;
   object-position: var(--skadi-art-pos, 72% 42%);
   opacity: 0;
-  transition: opacity 700ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 220ms ease;
 }
 
 .skadi-sky img.on {
-  opacity: 1;
+  opacity: var(--skadi-bg-opacity, 0.72);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -6652,6 +6652,17 @@ button.item .item-body {
   max-width: min(70%, 640px);
 }
 
+:root[data-skadi] .shell .chat-workspace .message.assistant .message-content {
+  background: var(--bubble-ai);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: 16px;
+  padding: 12px 16px;
+  line-height: 1.72;
+  backdrop-filter: blur(18px) saturate(1.22);
+  -webkit-backdrop-filter: blur(18px) saturate(1.22);
+  box-shadow: var(--skadi-bubble-shadow), var(--skadi-hilite);
+}
+
 :root[data-skadi] .message-content {
   backdrop-filter: blur(16px) saturate(1.2);
   -webkit-backdrop-filter: blur(16px) saturate(1.2);
@@ -6662,6 +6673,18 @@ button.item .item-body {
 :root[data-skadi] .message.user .message-content {
   color: var(--on-accent);
   border-color: transparent;
+}
+
+:root[data-skadi] .message time {
+  text-shadow: var(--skadi-title-glow);
+}
+
+:root[data-skadi] .thinking-block,
+:root[data-skadi] .config-receipt-card {
+  background: var(--bubble-ai);
+  backdrop-filter: blur(16px) saturate(1.2);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow: var(--skadi-bubble-shadow), var(--skadi-hilite);
 }
 
 :root[data-skadi] .composer {

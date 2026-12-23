@@ -49,6 +49,7 @@ export function useCompanion() {
 
   useEffect(() => {
     let alive = true, loading = false;
+    let lastServerBg: number | null = null;
     const opened=performance.now();
 
     const refresh = async () => {
@@ -70,8 +71,20 @@ export function useCompanion() {
         if (profileView) setOnboarding(profileView);
         if (uiTheme) {
           const current = readUiThemePrefs();
-          if (current.atmosphereId !== uiTheme.atmosphere_id || Math.abs(current.intensity - uiTheme.intensity) > 0.001) {
-            const synced = writeUiThemePrefs({ atmosphereId: uiTheme.atmosphere_id, intensity: uiTheme.intensity });
+          const serverBg = typeof uiTheme.bg_opacity === 'number' ? uiTheme.bg_opacity : current.skadiBgOpacity;
+          const serverBgChanged = lastServerBg === null || Math.abs(lastServerBg - serverBg) > 0.001;
+          lastServerBg = serverBg;
+          const nextBgOpacity = serverBgChanged ? serverBg : current.skadiBgOpacity;
+          if (
+            current.atmosphereId !== uiTheme.atmosphere_id
+            || Math.abs(current.intensity - uiTheme.intensity) > 0.001
+            || Math.abs(current.skadiBgOpacity - nextBgOpacity) > 0.001
+          ) {
+            const synced = writeUiThemePrefs({
+              atmosphereId: uiTheme.atmosphere_id,
+              intensity: uiTheme.intensity,
+              skadiBgOpacity: nextBgOpacity,
+            });
             applyThemeTokens(synced);
           }
         }

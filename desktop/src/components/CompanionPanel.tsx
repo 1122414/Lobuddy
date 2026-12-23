@@ -96,10 +96,12 @@ export function CompanionPanel() {
       const current = await request('config.ui.set', {
         ...(picked ? {atmosphere_id:picked.id as AtmosphereId} : {}),
         ...(patch.intensity!==undefined ? {intensity:patch.intensity} : {}),
+        ...(patch.skadiBgOpacity!==undefined ? {bg_opacity:patch.skadiBgOpacity} : {}),
       });
       const ui = writeUiThemePrefs({
         atmosphereId: current.atmosphere_id,
         intensity: current.intensity,
+        skadiBgOpacity: current.bg_opacity,
         ...(picked ? { skadiMode: 'classic' as const } : {}),
       });
       applyThemeTokens(ui);
@@ -197,7 +199,32 @@ export function CompanionPanel() {
           <section className="room-section">
             <h3>{uiPrefs.skadiMode === 'classic' ? selectedTheme.name : '浊蒂三时空'}</h3>
             {uiPrefs.skadiMode !== 'classic' ? (
-              <p className="quiet">当前为 Personal OS 原画皮肤。点选下方纯色主题可切回经典外观；侧栏时空卡片可随时回到三时空。</p>
+              <>
+                <p className="quiet">当前为 Personal OS 原画皮肤。调低「背景透明度」可让背景变淡、文字更清晰；点选下方纯色主题可切回经典外观。</p>
+                <label className="room-adjust" style={{ marginTop: 8 }}>
+                  <Layers size={15}/>背景透明度
+                  <RoomSlider aria-label="背景透明度" min={0} max={1} step="0.01" value={uiPrefs.skadiBgOpacity}
+                    onChange={event=>{
+                      const skadiBgOpacity=Number(event.target.value);
+                      const next=writeUiThemePrefs({skadiBgOpacity});
+                      setUiPrefs(next);
+                      applyThemeTokens(next);
+                      void updateTheme({skadiBgOpacity});
+                    }}/>
+                  <span>{Math.round(uiPrefs.skadiBgOpacity*100)}%</span>
+                </label>
+                <label className="room-adjust">
+                  <Droplet size={15}/>界面通透度
+                  <RoomSlider aria-label="界面通透度" min={0.35} max={0.95} step="0.01" value={uiPrefs.skadiAlpha}
+                    onChange={event=>{
+                      const skadiAlpha=Number(event.target.value);
+                      const next=writeUiThemePrefs({skadiAlpha});
+                      setUiPrefs(next);
+                      applyThemeTokens(next);
+                    }}/>
+                  <span>{Math.round(uiPrefs.skadiAlpha*100)}%</span>
+                </label>
+              </>
             ) : (
               <button
                 type="button"

@@ -163,6 +163,22 @@ export function Sidebar({
     applyThemeTokens(next);
   };
 
+  const bgSyncTimerRef = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (bgSyncTimerRef.current !== null) window.clearTimeout(bgSyncTimerRef.current);
+  }, []);
+
+  const setSkadiBgOpacity = (bgOpacity: number) => {
+    const next = writeUiThemePrefs({ skadiBgOpacity: bgOpacity });
+    setUiPrefs(next);
+    applyThemeTokens(next);
+    if (bgSyncTimerRef.current !== null) window.clearTimeout(bgSyncTimerRef.current);
+    bgSyncTimerRef.current = window.setTimeout(() => {
+      bgSyncTimerRef.current = null;
+      void request('config.ui.set', { bg_opacity: next.skadiBgOpacity }).catch(() => undefined);
+    }, 180);
+  };
+
   useEffect(() => {
     let alive = true;
     const loadUsage = () => {
@@ -607,6 +623,27 @@ export function Sidebar({
             <p className="skadi-clock-line">
               本机 {clock} · {SKADI_SPACETIMES[resolveSkadiSpacetime({ ...uiPrefs, skadiMode: 'auto' }) || 'tide'].shortHint}
             </p>
+            <div className="skadi-alpha-row">
+              <div className="skadi-alpha-head">
+                <span>背景透明度</span>
+                <strong>{Math.round(uiPrefs.skadiBgOpacity * 100)}%</strong>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.01}
+                value={uiPrefs.skadiBgOpacity}
+                aria-label="背景透明度"
+                onChange={e => setSkadiBgOpacity(Number(e.target.value))}
+              />
+              <div className="skadi-alpha-marks">
+                <button type="button" onClick={() => setSkadiBgOpacity(0)}>隐藏</button>
+                <button type="button" onClick={() => setSkadiBgOpacity(0.42)}>柔和</button>
+                <button type="button" onClick={() => setSkadiBgOpacity(0.72)}>均衡</button>
+                <button type="button" onClick={() => setSkadiBgOpacity(1)}>原画</button>
+              </div>
+            </div>
             <div className="skadi-alpha-row">
               <div className="skadi-alpha-head">
                 <span>界面通透度</span>
