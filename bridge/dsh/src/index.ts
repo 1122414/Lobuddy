@@ -281,9 +281,10 @@ export async function apply(ctx: Context): Promise<void> {
               properties: {
                 atmosphere_id: { type: 'string', enum: ['paper', 'golden', 'snow', 'mirror', 'afterglow', 'galaxy'] },
                 theme_intensity: { type: 'number', minimum: 0, maximum: 1 },
+                bg_opacity: { type: 'number', minimum: 0, maximum: 1, description: '主窗口背景壁纸的可见度/不透明度（0 隐藏背景、1 原画全显；背景太亮看不清字时调低此项）' },
                 pet_sprite: { type: 'string', enum: ['skadi-v2', 'skadi', 'custom'] },
                 pet_scale: { type: 'number', minimum: 0.5, maximum: 2 },
-                pet_opacity: { type: 'number', minimum: 0.3, maximum: 1 },
+                pet_opacity: { type: 'number', minimum: 0.3, maximum: 1, description: '桌面小宠物窗口的不透明度（仅影响桌宠，不影响主窗口背景）' },
                 pet_always_on_top: { type: 'boolean' },
                 pet_roam_enabled: { type: 'boolean' },
                 pet_typing_companion_enabled: { type: 'boolean' },

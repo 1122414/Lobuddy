@@ -10,12 +10,14 @@ export type AtmosphereId = z.infer<typeof AtmosphereIdSchema>;
 export const UiThemePreferencesSchema = z.strictObject({
   atmosphere_id: AtmosphereIdSchema.default('paper'),
   intensity: z.number().min(0).max(1).default(0.8),
+  bg_opacity: z.number().min(0).max(1).default(0.72),
 });
 export type UiThemePreferences = z.infer<typeof UiThemePreferencesSchema>;
 
 export const UiThemePatchSchema = z.strictObject({
   atmosphere_id: AtmosphereIdSchema.optional(),
   intensity: z.number().min(0).max(1).optional(),
+  bg_opacity: z.number().min(0).max(1).optional(),
 });
 export type UiThemePatch = z.infer<typeof UiThemePatchSchema>;
 
@@ -160,6 +162,7 @@ export const ConfigureChangesSchema = z.strictObject({
   // Tier 1: Low-risk instant live apply (broad system autonomy unless user-locked)
   atmosphere_id: AtmosphereIdSchema.optional(),
   theme_intensity: z.number().min(0).max(1).optional(),
+  bg_opacity: z.number().min(0).max(1).optional(),
   pet_sprite: z.enum(['skadi-v2', 'skadi', 'custom']).optional(),
   pet_scale: z.number().min(0.5).max(2).optional(),
   pet_opacity: z.number().min(0.3).max(1).optional(),

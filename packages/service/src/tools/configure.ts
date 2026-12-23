@@ -66,6 +66,7 @@ export const TIER2_KEYS = new Set<keyof ConfigureChanges>([
 const FIELD_LABELS: Record<keyof ConfigureChanges, string> = {
   atmosphere_id: '情绪光影主题',
   theme_intensity: '光晕强度',
+  bg_opacity: '背景透明度',
   pet_sprite: '桌宠形象',
   pet_scale: '桌宠大小',
   pet_opacity: '桌宠透明度',
@@ -124,6 +125,7 @@ const FIELD_LOCK_GROUPS: Record<keyof ConfigureChanges, AiLockGroup> = {
   pet_name: 'identity',
   atmosphere_id: 'appearance',
   theme_intensity: 'appearance',
+  bg_opacity: 'appearance',
   pet_sprite: 'appearance',
   pet_scale: 'appearance',
   pet_opacity: 'appearance',
@@ -244,7 +246,7 @@ export class ConfigToolService {
     const patch = UiThemePatchSchema.parse(input);
     const next = UiThemePreferencesSchema.parse({ ...this.uiPreferences(), ...patch });
     this.prefs.set('ui_theme_prefs', JSON.stringify(next));
-    if (emit) this.emitChanged('ui_theme', { atmosphere_id: next.atmosphere_id, intensity: next.intensity });
+    if (emit) this.emitChanged('ui_theme', { atmosphere_id: next.atmosphere_id, intensity: next.intensity, bg_opacity: next.bg_opacity });
     return next;
   }
 
@@ -295,6 +297,7 @@ export class ConfigToolService {
       appearance: {
         atmosphere_id: ui.atmosphere_id,
         theme_intensity: ui.intensity,
+        bg_opacity: ui.bg_opacity,
         available_themes: Object.entries(ATMOSPHERE_THEMES_META).map(([id, meta]) => ({
           id,
           name: meta.name,
@@ -449,12 +452,13 @@ export class ConfigToolService {
     const learnBefore = { ...this.deps.learning.policy };
     const focusBefore = this.deps.focus.view();
 
-    // 1. UI atmosphere theme & intensity
-    if (changes.atmosphere_id !== undefined || changes.theme_intensity !== undefined) {
+    // 1. UI atmosphere theme, intensity & background opacity
+    if (changes.atmosphere_id !== undefined || changes.theme_intensity !== undefined || changes.bg_opacity !== undefined) {
       before.ui = { ...uiBefore };
       const nextUi = this.setUiPreferences({
         ...(changes.atmosphere_id !== undefined ? { atmosphere_id: changes.atmosphere_id } : {}),
         ...(changes.theme_intensity !== undefined ? { intensity: changes.theme_intensity } : {}),
+        ...(changes.bg_opacity !== undefined ? { bg_opacity: changes.bg_opacity } : {}),
       }, false);
       after.ui = { ...nextUi };
       if (changes.atmosphere_id !== undefined && changes.atmosphere_id !== uiBefore.atmosphere_id) {
@@ -471,6 +475,14 @@ export class ConfigToolService {
           label: FIELD_LABELS.theme_intensity,
           before: `${Math.round(uiBefore.intensity * 100)}%`,
           after: `${Math.round(nextUi.intensity * 100)}%`,
+        });
+      }
+      if (changes.bg_opacity !== undefined && changes.bg_opacity !== uiBefore.bg_opacity) {
+        diffs.push({
+          field: 'bg_opacity',
+          label: FIELD_LABELS.bg_opacity,
+          before: `${Math.round(uiBefore.bg_opacity * 100)}%`,
+          after: `${Math.round(nextUi.bg_opacity * 100)}%`,
         });
       }
     }

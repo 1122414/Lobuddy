@@ -171,6 +171,7 @@ test('Tier 1 chat-to-configure applies live without approval, emits config.chang
         changes: {
           atmosphere_id: 'afterglow',
           theme_intensity: 0.55,
+          bg_opacity: 0.45,
           pet_scale: 1.35,
           do_not_disturb: true,
           focus_default_minutes: 40,
@@ -199,7 +200,7 @@ test('Tier 1 chat-to-configure applies live without approval, emits config.chang
     assert.ok(receipt.changes.length >= 6);
 
     // Verify all domains updated immediately
-    assert.deepEqual(await f.call('config.ui.get', {}), { atmosphere_id: 'afterglow', intensity: 0.55 });
+    assert.deepEqual(await f.call('config.ui.get', {}), { atmosphere_id: 'afterglow', intensity: 0.55, bg_opacity: 0.45 });
     assert.equal((await f.call('companion.get', {})).scale, 1.35);
     assert.equal((await f.call('companionship.get', {})).do_not_disturb, true);
     assert.equal((await f.call('care.get', {})).policy.start_hour, 10);
@@ -220,7 +221,7 @@ test('Tier 1 chat-to-configure applies live without approval, emits config.chang
     assert.notEqual(reverted.record.reverted_at, null);
 
     // All domains atomically restored
-    assert.deepEqual(await f.call('config.ui.get', {}), { atmosphere_id: 'paper', intensity: 0.8 });
+    assert.deepEqual(await f.call('config.ui.get', {}), { atmosphere_id: 'paper', intensity: 0.8, bg_opacity: 0.72 });
     assert.equal((await f.call('companion.get', {})).scale, 1);
     assert.equal((await f.call('companionship.get', {})).do_not_disturb, false);
     assert.equal((await f.call('settings.get', {})).values.focus_default_minutes, 25);
