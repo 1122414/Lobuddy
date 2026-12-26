@@ -1,28 +1,27 @@
 import { RememberedNotice } from './RelationshipPanel';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { errorText, request } from '../api';
+import { request } from '../api';
 import Markdown from 'react-markdown';
 import type { ChatMessage, CompanionPreferences, ConfigChangeRecord, OnboardingView, PersonaPreset, TurnState } from '../../../shared/desktop-protocol';
-import { DeskCorner } from './DeskCorner';
 import { Icon, type IconName } from './Icon';
 import { CompanionAvatar } from './CompanionAvatar';
 import { ConfigReceiptCard } from './ConfigReceiptCard';
 import { active } from './TaskList';
 import { extractThinking, ThinkingBlock } from './ThinkingBlock';
 
-function friendGreeting(name: string, persona: PersonaPreset, hour: number): { title: string; quick: string } {
+function friendGreeting(persona: PersonaPreset, hour: number) {
   const period = hour < 6 ? 'late' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
   if (persona === 'banter') {
-    if (period === 'late') return { title: `${name} 还醒着呢`, quick: '还没睡呀？' };
-    if (period === 'morning') return { title: `早呀，${name} 上线了`, quick: '早呀，今天准备先忙啥？' };
-    if (period === 'afternoon') return { title: `${name} 在角落摸鱼呢`, quick: '忙累了？' };
-    return { title: `忙一天了，${name} 在呢`, quick: '今天怎么样？' };
+    if (period === 'late') return '还没睡呀？';
+    if (period === 'morning') return '早呀，今天准备先忙啥？';
+    if (period === 'afternoon') return '忙累了？';
+    return '今天怎么样？';
   }
-  if (persona === 'calm') return { title: `${name} 在`, quick: '我在。' };
-  if (period === 'late') return { title: '夜深了，我在。', quick: '这么晚还在忙呀，随时喊我。' };
-  if (period === 'morning') return { title: '早上好。', quick: '早上好呀，今天想先聊点什么？' };
-  if (period === 'afternoon') return { title: '下午好。', quick: '我在呢。' };
-  return { title: '晚上好。', quick: '晚上好呀，今天过得怎么样？' };
+  if (persona === 'calm') return '我在。';
+  if (period === 'late') return '这么晚还在忙呀，随时喊我。';
+  if (period === 'morning') return '早上好呀，今天想先聊点什么？';
+  if (period === 'afternoon') return '我在呢。';
+  return '晚上好呀，今天过得怎么样？';
 }
 
 function buildStarterChips(onboarding?: OnboardingView | null) {
@@ -78,59 +77,17 @@ function Attachment({ id }: { id: string }) {
   return preview ? <img className="message-image" src={preview} alt="已发送图片" /> : <p className="quiet">图片暂不可预览</p>;
 }
 
-function DelegateReminder({ message, sessionId }: { message: ChatMessage; sessionId: string }) {
-  const identity = useRef(crypto.randomUUID());
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  if (message.role !== 'user' || !message.id || !/提醒|接着看|以后继续/.test(message.content) || /[“”「」"`]|假如|如果|角色扮演/.test(message.content)) return null;
-  return (
-    <div>
-      <button
-        disabled={busy}
-        onClick={() => {
-          setBusy(true);
-          void (async () => {
-            const project = await request('project.selection', { session_id: sessionId });
-            await request(
-              'delegation.create',
-              {
-                goal: message.content.slice(0, 2000),
-                kind: 'reminder',
-                criteria: ['通知按规则投递（不代表已读）'],
-                session_id: sessionId,
-                source_message_id: message.id,
-                project_id: project.project_id,
-                wait: { kind: 'user' },
-              },
-              identity.current,
-            );
-            await window.lobuddy?.windowAction('manage');
-            setError('已保存待确认草稿。在“托付给她的事”选择具体时间后才会安排。');
-          })().catch(e => { setError(errorText(e)); setBusy(false); });
-        }}
-      >
-        把这件事设为提醒
-      </button>
-      {error && <small role="status">{error}</small>}
-    </div>
-  );
-}
-
 export function Conversation({
   sessionId,
-  deskProject,
   messages,
   tasks,
   onCancel,
-  compact = false,
   companionName = 'Lobuddy',
   companionPreferences,
   onboarding,
   onQuickSend,
 }: {
   sessionId: string;
-  deskProject?:string;
-  compact?: boolean;
   messages: ChatMessage[];
   tasks: TurnState[];
   onCancel: (id: string) => void;
@@ -144,8 +101,7 @@ export function Conversation({
   const previousSession = useRef(sessionId);
   const [receipts, setReceipts] = useState<ConfigChangeRecord[]>([]);
   const live = tasks.filter(task => active(task) || task.status === 'cancelled' || (task.status === 'failed' && Boolean(task.error))).reverse();
-  const avatarSize = compact ? 'sm' : 'md';
-  const greeting = friendGreeting(companionName, onboarding?.profile.persona_preset ?? 'buddy', new Date().getHours());
+  const greeting = friendGreeting(onboarding?.profile.persona_preset ?? 'buddy', new Date().getHours());
   const starters = buildStarterChips(onboarding);
 
   useEffect(() => {
@@ -203,37 +159,18 @@ export function Conversation({
     >
       <RememberedNotice sessionId={sessionId} />
       {!messages.length && !live.length && (
-        <div className={compact ? 'quick-empty-wrap' : 'empty'}>
-          {compact ? (
-            <>
-              <div className="quick-empty message">
-                <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" />
-                <div className="message-content">{greeting.quick}</div>
-              </div>
-              {onQuickSend && (
-                <div className="starter-chips compact" role="group" aria-label="快捷开场">
-                  {starters.map(({ label, prompt, icon }) => (
-                    <button key={prompt} title={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
-                      <Icon name={icon} size={15}/>{label}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="empty-friend-hero">
-              <DeskCorner key={JSON.stringify([sessionId,deskProject])} sessionId={sessionId} preferences={companionPreferences} name={companionName} />
-              <h2 className="skadi-hero-title">{greeting.title}</h2>
-              <p className="skadi-hero-lead">潮水已经就位。想聊什么都可以。</p>
-              {onQuickSend && (
-                <div className="starter-chips" role="group" aria-label="快捷开场">
-                  {starters.map(({ label, prompt, icon }) => (
-                    <button key={prompt} title={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
-                      <Icon name={icon} size={15}/>{label}
-                    </button>
-                  ))}
-                </div>
-              )}
+        <div className="quick-empty-wrap">
+          <div className="quick-empty message">
+            <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" />
+            <div className="message-content">{greeting}</div>
+          </div>
+          {onQuickSend && (
+            <div className="starter-chips compact" role="group" aria-label="快捷开场">
+              {starters.map(({ label, prompt, icon }) => (
+                <button key={prompt} title={prompt} type="button" className="starter-chip" onClick={() => onQuickSend(prompt)}>
+                  <Icon name={icon} size={15}/>{label}
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -250,7 +187,7 @@ export function Conversation({
         return (
           <article key={message.id} className={`message ${message.role}`} title={sent?.toLocaleString('zh-CN')}>
             {message.role !== 'user' && (
-              <CompanionAvatar preferences={companionPreferences} name={companionName} size={avatarSize} />
+              <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" />
             )}
             <div className="message-column">
               {parsed.reasoning && <ThinkingBlock reasoning={parsed.reasoning} />}
@@ -266,7 +203,6 @@ export function Conversation({
                   {sent.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}
                 </time>
               )}
-              <DelegateReminder message={message} sessionId={sessionId} />
             </div>
           </article>
         );
@@ -284,7 +220,7 @@ export function Conversation({
         if (task.status === 'failed') {
           return (
             <article key={task.turn_id} className="message assistant">
-              <CompanionAvatar preferences={companionPreferences} name={companionName} size={avatarSize} />
+              <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" />
               <div>
                 <div className="message-content turn-error-bubble" role="alert">
                   {task.error || '这次没接上，可以再试一次。'}
@@ -297,7 +233,7 @@ export function Conversation({
         const stillThinking = isRunning && (parsedLive.isUnclosedThink || (Boolean(parsedLive.reasoning) && !parsedLive.content));
         return (
           <article key={task.turn_id} className="message assistant message-live">
-            <CompanionAvatar preferences={companionPreferences} name={companionName} size={avatarSize} thinking={isRunning} />
+            <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" thinking={isRunning} />
             <div className="live-reply-wrap">
               {parsedLive.reasoning && (
                 <ThinkingBlock reasoning={parsedLive.reasoning} streaming={stillThinking} />
@@ -339,7 +275,7 @@ export function Conversation({
 
       {floatingReceipts.length > 0 && (
         <div className="message assistant">
-          <CompanionAvatar preferences={companionPreferences} name={companionName} size={avatarSize} />
+          <CompanionAvatar preferences={companionPreferences} name={companionName} size="sm" />
           <div>
             {floatingReceipts.map(record => (
               <ConfigReceiptCard key={record.id} record={record} onReverted={handleReverted} />

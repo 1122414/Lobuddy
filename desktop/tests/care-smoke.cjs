@@ -1,9 +1,9 @@
+const { isolatedDesktopArgs, offlineOptions, openHouse, surface } = require('./isolated-desktop.cjs');
 // Native utility-process/renderer delivery with a prepared synthetic utterance. No model calls.
 const {_electron:electron}=require('playwright');
 const assert=require('node:assert/strict');
 const {mkdtempSync,mkdirSync,rmSync,writeFileSync}=require('node:fs');
 const {join,resolve}=require('node:path');const {tmpdir}=require('node:os');const {DatabaseSync}=require('node:sqlite');
-const {isolatedDesktopArgs}=require('./isolated-desktop.cjs');
 const {waitFor}=require('./wait-for.cjs');
 (async()=>{
   const root=mkdtempSync(join(tmpdir(),'lobuddy-care-native-')),data=join(root,'data'),workspace=join(root,'workspace');mkdirSync(workspace);
@@ -43,17 +43,18 @@ const {waitFor}=require('./wait-for.cjs');
         JSON.stringify({opening:'想到你之前说的',closing:'想接着聊时，我在。',start:0,length:[...text].length}),now+1800);
     }store.close();
     const env={...process.env,LOBUDDY_DATA_DIR:data,LOBUDDY_WORKSPACE:workspace,USER_NAME:'合成用户',...(provider?{LLM_BASE_URL:provider.url}:{})};
-    const launch=()=>electron.launch({args:isolatedDesktopArgs(root),env,timeout:120000});
+    const options=real ? {args:isolatedDesktopArgs(root),env} : await offlineOptions(root);
+    const launch=()=>electron.launch({...options,timeout:120000});
     const call=(page,method,params={})=>page.evaluate(({method,params})=>window.lobuddy.request(method,params,crypto.randomUUID()),{method,params});
-    phase='launch';app=await launch();let page=await app.firstWindow();await page.getByText('服务已连接',{exact:true}).waitFor({timeout:30000});
-    const pet=await find(app,'surface=pet');phase='bubble';await pet.locator('.bubble-content').filter({hasText:'面试'}).waitFor({timeout:real?180000:30000});
+    phase='launch';app=await launch();let page=await openHouse(app);
+    const pet=await surface(app,'pet');phase='bubble';await pet.locator('.bubble-content').filter({hasText:'面试'}).waitFor({timeout:real?180000:30000});
     const notice=await call(pet,'companionship.poll');assert.ok(notice);assert.ok(notice.memory_id.startsWith('care:'));if(!real)assert.equal(notice.source,'care_due');
     if(real){item=(await call(page,'care.get')).items.find(item=>`care:${item.id}`===notice.memory_id);assert.ok(item);report.generation_checked=true;report.checks.push('actual-model-extraction-selection-and-review');report.utterance=notice.text;}
     phase='receipt';await call(pet,'companionship.presented',{notice_id:notice.notice_id});await call(pet,'companionship.presented',{notice_id:notice.notice_id});
     assert.equal((await call(page,'care.get')).items[0].unanswered,1);report.checks.push('native-display-receipt-is-idempotent');
     assert.deepEqual(await call(page,'companionship.presented',{notice_id:notice.notice_id}),{accepted:false});
     await assert.rejects(call(page,'companionship.visibility',{visible:true}));report.checks.push('management-cannot-forge-pet-receipts-or-visibility');
-    phase='handoff';await pet.locator('.bubble-content').click();const quick=await find(app,'surface=quick');await quick.getByText(notice.text,{exact:true}).waitFor();
+    phase='handoff';await pet.locator('.bubble-content').click();const quick=await surface(app,'quick');await quick.getByText(notice.text,{exact:true}).waitFor();
     assert.equal(await quick.evaluate(()=>localStorage.getItem('lobuddy-session')),'origin');
     assert.equal((await call(pet,'companionship.accept',{notice_id:notice.notice_id})).session_id,'origin');report.checks.push('click-and-replay-return-to-originating-session');
     if(real){
@@ -68,7 +69,7 @@ const {waitFor}=require('./wait-for.cjs');
       assert.equal(db.prepare('SELECT count(*) n FROM companion_delivery').get().n,1);
       assert.equal(JSON.parse(db.prepare("SELECT value FROM app_settings WHERE key='companion_policy_state'").get().value).used,1);
     }finally{db.close();}
-    app=await launch();page=await app.firstWindow();await page.getByText('服务已连接',{exact:true}).waitFor({timeout:30000});
+    app=await launch();page=await openHouse(app);
     assert.equal((await call(page,'care.get')).items[0].unanswered,real?0:1);report.checks.push('restart-retains-presentation-and-unanswered-count');
     phase='forget';await call(page,'memory.delete',{memory_id:item.memory_id});assert.equal((await call(page,'care.get')).items.length,0);
     assert.ok(!(await call(page,'session.history',{session_id:'origin'})).some(message=>message.content===notice.text));
@@ -76,4 +77,3 @@ const {waitFor}=require('./wait-for.cjs');
   }catch(error){report.phase=phase;report.failure=error instanceof assert.AssertionError?error.message:'native_care_check_failed';throw error;}
   finally{if(provider){report.model_calls=provider.calls();report.evaluation_budget_blocked=provider.budgetBlocked();}report.completed_at=new Date().toISOString();if(process.env.LOBUDDY_CARE_REPORT)writeFileSync(process.env.LOBUDDY_CARE_REPORT,JSON.stringify(report,null,2)+'\n');if(app)await app.close();if(provider)await provider.close();rmSync(root,{recursive:true,force:true});}
 })().catch(()=>{console.error('Native care check failed; see sanitized report.');process.exitCode=1;});
-async function find(app,surface){const until=Date.now()+30000;while(Date.now()<until){const page=app.windows().find(page=>page.url().includes(surface));if(page)return page;await new Promise(resolve=>setTimeout(resolve,100));}throw Error('surface unavailable');}

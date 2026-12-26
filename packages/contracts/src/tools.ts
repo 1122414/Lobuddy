@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { unicodeString } from './values.js';
 import { ConfigureArgumentsSchema, SettingsReadArgumentsSchema } from './configure.js';
-import { ActivityReviewRequestSchema, DelegationManageToolArgumentsSchema, KnowledgeArchiveRequestSchema, McpCallToolArgumentsSchema, MediaInspectArgumentsSchema, WatchlistToolArgumentsSchema } from './butler.js';
+import { ActivityReviewRequestSchema, KnowledgeArchiveRequestSchema, McpCallToolArgumentsSchema, MediaInspectArgumentsSchema, WatchlistToolArgumentsSchema } from './butler.js';
 import { SelfEvolveToolArgumentsSchema } from './evolve.js';
 const text = (max: number, min = 1) => unicodeString({ min, max });
 export const FileArgumentsSchema = z.strictObject({ path: text(4096), content: text(100000, 0).nullable().default(null) });
@@ -38,7 +38,7 @@ export const ToolRequestSchema = z.discriminatedUnion('name', [
   request('lobuddy_web_search', SearchArgumentsSchema), request('lobuddy_organize', OrganizeArgumentsSchema), request('lobuddy_digest', DigestArgumentsSchema),
   request('lobuddy_settings_read', SettingsReadArgumentsSchema), request('lobuddy_configure', ConfigureArgumentsSchema),
   request('lobuddy_watchlist_manage', WatchlistToolArgumentsSchema), request('lobuddy_activity_review', ActivityReviewRequestSchema),
-  request('lobuddy_media_inspect', MediaInspectArgumentsSchema), request('lobuddy_delegation_manage', DelegationManageToolArgumentsSchema),
+  request('lobuddy_media_inspect', MediaInspectArgumentsSchema),
   request('lobuddy_mcp_call', McpCallToolArgumentsSchema),
   request('lobuddy_computer_use', ComputerUseArgumentsSchema),
   request('lobuddy_self_evolve', SelfEvolveToolArgumentsSchema),

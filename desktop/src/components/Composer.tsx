@@ -72,6 +72,11 @@ export function Composer({
     return () => { live = false; window.removeEventListener('storage', onStorage); };
   }, [compact, disabled, sending, guide]);
 
+  useEffect(() => window.lobuddy?.onQuickOpen(() => {
+    if (document.querySelector('dialog[open]')) return;
+    input.current?.focus({ preventScroll: true });
+  }), []);
+
   const tooLong = guide ? text.trim().length > 220 : [...text.trim()].length > 4000;
   const canSend = !tooLong && !disabled && !sending && !imageLoading && (Boolean(text.trim()) || Boolean(image || clipboardImage));
 
@@ -143,7 +148,7 @@ export function Composer({
           return;
         }
       }
-      await onSend(outgoingText, lane, attachment?.image_id);
+      await onSend(outgoingText, lineName ? 'foreground' : lane, attachment?.image_id);
       setGuide(false);
       setText('');
       setImage(null);
@@ -173,11 +178,13 @@ export function Composer({
       )}
       {imageLoading && <p className="quiet" role="status">正在处理图片…</p>}
       {tooLong && <p role="status">{guide ? '指路只需控件名。' : '单条消息最多 4000 字，请缩短草稿后发送。'}</p>}
-      {imageError && <p className="error" role="alert">{imageError}</p>}
+      {imageError && <p className="error" role="alert">{imageError}
+        <button type="button" aria-label="关闭图片提示" onClick={() => setImageError('')}><Icon name="close" size={14} /></button>
+      </p>}
       <textarea
         aria-label="消息"
         ref={input}
-        placeholder={guide ? '控件名，如 设置 → 导出' : lineName ? `和 ${lineName} 说说话` : '说点什么…'}
+        placeholder={guide ? '控件名，如 设置 → 导出' : lineName ? '输入指令或粘贴图片' : '说点什么…'}
         rows={lineName ? 1 : undefined}
         value={text}
         maxLength={4000}

@@ -18,6 +18,16 @@
 | D2 | `node --test desktop/tests/task-observer.test.cjs` after build. Simulate a PR, negative examples, overlapping reads, a PID switch, secure fields and approved OCR. | Observed false results in two cases. | Drop uncertain results and late reads. | All five tests passed. | Passed |
 | D1, D3 | `node desktop/tests/journal-smoke.cjs --live-task` after build. Open quick chat with synthetic controls and exercise the checkbox. | Predicted no task data in older builds. | Only the relevant labels reach the existing engine. | Six loopback requests including a report. Two live answers, no raw title, zero native actions. | Passed once. No paid inference or third-party AX claims. |
 
+## One daily narrative with untrusted headlines (2026-12-26)
+
+The journal uses local receipt time (`fetched_at`) and the next local midnight in `packages/service/src/butler/watchlist.ts`. Reject future publication, disabled watches, muted sources and dismissed cards. Use the existing preference rank and deduplication. Read without refreshing, marking read or recording a new preference. A connector may use a private watch title or search target for its label. Screen the complete value before truncation, substituting a generic source kind for an unsafe label. Omit unsafe titles. Up to five title/source pairs may accompany the activity summary. The renderer cannot supply them.
+
+The [OWASP guidance on indirect prompt injection](https://cheatsheetseries.owasp.org/cheatsheets/LLM_Prompt_Injection_Prevention_Cheat_Sheet.html) informed the separation of trusted instructions and untrusted JSON. `butler/daily-narrative.ts` bounds their combined UTF-8 size to 7,000 bytes, preserves the interest list when trimming optional detail, and calls governed analysis without tools. Test the actual provider payload for URLs, raw notes, credentials, watch labels and instructions. Text filtering alone cannot establish safety.
+
+A per-process lock handles concurrent calls but cannot stop another attempt after a crash. Reserve the current local day in the service-owned SQLite settings before outbound analysis. Busy, unconfigured and historical reports use local generation without consuming a new attempt. An uncertain response keeps the reservation. A successful early model report is a snapshot. The scheduler and restart reuse it, while the live view can show later activity. A missing index cannot authorize overwriting old Markdown.
+
+Repeated checks passed in `packages/service/src/daily-narrative.test.ts`, `desktop/tests/daily-journal.test.cjs` and `npm run test:journal`. The native scheduled case observed one report among 41 local requests, verified the safe source and title, restarted, reused the report and exercised opt-out. The scripted answer tests routing and data boundaries only.
+
 ## Daily evidence without manual feedback (2026-12-17)
 
 When a report exists but a new chat recalls only settings or explicit preferences, inspect the evidence actually sent to the engine. `activity.review` covers internal sessions and tasks. The desktop separately stores dated application and browser durations. Asking the user to rate an interaction misses days on which they never chatted.

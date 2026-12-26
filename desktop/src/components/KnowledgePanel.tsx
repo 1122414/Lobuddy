@@ -2,9 +2,12 @@ import { useEffect, useMemo, useState } from 'react';
 import type {
   DailyActivityCategory,
   DailyJournalSnapshot,
+  DailyReportEntry,
 } from '../../../shared/desktop-api';
 import type {
+  CompanionPreferences,
   MemoryItem,
+  WatchItem,
   MemoryType,
   OnboardingView,
   ProgressOverview,
@@ -16,7 +19,7 @@ import { errorText, request } from '../api';
 import { Icon } from './Icon';
 import { DEFAULT_PAGE_SIZE, PaginationBar, usePagination } from './Pagination';
 import { RelationshipPanel } from './RelationshipPanel';
-import { GrowthDialog } from './GrowthDialog';
+import { DeskCorner } from './DeskCorner';
 import { SkillVersions } from './SkillVersions';
 import { TopicPanel } from './TopicPanel';
 import { Actions, Chip, Disclosure, Empty, Field, Meta } from './ui';
@@ -147,15 +150,58 @@ function buildSparklinePaths(hourlySeconds: number[], hourlyKeystrokes: number[]
   return { line: d, area, peak, peakLabel, hasRealData };
 }
 
-export type Page = 'briefing' | 'daily-report' | 'projects' | 'notifications' | 'delegations' | 'chat' | 'tasks' | 'memory' | 'skills' | 'history' | 'progress' | 'settings' | 'focus' | 'appearance' | 'companionship' | 'courtyard';
+function Milestones({ name, preferences, sessionId, created }: {
+  name: string; preferences: CompanionPreferences; sessionId: string; created?: string;
+}) {
+  const [reports, setReports] = useState<DailyReportEntry[]>([]);
+  const [interests, setInterests] = useState<WatchItem[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      void window.lobuddy?.dailyReportList().then(rows => {
+        if (alive) setReports(rows.filter(entry => entry.focusMinutes !== undefined));
+      }).catch(() => undefined);
+    };
+    load();
+    const stop = window.lobuddy?.onDailyReportReady(load);
+    void request('watchlist.list', {}).then(items => {
+      if (alive) setInterests(items.filter(item => item.enabled));
+    }).catch(() => undefined);
+    return () => { alive = false; stop?.(); };
+  }, []);
+  const start = created ? new Date(created) : undefined;
+  const calendarDay = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = start && Number.isFinite(start.valueOf())
+    ? Math.max(1, 1 + (calendarDay(new Date()) - calendarDay(start)) / 86_400_000) : undefined;
+  const typing = reports.reduce((best, row) => Math.max(best, row.totalKeystrokes), 0);
+  const focus = reports.reduce((best, row) => Math.max(best, row.focusMinutes ?? 0), 0);
+  return (
+    <section className="memory-milestones" aria-label="相伴里程碑">
+      <DeskCorner sessionId={sessionId} preferences={preferences} name={name} />
+      <div>
+        <h2>{days ? '相伴第 ' + days.toLocaleString() + ' 天' : '相处记录'}</h2>
+        <p>{reports.length
+          ? '在 ' + reports.length + ' 份手账中，单日最多敲击 ' + typing.toLocaleString() + ' 键，专注最长 ' + focus + ' 分钟。'
+          : '写下第一份手账后，就能看到敲击和专注记录。'}</p>
+        <p className="memory-interests"><strong>长期关注</strong>
+          {interests.length ? interests.map(item => <span key={item.id}>{item.title}</span>) : '可以在今日手账里添加感兴趣的主题。'}
+        </p>
+      </div>
+    </section>
+  );
+}
 
 export function KnowledgePanel({
+  sessionId,
+  companionPreferences,
   page,
   onboarding,
   onEditOnboarding,
   companionName = 'Lobuddy',
 }: {
   page: 'memory' | 'skills';
+  sessionId: string;
+  companionPreferences: CompanionPreferences;
   onboarding?: OnboardingView | null;
   onEditOnboarding?: () => void;
   companionName?: string;
@@ -212,7 +258,6 @@ export function KnowledgePanel({
   }, [onboarding?.profile.updated_at]);
 
   const isMemory = page === 'memory';
-  const [showGrowth, setShowGrowth] = useState(false);
   const editProfile = memory?.source === 'onboarding' && onEditOnboarding;
 
   useEffect(() => {
@@ -362,7 +407,6 @@ export function KnowledgePanel({
   if (isMemory) {
     return (
       <section className="dossier-canvas" aria-label="关于我与记忆档案">
-        {showGrowth && <GrowthDialog onClose={() => setShowGrowth(false)} />}
         {!memory && error && <p className="error" role="alert">{error}</p>}
         {!memory && notice && <p className="notice-banner" role="status">{notice}</p>}
 
@@ -411,9 +455,6 @@ export function KnowledgePanel({
                 <span>有效记忆 <strong>{memories.length}</strong> 条</span>
                 <span>资料归档 <strong>{pillarCounts.archive}</strong> 条</span>
                 {progress && <span>协作记录 <strong>{progress.completed_tasks}</strong> 次</span>}
-                <button className="growth-trigger" type="button" onClick={() => setShowGrowth(true)}>
-                  <Icon name="history" size={14} />相处记录
-                </button>
               </div>
             </div>
 
@@ -453,7 +494,7 @@ export function KnowledgePanel({
           </div>
         </section>
 
-        {/* 2. Three Tactile Knowledge Pillars (Click to filter!) */}
+        <Milestones name={companionName} preferences={companionPreferences} sessionId={sessionId} created={progress?.pet.created_at} />
         <div className="dossier-pillars">
           <button
             type="button"

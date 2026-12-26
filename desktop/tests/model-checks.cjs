@@ -311,7 +311,7 @@ module.exports = async function checkModel({app,page,preview,surface,root}) {
     stage='edge grip';
     await require('./edge-checks.cjs')({app,pet,pulse,space,snap});
     stage='rotate';
-    await button('桌宠与专注').click();
+    await button('桌宠与感官').click();
     const studio=page.locator('.pet-studio');
     const rotation=page.getByRole('slider',{name:'旋转桌宠'});
     await rotation.waitFor();

@@ -141,6 +141,7 @@ export const CompanionNoticeSchema = z.object({
 });
 export type CompanionNotice = z.infer<typeof CompanionNoticeSchema>;
 
+// Retired in P1. Read-only validators for stored records and the frozen migration fixtures.
 export const DelegationRunSchema = z.strictObject({
   "id": unicodeString({}),
   "delegation_id": unicodeString({}),
@@ -218,14 +219,6 @@ export const OutcomeSchema = z.object({
   "reason": unicodeString({}).default("没有可独立检查的任务验收证据"),
 });
 export type Outcome = z.infer<typeof OutcomeSchema>;
-
-export const DelegationDetailSchema = z.strictObject({
-  "delegation": DelegationViewSchema,
-  "runs": z.array(DelegationRunSchema),
-  "revisions": z.array(DelegationViewSchema),
-  "outcomes": z.array(OutcomeSchema).default([]),
-});
-export type DelegationDetail = z.infer<typeof DelegationDetailSchema>;
 
 export const DialogueStateSchema = z.object({
   "session_id": unicodeString({}),
@@ -407,7 +400,6 @@ export type SourceView = z.infer<typeof SourceViewSchema>;
 export const ProjectOverviewSchema = z.strictObject({
   "project": ProjectViewSchema,
   "sources": z.array(SourceViewSchema),
-  "delegations": z.array(DelegationViewSchema),
 });
 export type ProjectOverview = z.infer<typeof ProjectOverviewSchema>;
 
@@ -491,16 +483,6 @@ export const NotificationViewSchema = z.strictObject({
   "decision": z.union([JevDecisionSchema, z.null()]).default(null),
 });
 export type NotificationView = z.infer<typeof NotificationViewSchema>;
-
-export const ScheduleViewSchema = z.strictObject({
-  "delegation_id": unicodeString({}),
-  "next_at": z.union([z.number(), z.null()]),
-  "timezone": unicodeString({}),
-  "repeat": RepeatRuleSchema,
-  "state": unicodeString({}),
-  "reason": unicodeString({}),
-});
-export type ScheduleView = z.infer<typeof ScheduleViewSchema>;
 
 export const SettingsViewSchema = z.object({
   "values": z.record(z.string(), JsonValueSchema),
@@ -738,16 +720,11 @@ export const SourceChangeSchema = z.strictObject({
 });
 export type SourceChange = z.infer<typeof SourceChangeSchema>;
 
-export const DelegationReferenceSchema = z.strictObject({
-  "delegation_id": unicodeString({"min":1,"max":128}),
-});
-export type DelegationReference = z.infer<typeof DelegationReferenceSchema>;
-
+// Local wall-clock validation, shared by the calendar and legacy fixtures.
 export const ScheduleResolveSchema = z.strictObject({
   "local": unicodeString({"pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$"}),
   "timezone": unicodeString({"min":1,"max":128}),
 });
-export type ScheduleResolve = z.infer<typeof ScheduleResolveSchema>;
 
 export const RuntimePowerSchema = z.strictObject({
   "suspended": z.boolean(),
@@ -764,32 +741,13 @@ export const NotificationReferenceSchema = z.strictObject({
 });
 export type NotificationReference = z.infer<typeof NotificationReferenceSchema>;
 
-export const RecoveryRequestSchema = z.strictObject({
-  "delegation_id": unicodeString({"min":1,"max":128}),
-  "revision": z.number().int().safe().min(1),
-  "action": z.enum(["inspect","resume_readonly"]).default("inspect"),
-});
-export type RecoveryRequest = z.infer<typeof RecoveryRequestSchema>;
-
+// Retired request identity fixture only. Never register as an RPC.
 export const DelegationConfirmSchema = z.strictObject({
   "delegation_id": unicodeString({"min":1,"max":128}),
   "revision": z.number().int().safe().min(1),
   "expires_at": z.number().gt(0),
 });
 export type DelegationConfirm = z.infer<typeof DelegationConfirmSchema>;
-
-export const DelegationEditSchema = z.strictObject({
-  "delegation_id": unicodeString({"min":1,"max":128}),
-  "revision": z.number().int().safe().min(1),
-  "spec": DelegationSpecSchema,
-});
-export type DelegationEdit = z.infer<typeof DelegationEditSchema>;
-
-export const DelegationChangeSchema = z.strictObject({
-  "delegation_id": unicodeString({"min":1,"max":128}),
-  "revision": z.number().int().safe().min(1),
-});
-export type DelegationChange = z.infer<typeof DelegationChangeSchema>;
 
 export const WorkflowProposalSchema = z.strictObject({
   "definition": WorkflowDefinitionSchema,

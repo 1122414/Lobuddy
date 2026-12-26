@@ -17,7 +17,7 @@ export function NotificationsPanel() {
     try { const value = await request('notification.read', { notification_id }); setItems(items => items.map(item => item.id === value.id ? value : item)); }
     catch (failure) { setError(errorText(failure)); }
   };
-  return <PageShell label="通知收件箱" title="想看时，再慢慢看" description="提醒与任务结果会留在这里。安静时不弹气泡；应用退出或电脑睡眠期间不会执行。">
+  return <PageShell label="通知收件箱" title="想看时，再慢慢看" description="任务结果和陪伴消息会留在这里。安静时不弹气泡。">
     {error && <p role="alert" className="error">{error}</p>}
     {!items.length && <Card><Empty>暂时没有通知。</Empty></Card>}
     {items.map(item => { const open = !['read', 'cancelled', 'missed'].includes(item.status || 'pending'); return <article key={item.id} className="card">
@@ -27,7 +27,7 @@ export function NotificationsPanel() {
       {item.decision && <Disclosure summary={<>Jev 提示判断 · {item.decision.mode === 'shadow' ? '仅观察' : '参与投递'}</>}>
         <p>{item.decision.reason}</p><p>建议：{{ notify: '立即提示', defer: '延后合并', quiet: '仅留收件箱' }[item.decision.action || 'defer']} · {item.decision.model || '未取得有效模型结果'}</p>
         {item.decision.action === 'defer' && <p>最早提示：{new Date(item.decision.not_before * 1000).toLocaleString()}（仍须满足安静规则）</p>}
-        {item.decision.answers && Object.entries(item.decision.answers).map(([key, value]) => <p key={key}>{{ relevant: '关联委托', time_sensitive: '时效性', duplicate: '重复内容' }[key]}：{value.choice} · 置信度 {Math.round(value.confidence * 100)}%</p>)}
+        {item.decision.answers && Object.entries(item.decision.answers).map(([key, value]) => <p key={key}>{{ relevant: '与我相关', time_sensitive: '时效性', duplicate: '重复内容' }[key]}：{value.choice} · 置信度 {Math.round(value.confidence * 100)}%</p>)}
         <Meta>判断耗时：{item.decision.elapsed_ms}ms · 输入 token：{item.decision.input_tokens ?? '未知'}；仅观察不会改变投递。</Meta>
       </Disclosure>}
     </article>; })}

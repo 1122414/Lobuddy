@@ -30,9 +30,11 @@ module.exports=async function checkBookmark({app,page,surface,preview,date}) {
     const yesterday=await generate(date(1));
     await paper.waitFor();
     const today=await generate(date(0));
+    assert.equal(yesterday.narrativeSource,'local');
+    assert.equal(today.narrativeSource,'ai');
     assert.notEqual(today.markdown,yesterday.markdown);
     await page.waitForFunction(day=>JSON.parse(localStorage.getItem('lobuddy-seen-daily-reports')||'[]').includes(day),date(0));
-    await button('对话',page).click();
+    await button('陪伴记忆',page).click();
     await paper.waitFor({state:'detached'});
     await page.evaluate(()=>localStorage.removeItem('lobuddy-seen-daily-reports'));
     stage='quiet while focusing and typing';
@@ -65,7 +67,7 @@ module.exports=async function checkBookmark({app,page,surface,preview,date}) {
       return b.x>=0 && b.y>=0 && b.bottom<=innerHeight && b.right<=innerWidth;
     }));
     await snap('post-hover');
-    await button('打开小屋').click();
+    await button('桌宠与感官').click();
     await page.locator('.pet-studio').waitFor();
     stage='open yesterday instead of the newest report';
     await post.hover();

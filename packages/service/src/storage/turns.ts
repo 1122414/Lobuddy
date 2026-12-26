@@ -65,7 +65,11 @@ export class TurnRepository {
     return TurnStateSchema.parse(parseStoredJson(String(row.state_json)));
   }
   list(): TurnState[] {
-    return this.store.connection.prepare('SELECT state_json FROM service_turn ORDER BY rowid DESC LIMIT 100').all()
+    // Keep retired runs in their original conversation, outside active task progress.
+    return this.store.connection.prepare(`SELECT state_json FROM service_turn
+      WHERE coalesce(json_extract(state_json,'$.delegation_id'),'')=''
+        AND coalesce(json_extract(state_json,'$.run_id'),'')=''
+      ORDER BY rowid DESC LIMIT 100`).all()
       .map(row => TurnStateSchema.parse(parseStoredJson(String(row.state_json))));
   }
   save(input: TurnState): void {

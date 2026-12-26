@@ -27,7 +27,7 @@ export function JevSettings() {
     } catch (failure) { setError(errorText(failure)); }
     finally { setBusy(false); }
   };
-  return <Card label="Jev 提示时机" title="什么时候告诉你" description="Jev 帮忙判断任务结果是否值得现在提示。开启后会把结果短摘录、对应委托目标和同一委托近期已投递的结果发送给 TypeSafe，不发送完整聊天或录音。">
+  return <Card label="Jev 提示时机" title="什么时候告诉你" description="Jev 帮忙判断任务结果是否值得现在提示。开启后会把任务结果的简短摘录发送给 TypeSafe，不发送完整聊天或录音。">
     <p className="quiet">专注、免打扰和你的安静边界始终优先；明确设定的提醒不交给 Jev。判断失败或不确定时延后十分钟合并，结果一直留在收件箱。</p>
     {error && <p className="error" role="alert">{error}</p>}
     {status && <>

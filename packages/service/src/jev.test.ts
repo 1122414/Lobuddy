@@ -21,10 +21,10 @@ const response = (relevant = answer('yes'), urgent = answer('yes'), duplicate = 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(),'lobuddy-jev-ts-')),store = new Store(join(root,'lobuddy.db'),{ create: true });
   const settings = runtimeSettings({ data: root,workspace: root,logs: root }); settings.jev_mode = 'active';
-  let now = 1800000000, quiet = false, key = 'synthetic-secret-token',calls = 0, goal = '处理任务';
+  let now = 1800000000, quiet = false, key = 'synthetic-secret-token',calls = 0;
   let provider: JevClient = async () => response(); const bodies: Buffer[] = [];
   const notices = new NotificationRepository(store,() => now);
-  const decisions = new NotificationDecisions(store,() => settings,notices,() => quiet,() => goal,() => ({ key,secrets: [key] }),
+  const decisions = new NotificationDecisions(store,() => settings,notices,() => quiet,() => ({ key,secrets: [key] }),
     async (...args) => { calls++; bodies.push(args[0]); return provider(...args); },() => now);
   notices.eligible = notice => decisions.allowed(notice);
   const put = (id: string,text = '五分钟内需要处理任务',delegation = '') => {
@@ -32,7 +32,7 @@ async function fixture() {
     notices.put(notice); return notice;
   };
   return { root,store,settings,notices,decisions,put,bodies,calls: () => calls,clock: () => now,advance: (seconds: number) => { now += seconds; },
-    quiet: (value: boolean) => { quiet = value; },goal: (value: string) => { goal = value; },key: (value: string) => { key = value; },provider: (value: JevClient) => { provider = value; },
+    quiet: (value: boolean) => { quiet = value; },key: (value: string) => { key = value; },provider: (value: JevClient) => { provider = value; },
     close: async () => { await decisions.stop(true); store.close(); await rm(root,{ recursive: true,force: true }); } };
 }
 test('Jev wire contract rejects invalid probabilities, confidence, invented options, fields and oversized context', () => {
@@ -121,17 +121,17 @@ test('Jev concurrent polls use one owner, cancelled or stale results never becom
   } finally { await f.close(); }
 });
 
-test('Jev late decisions are invalidated by cancellation, goal edits, disable and read feedback', async () => {
-  for (const change of ['cancel','goal','disable','read'] as const) {
+test('Jev late decisions are invalidated by cancellation, result edits, disable and read feedback', async () => {
+  for (const change of ['cancel','result','disable','read'] as const) {
     const f = await fixture();
     try {
       let finish!: (value: JevResponse) => void;
       f.provider(() => new Promise(resolve => { finish = resolve; }));
-      const notice = f.put('late','五分钟内处理任务','same'); f.decisions.poll(); await tick();
+      const notice = f.put('late','五分钟内处理任务'); f.decisions.poll(); await tick();
       assert.equal(f.calls(),1);
       let stopping: Promise<void> | undefined;
-      if (change === 'cancel') f.notices.cancelFor('same');
-      if (change === 'goal') f.goal('已经改变的目标');
+      if (change === 'cancel') f.store.run('UPDATE notification SET body=? WHERE id=?',JSON.stringify({...notice,status:'cancelled'}),notice.id);
+      if (change === 'result') f.notices.settle({...notice,text:'结果已改变'});
       if (change === 'read') f.notices.read(notice.id);
       if (change === 'disable') { f.settings.jev_mode = 'off'; stopping = f.decisions.stop(); }
       finish(response()); await stopping; await tick();
@@ -159,15 +159,15 @@ test('Jev unknown reservations recover without retry or budget reset, including 
   } finally { await f.close(); }
 });
 
-test('Jev context includes only valid delivered history from the same delegation', async () => {
+test('Jev evaluates live results without reading or sending archived delegation data', async () => {
   const f = await fixture();
   try {
-    const notice = f.put('current','五分钟内处理任务','same');
-    for (const [id,delegation] of [['same-history','same'],['other-history','other']]) {
-      const old = f.put(id!,id!,delegation!); f.notices.read(old.id);
-    }
+    const archived = f.put('archive','历史内容','old');
+    const notice = f.put('current','五分钟内处理任务');
+    assert.deepEqual(f.notices.pending(),[notice]);
+    assert.equal(f.notices.get(archived.id),undefined);
     const context = f.decisions.context(notice);
-    assert.deepEqual(context.recent_delivered,['same-history']); assert.equal(context.goal,'处理任务');
+    assert.deepEqual(context,{notification:notice.text,recent_delivered:[],goal:''});
     f.decisions.poll(); await tick();
     const wire = JSON.parse(f.bodies[0]!.toString()); assert.deepEqual(wire.state,context);
     const used = f.decisions.repo.usage(f.clock()); assert.equal(used.bytes,f.bodies[0]!.length);

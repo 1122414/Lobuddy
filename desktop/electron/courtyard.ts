@@ -1,3 +1,5 @@
+// Retired 2D implementation. Kept offline for compatibility tests only.
+// No window, IPC or listener instantiates it. The reusable channel lives in courtyard-link.ts.
 import { randomInt } from 'node:crypto';
 import type { Album, AlbumRequest, Character } from '../../shared/desktop-protocol';
 import { CourtyardCommandSchema, GuestFrame, HostFrame, SceneSchema, type CourtyardView,

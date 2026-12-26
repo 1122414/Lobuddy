@@ -1,8 +1,7 @@
 import { markDailyReportSeen } from '../reportBookmark';
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   BriefingCard,
-  CompanionPreferences,
   NotificationView,
   WatchItem,
   WatchSourceKind,
@@ -15,6 +14,7 @@ import type {
   DailyReportDocument,
   DailyReportEntry,
 } from '../../../shared/desktop-api';
+import type { BriefingPreferences } from '@lobuddy/contracts';
 import { errorText, request } from '../api';
 import { Icon } from './Icon';
 import { DEFAULT_PAGE_SIZE, PaginationBar, usePagination } from './Pagination';
@@ -131,6 +131,9 @@ function DailyMarkdownView({ markdown }: { markdown: string }) {
 
       const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
       if (headingMatch) {
+        // The live headlines are already above the paper. Keep the archived
+        // list with the original report details, including after a feed update.
+        if (generated && detailsAt < 0 && trimmed === '## 兴趣动态 · 当日收录') detailsAt = out.length;
         const level = headingMatch[1]!.length;
         const content = renderInlineMarkdown(headingMatch[2]!);
         if (level === 1) out.push(<h1 key={key++} className="daily-md-h1">{content}</h1>);
@@ -255,13 +258,14 @@ export function DailyReportPanel({
   onNavigateInbox,
 }: {
   companionName: string;
-  companionPreferences: CompanionPreferences;
   onNavigateInbox?: () => void;
   initialDay?:string;
 }) {
   const [snapshot, setSnapshot] = useState<DailyJournalSnapshot | null>(null);
   const [reports, setReports] = useState<DailyReportEntry[]>([]);
-  const [selectedDay, setSelectedDay] = useState<string>('');
+  const [selectedDay, setSelectedDay] = useState(initialDay ?? '');
+  const currentDay = selectedDay || snapshot?.today.day || '';
+  const [reportRevision, setReportRevision] = useState(0);
   const [doc, setDoc] = useState<DailyReportDocument | null>(null);
   useEffect(()=>{
     const acknowledge=()=>{ if (doc && !document.hidden && document.hasFocus()) markDailyReportSeen(doc.entry.day); };
@@ -286,7 +290,12 @@ export function DailyReportPanel({
   const [notifications, setNotifications] = useState<NotificationView[]>([]);
   const [watchItems, setWatchItems] = useState<WatchItem[]>([]);
   const [feedCards, setFeedCards] = useState<BriefingCard[]>([]);
-  const [dailyBriefingLimit, setDailyBriefingLimit] = useState(15);
+  const [feedPrefs, setFeedPrefs] = useState<BriefingPreferences>({ daily_limit: 15, sources: [] });
+  const dailyBriefingLimit = feedPrefs.daily_limit;
+  const [feedScope, setFeedScope] = useState<'day' | 'saved' | 'all'>('day');
+  const [otherCards, setOtherCards] = useState<BriefingCard[]>([]);
+  const [feedRevision, setFeedRevision] = useState(0);
+  const watchlistSection = useRef<HTMLElement>(null);
   const [bottomTab, setBottomTab] = useState<'footprint' | 'watchlist' | 'archive'>('footprint');
   const [showWatchForm, setShowWatchForm] = useState(false);
   const [watchTitle, setWatchTitle] = useState('');
@@ -294,17 +303,42 @@ export function DailyReportPanel({
   const [watchTarget, setWatchTarget] = useState('');
   const [watchBusy, setWatchBusy] = useState(false);
 
-  const loadAux = async () => {
-    const [n, watches, prefs] = await Promise.all([
-      request('notification.list', {}).catch(() => [] as NotificationView[]),
-      request('watchlist.list', {}).catch(() => [] as WatchItem[]),
-      request('briefing.preferences.get', {}).catch(() => ({ daily_limit: 15, sources: [] })),
-    ]);
-    const cards = await request('briefing.feed.list', { status: 'all', limit: prefs.daily_limit }).catch(() => [] as BriefingCard[]);
-    setNotifications(n);
-    setWatchItems(watches);
-    setDailyBriefingLimit(prefs.daily_limit);
-    setFeedCards(cards);
+  const reloadFeed = useCallback(() => setFeedRevision(revision => revision + 1), []);
+  useEffect(() => {
+    if (!currentDay) return;
+    let alive = true;
+    void Promise.all([
+      request('notification.list', {}),
+      request('watchlist.list', {}),
+      request('briefing.preferences.get', {}),
+      request('briefing.feed.list', { day: currentDay, status: 'all', limit: 100 }),
+      feedScope === 'day' ? [] : request('briefing.feed.list', { status: feedScope, limit: 100 }),
+    ]).then(([notices, watches, prefs, cards, other]) => {
+      if (!alive) return;
+      setNotifications(notices);
+      setWatchItems(watches);
+      setFeedPrefs(prefs);
+      setFeedCards(cards);
+      setOtherCards(other);
+    }).catch(err => { if (alive) setError(errorText(err)); });
+    return () => { alive = false; };
+  }, [currentDay, feedRevision, feedScope]);
+
+  const showInterests = () => {
+    setBottomTab('watchlist');
+    setFeedScope('day');
+    setShowWatchForm(!watchItems.length);
+    requestAnimationFrame(() => watchlistSection.current?.scrollIntoView({ block: 'start' }));
+  };
+
+  const feedback = async (card: BriefingCard, action: 'open' | 'save' | 'dismiss' | 'unread') => {
+    setWatchBusy(true);
+    try {
+      if (action === 'open' && card.url) await window.lobuddy?.openExternal(card.url);
+      await request('briefing.feed.feedback', { card_id: card.id, action });
+      reloadFeed();
+    } catch (err) { setError(errorText(err)); }
+    finally { setWatchBusy(false); }
   };
 
   const updateDailyBriefingLimit = async (nextLimit: number) => {
@@ -313,9 +347,8 @@ export function DailyReportPanel({
     setError('');
     try {
       const saved = await request('briefing.preferences.configure', { daily_limit: safe });
-      setDailyBriefingLimit(saved.daily_limit);
-      const cards = await request('briefing.feed.list', { status: 'all', limit: saved.daily_limit });
-      setFeedCards(cards);
+      setFeedPrefs(saved);
+      reloadFeed();
       setNotice(`每日简报上限已设为 ${saved.daily_limit} 条`);
     } catch (err) {
       setError(errorText(err));
@@ -324,38 +357,34 @@ export function DailyReportPanel({
     }
   };
 
-  const loadListAndStatus = async (preferDay?: string) => {
-    const api = window.lobuddy;
-    if (!api?.dailyJournalStatus || !api?.dailyReportList) return;
-    const [status, list] = await Promise.all([api.dailyJournalStatus(), api.dailyReportList()]);
-    setSnapshot(status);
-    setReports(list);
-    const targetDay = (preferDay && list.some(item=>item.day===preferDay) ? preferDay : selectedDay) || list[0]?.day || status.today.day;
-    setSelectedDay(targetDay);
-    if (list.some(item => item.day === targetDay) && api.dailyReportRead) {
-      const loaded = await api.dailyReportRead(targetDay);
-      setDoc(loaded);
-    } else {
-      setDoc(null);
-    }
-  };
+  useEffect(() => {
+    if (!currentDay) return;
+    let alive = true;
+    void window.lobuddy?.dailyReportRead(currentDay).then(loaded => {
+      if (alive) setDoc(loaded);
+    }).catch(err => { if (alive) setError(errorText(err)); });
+    return () => { alive = false; };
+  }, [currentDay, reportRevision]);
 
   useEffect(() => {
     let alive = true;
-    void Promise.all([loadListAndStatus(initialDay), loadAux()]).catch(err => {
-      if (alive) setError(err instanceof Error ? err.message : '加载今日简报失败');
+    const api = window.lobuddy;
+    if (!api) return;
+    const refresh = () => {
+      void Promise.all([api.dailyJournalStatus(), api.dailyReportList()]).then(([status, list]) => {
+        if (!alive) return;
+        setSnapshot(status);
+        setReports(list);
+        setSelectedDay(day => day && list.some(item => item.day === day) ? day : '');
+      }).catch(err => { if (alive) setError(errorText(err)); });
+    };
+    refresh();
+    const stopReady = api.onDailyReportReady(() => {
+      refresh();
+      setReportRevision(revision => revision + 1);
     });
-
-    // An automatic report should not turn the page under a reader.
-    const stopReady = window.lobuddy?.onDailyReportReady?.(entry => {
-      if (!alive || !entry.autoGenerated) return;
-      void window.lobuddy?.dailyReportList?.().then(list=>{if (alive) setReports(list);}).catch(()=>undefined);
-    });
-    const stopConfig = window.lobuddy?.subscribe?.(event => {
-      if (!alive) return;
-      if (event.kind === 'config.changed') {
-        void loadAux().catch(() => undefined);
-      }
+    const stopConfig = api.subscribe(event => {
+      if (event.kind === 'config.changed') reloadFeed();
     });
 
     void window.lobuddy?.typingStatus?.()
@@ -376,7 +405,7 @@ export function DailyReportPanel({
       stopConfig?.();
       stopTyping?.();
     };
-  }, []);
+  }, [reloadFeed]);
 
   const allDays = useMemo(() => {
     const days = reports.map(r => r.day);
@@ -386,18 +415,16 @@ export function DailyReportPanel({
     return days;
   }, [reports, snapshot]);
 
-  const currentDay = selectedDay || allDays[0] || snapshot?.today.day || '';
   const dayIdx = allDays.indexOf(currentDay);
-
-  const selectDay = async (day: string) => {
-    setSelectedDay(day);
+  const selectDay = (day: string) => {
+    setSelectedDay(day === snapshot?.today.day ? '' : day);
     setError('');
-    try {
-      const loaded = await window.lobuddy?.dailyReportRead?.(day);
-      setDoc(loaded ?? null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '读取该日期的日报失败');
-    }
+    setNotice('');
+    setFeedCards([]);
+    setFeedScope('day');
+    setViewMode('rendered');
+    setDoc(null);
+    setReportRevision(revision => revision + 1);
   };
 
   const generateNow = async (day?: string) => {
@@ -407,10 +434,10 @@ export function DailyReportPanel({
     setNotice('');
     try {
       const generated = await window.lobuddy.dailyReportGenerate(day);
+      setSelectedDay('');
       setDoc(generated);
-      setSelectedDay(generated.entry.day);
-      setNotice(`已刷新 ${generated.entry.day} 的 Markdown 简报`);
-      await loadListAndStatus(generated.entry.day);
+      setNotice(generated.narrativeSource === 'ai' ? '今日手账已整理，今天不会再次请求模型。' : '已用本地统计整理今日手账。');
+      setReports(await window.lobuddy.dailyReportList());
     } catch (err) {
       setError(err instanceof Error ? err.message : '生成每日报告失败');
     } finally {
@@ -469,9 +496,10 @@ export function DailyReportPanel({
       setWatchTitle('');
       setWatchTarget('');
       setShowWatchForm(false);
-      await request('watchlist.refresh', { watch_id: saved.id }).catch(() => null);
-      await loadAux();
-      setNotice('已加入关注速报并完成首次检查');
+      reloadFeed();
+      const first = await request('watchlist.refresh', { watch_id: saved.id });
+      reloadFeed();
+      setNotice(first.errors.length ? '已保存关注，暂未取得新动态。' : '已添加关注，新增 ' + first.added + ' 条动态。');
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -485,8 +513,9 @@ export function DailyReportPanel({
     setError('');
     try {
       const res = await request('watchlist.refresh', {});
-      await loadAux();
-      setNotice(`已检查 ${res.refreshed} 项关注，新增 ${res.added} 条动态`);
+      reloadFeed();
+      setNotice('已检查 ' + res.refreshed + ' 项关注，新增 ' + res.added + ' 条动态。' +
+        (res.errors.length ? res.errors.length + ' 项暂时无法访问。' : ''));
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -499,12 +528,12 @@ export function DailyReportPanel({
     try {
       await request('knowledge.archive', {
         card_id: card.id,
-        title: card.title,
-        summary: card.summary || card.title,
+        title: [...card.title].slice(0, 120).join(''),
+        summary: [...(card.summary || card.title)].slice(0, 1600).join(''),
         url: card.url || undefined,
         source_label: card.watch_title || card.source_label || undefined,
       });
-      setFeedCards(list => list.map(c => (c.id === card.id ? { ...c, status: 'saved' } : c)));
+      reloadFeed();
       setNotice(`已存入知识库：「${card.title}」`);
     } catch (err) {
       setError(errorText(err));
@@ -516,7 +545,7 @@ export function DailyReportPanel({
   const isViewingToday = Boolean(snapshot && (!currentDay || currentDay === snapshot.today.day));
   const activeStats: DailyJournalDayStats | null = isViewingToday
     ? (snapshot?.today ?? doc?.stats ?? null)
-    : (doc?.stats ?? snapshot?.today ?? null);
+    : (doc?.stats ?? null);
   const displayedKeystrokes = activeStats && (!isViewingToday || (snapshot?.config.enabled && snapshot.config.trackTyping))
     ? (isViewingToday ? Math.max(activeStats.totalKeystrokes, liveTypingCount) : activeStats.totalKeystrokes)
     : 0;
@@ -563,18 +592,18 @@ export function DailyReportPanel({
   }, [activeStats]);
 
   const footprintPager = usePagination(footprintRows, DEFAULT_PAGE_SIZE, currentDay);
-  const feedPager = usePagination(feedCards, DEFAULT_PAGE_SIZE);
+  const feedPager = usePagination(feedScope === 'day' ? feedCards : otherCards, DEFAULT_PAGE_SIZE, currentDay + feedScope);
   const archivePager = usePagination(reports, DEFAULT_PAGE_SIZE);
 
   const topTwoApps = (activeStats?.apps ?? []).filter(a => a.seconds > 0)
     .sort((a,b) => b.seconds - a.seconds).slice(0, 2).map(a => a.name).join(' · ');
 
   return (
-    <section className="editorial-canvas daily-editorial-page" aria-label="今日简报">
+    <section className="editorial-canvas daily-editorial-page" aria-label="今日手账">
       {/* Editorial Date Masthead + Whisper-quiet inline telemetry */}
       <header className="editorial-masthead">
         <div className="editorial-masthead-top">
-          <h1 className="editorial-serif-title">{currentDay ? formatDayHeading(currentDay) : `${companionName} 的今日简报`}</h1>
+          <h1 className="editorial-serif-title">{currentDay ? formatDayHeading(currentDay) : `${companionName} 的今日手账`}</h1>
           <div className="editorial-masthead-actions">
             {allDays.length > 1 && (
               <div className="date-stepper">
@@ -599,14 +628,12 @@ export function DailyReportPanel({
                 </button>
               </div>
             )}
-            <button
-              type="button"
-              className="secondary-btn small"
-              disabled={generating}
-              onClick={() => { void generateNow(snapshot?.today.day); }}
-            >
-              {generating ? '撰写中…' : '刷新报告'}
-            </button>
+            {!isViewingToday && snapshot && <button type="button" className="secondary-btn small"
+              onClick={() => selectDay(snapshot.today.day)}>回到今天</button>}
+            {isViewingToday && doc?.narrativeSource === 'local' && (
+              <button type="button" className="secondary-btn small" disabled={generating}
+                onClick={() => void generateNow(currentDay)}>{generating ? '撰写中…' : '更新手账'}</button>
+            )}
             <button
               type="button"
               className={showSettings ? 'icon-btn active' : 'icon-btn'}
@@ -660,7 +687,7 @@ export function DailyReportPanel({
               />
               <span>
                 <strong>自动记录与日报</strong>
-                <small>空闲 90 秒后暂停。模型可在日报和相关对话中使用活动摘要。</small>
+                <small>空闲 90 秒后暂停记录。每天最多请求一次模型，使用活动统计、脱敏的简报标题和来源。</small>
               </span>
             </label>
             <label className="daily-setting-time">
@@ -722,7 +749,20 @@ export function DailyReportPanel({
         </div>
       )}
 
-      {/* Editorial Markdown Report */}
+      <section className="journal-interests" aria-label="兴趣动态">
+        <div>
+          <h2>{isViewingToday ? '今日兴趣动态' : '当日兴趣动态'}</h2>
+          <button type="button" className="quiet-link" onClick={showInterests}>
+            {watchItems.length ? '管理关注' : '+ 添加关注'}<Icon name="chevron-right" size={14} />
+          </button>
+        </div>
+        {feedCards.length ? feedCards.slice(0, 3).map(card => (
+          <button key={card.id} type="button" className="journal-headline" disabled={watchBusy}
+            onClick={() => card.url ? void feedback(card, 'open') : showInterests()}>
+            <span>{card.title}</span><small>{card.source_label || card.watch_title}</small>
+          </button>
+        )) : <p>{watchItems.length ? '这一天还没有收录新动态。' : '订阅关键词、博客或 GitHub 项目，新动态会和电脑足迹一起写进手账。'}</p>}
+      </section>
       <section className="editorial-paper" aria-label="每日报告正文">
         {doc ? (
           <>
@@ -751,12 +791,13 @@ export function DailyReportPanel({
         ) : (
           <div className="editorial-empty-paper">
             <p className="editorial-empty-title">
-              {snapshot?.config.enabled ? `今日日报将在 ${snapshot.config.reportTime} 自动生成` : '自动记录已暂停'}
+              {!snapshot ? '正在读取手账…' : !isViewingToday ? '这一天还没有日报' : snapshot.config.enabled ? `今日日报将在 ${snapshot.config.reportTime} 自动生成` : '自动记录已暂停'}
             </p>
-            <button type="button" className="primary small" disabled={generating} onClick={() => { void generateNow(snapshot?.today.day); }}>
+            {isViewingToday && <button type="button" className="primary small" disabled={generating} onClick={() => { void generateNow(currentDay); }}>
               <Icon name="sparkles" size={14} />
               <span>{generating ? '撰写中…' : '生成今日日报'}</span>
-            </button>
+            </button>}
+            {isViewingToday && <small>每天最多调用一次模型。手动生成后，定时任务会沿用这份总结。</small>}
           </div>
         )}
 
@@ -789,7 +830,7 @@ export function DailyReportPanel({
       </section>
 
       {/* Quiet Bottom Tabs: Footprint | Watchlist | Archive (ALL paginated 10/page) */}
-      <section className="hairline-section">
+      <section className="hairline-section" ref={watchlistSection}>
         <div className="editorial-subtabs">
           <div className="editorial-subtab-list" role="tablist">
             <button
@@ -799,7 +840,7 @@ export function DailyReportPanel({
               className={bottomTab === 'footprint' ? 'quiet-tab active' : 'quiet-tab'}
               onClick={() => setBottomTab('footprint')}
             >
-              今日足迹（{footprintRows.length}）
+              {isViewingToday ? '今日' : '当日'}足迹（{footprintRows.length}）
             </button>
             <button
               type="button"
@@ -876,7 +917,8 @@ export function DailyReportPanel({
               />
             </>
           ) : (
-            <p className="quiet-inline">正在后台静默记录，使用其他软件或浏览器后会在这里呈现。</p>
+            <p className="quiet-inline">{!isViewingToday ? '这一天没有足迹记录。' : snapshot?.config.enabled
+              ? '在其他应用或浏览器中活动后，足迹会显示在这里。' : '自动记录已暂停。'}</p>
           )
         )}
 
@@ -893,7 +935,7 @@ export function DailyReportPanel({
                 <div className="fields">
                   <label>
                     <span>关注主题</span>
-                    <input required value={watchTitle} onChange={e => setWatchTitle(e.target.value)} placeholder="例如：OpenAI 动态 / GitHub 发布" />
+                    <input required maxLength={80} value={watchTitle} onChange={e => setWatchTitle(e.target.value)} placeholder="例如：OpenAI 动态 / GitHub 发布" />
                   </label>
                   <label>
                     <span>信息源类型</span>
@@ -901,11 +943,12 @@ export function DailyReportPanel({
                       <option value="rss_atom">RSS / Atom</option>
                       <option value="web_search">公开检索</option>
                       <option value="github_releases">GitHub 发布</option>
+                      <option value="media_lens_profile">媒体透镜</option>
                     </select>
                   </label>
                   <label className="field-wide">
                     <span>订阅链接 / 关键词 / 仓库名</span>
-                    <input required value={watchTarget} onChange={e => setWatchTarget(e.target.value)} placeholder="https://... 或 owner/repo" />
+                    <input required maxLength={512} value={watchTarget} onChange={e => setWatchTarget(e.target.value)} placeholder="https://... 或 owner/repo" />
                   </label>
                 </div>
                 <div className="actions">
@@ -924,7 +967,7 @@ export function DailyReportPanel({
                       type="button"
                       aria-label={`移除 ${w.title}`}
                       onClick={() => {
-                        void request('watchlist.delete', { watch_id: w.id }).then(() => loadAux()).catch(e => setError(errorText(e)));
+                        void request('watchlist.delete', { watch_id: w.id }).then(reloadFeed).catch(e => setError(errorText(e)));
                       }}
                     >
                       ×
@@ -934,7 +977,27 @@ export function DailyReportPanel({
               </div>
             )}
 
-            {feedCards.length > 0 ? (
+            <div className="feed-filters">
+              {(['day', 'all', 'saved'] as const).map(mode => <button type="button" key={mode} aria-pressed={feedScope === mode}
+                onClick={() => { if (mode !== feedScope) { setOtherCards([]); setFeedScope(mode); } }}>
+                {{ day: '当日收录', all: '近期动态', saved: '已收藏' }[mode]}
+              </button>)}
+            </div>
+            {feedPrefs.sources.length > 0 && (
+              <details className="feed-preferences">
+                <summary>来源偏好</summary>
+                {feedPrefs.sources.map(source => (
+                  <div key={source.key}>
+                    <span>{source.label} · 收藏 {source.saves} · 减少推荐 {source.dismissals}
+                      {(source.muted_until ?? 0) > Date.now() / 1000 && ' · 暂停推荐'}</span>
+                    <button type="button" onClick={() => {
+                      void request('briefing.preferences.reset', { key: source.key }).then(reloadFeed).catch(e => setError(errorText(e)));
+                    }}>恢复默认</button>
+                  </div>
+                ))}
+              </details>
+            )}
+            {feedPager.total > 0 ? (
               <>
                 <div className="hairline-list">
                   {feedPager.pageItems.map(card => (
@@ -943,9 +1006,8 @@ export function DailyReportPanel({
                         <button
                           type="button"
                           className="feed-title-link"
-                          onClick={() => {
-                            if (card.url) void window.lobuddy?.openExternal(card.url).catch(() => undefined);
-                          }}
+                          disabled={watchBusy || !card.url}
+                          onClick={() => void feedback(card, 'open')}
                         >
                           {card.title}
                         </button>
@@ -954,14 +1016,16 @@ export function DailyReportPanel({
                           {card.summary ? ` · ${card.summary}` : ''}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        className="quiet-link"
-                        disabled={watchBusy}
-                        onClick={() => { void archiveFeedCard(card); }}
-                      >
-                        {card.status === 'saved' ? '已存知识库' : '存知识库'}
-                      </button>
+                      <div className="feed-actions">
+                        <button type="button" className="quiet-link" disabled={watchBusy}
+                          onClick={() => void feedback(card, card.status === 'saved' ? 'unread' : 'save')}>
+                          {card.status === 'saved' ? '取消收藏' : '收藏'}
+                        </button>
+                        <button type="button" className="quiet-link" disabled={watchBusy}
+                          onClick={() => void feedback(card, 'dismiss')}>减少推荐</button>
+                        <button type="button" className="quiet-link" disabled={watchBusy}
+                          onClick={() => void archiveFeedCard(card)}>存知识库</button>
+                      </div>
                     </article>
                   ))}
                 </div>
@@ -974,7 +1038,7 @@ export function DailyReportPanel({
                 />
               </>
             ) : (
-              <p className="quiet-inline">暂无关注速报动态，点右上角「+ 添加关注」订阅你关心的博客、项目或关键词。</p>
+              <p className="quiet-inline">{feedScope === 'saved' ? '还没有收藏。' : '暂无动态。可添加关注或刷新动态。'}</p>
             )}
           </div>
         )}

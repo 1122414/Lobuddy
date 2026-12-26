@@ -16,7 +16,11 @@ for (const item of progress.tests) {
   assert.ok(!reviewed.has(item.source), `Duplicate disposition: ${item.source}`);
   reviewed.add(item.source);
   assert.ok(['ported', 'retired'].includes(item.status), `Unsupported disposition: ${item.source}`);
-  assert.match(item.stage, /^T(?:[0-9]|10)$/);
+  if (item.stage === 'P1') {
+    assert.equal(item.status, 'retired');
+    assert.match(item.source, /^tests\/test_(?:delegations|delegation_recovery|scheduling)\.py::/);
+    assert.match(item.replacement, /packages\/service\/src\/delegation-retirement\.test\.ts:/);
+  } else assert.match(item.stage, /^T(?:[0-9]|10)$/);
   assert.ok(typeof item.replacement === 'string' && item.replacement.trim(), `Missing replacement: ${item.source}`);
   if (item.status === 'retired') assert.ok(item.reason?.trim(), `Missing retirement rationale: ${item.source}`);
   const paths = [...item.replacement.matchAll(/(?:packages|desktop|qualification|scripts)\/[\w./-]+\.(?:ts|cts|cjs|mjs)/g)].map(match => match[0]);

@@ -2379,6 +2379,7 @@ button.item .item-body {
 /* ==================== Approval Dialog ==================== */
 
 .approval {
+  margin: auto;
   color: var(--text);
   background: var(--bg-elevated);
   border: 1px solid var(--line-strong);
@@ -3493,7 +3494,9 @@ button.item .item-body {
   pointer-events: none;
 }
 
-.page .memory-toolbar .memory-search input.search-input[type="search"] {
+.memory-vault-toolbar .memory-search input.search-input[type="search"] {
+  width: 100%;
+  min-width: 0;
   padding: 7px 14px 7px 36px;
   border-radius: 999px;
   border-color: var(--line);
@@ -3503,7 +3506,7 @@ button.item .item-body {
   font-size: 13px;
 }
 
-.page .memory-toolbar .memory-search input.search-input[type="search"]:focus {
+.memory-vault-toolbar .memory-search input.search-input[type="search"]:focus {
   border-color: var(--accent);
 }
 
@@ -5356,20 +5359,6 @@ button.item .item-body {
   display: flex;
   flex-direction: column;
   gap: 10px;
-}
-
-.delegation-runs {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 6px;
-}
-
-.delegation-run-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
 }
 
 .hairline-collapse-head {

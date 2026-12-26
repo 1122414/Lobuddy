@@ -1,3 +1,4 @@
+const { openHouse } = require('./isolated-desktop.cjs');
 // Wall-clock desktop + TypeScript soak; synthetic data, microphone stays off.
 const {_electron:electron}=require('playwright');
 const {mkdtempSync,writeFileSync,rmSync,mkdirSync}=require('node:fs');
@@ -23,7 +24,7 @@ function processes(rootPid){
   const bootstrap=join(temporary,'start.cjs');
   writeFileSync(bootstrap,`const {app}=require('electron');app.setPath('userData',${JSON.stringify(join(temporary,'electron'))});app.setAppPath(${JSON.stringify(join(root,'desktop'))});require(${JSON.stringify(join(root,'desktop/dist-electron/desktop/electron/main.js'))});`);
   app=await electron.launch({args:[bootstrap],env:{...process.env,LOBUDDY_DATA_DIR:join(temporary,'data'),LOBUDDY_WORKSPACE:join(temporary,'workspace')}});
-  const page=await app.firstWindow();await page.getByText('服务已连接',{exact:true}).waitFor();
+  const page=await openHouse(app);
   await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().forEach(w=>w.hide()));
   const call=(method,params)=>page.evaluate(([method,params])=>window.lobuddy.request(method,params,crypto.randomUUID()),[method,params]);
   // Isolate persistence/resource checks from paid model traffic.

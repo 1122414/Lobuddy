@@ -95,24 +95,12 @@ export const requestSchemas = {
   "source.correct": models.SourceCorrectSchema,
   "source.move": models.SourceMoveSchema,
   "source.forget": models.SourceChangeSchema,
-  "schedule.get": models.DelegationReferenceSchema,
-  "schedule.resolve": models.ScheduleResolveSchema,
   "runtime.power": models.RuntimePowerSchema,
   "notification.list": models.EmptySchema,
   "jev.status": models.EmptySchema,
   "notification.next": models.EmptySchema,
   "notification.displayed": models.NotificationBatchReferenceSchema,
   "notification.read": models.NotificationReferenceSchema,
-  "delegation.recover": models.RecoveryRequestSchema,
-  "delegation.create": models.DelegationSpecSchema,
-  "delegation.list": models.EmptySchema,
-  "delegation.get": models.DelegationReferenceSchema,
-  "delegation.confirm": models.DelegationConfirmSchema,
-  "delegation.edit": models.DelegationEditSchema,
-  "delegation.pause": models.DelegationChangeSchema,
-  "delegation.resume": models.DelegationChangeSchema,
-  "delegation.cancel": models.DelegationChangeSchema,
-  "delegation.run": models.DelegationChangeSchema,
   "workflow.list": models.EmptySchema,
   "workflow.propose": models.WorkflowProposalSchema,
   "workflow.evaluate": models.WorkflowReferenceSchema,
@@ -197,4 +185,4 @@ export type Method = keyof typeof requestSchemas;
 export type ParametersByMethod = { [M in Method]: z.input<typeof requestSchemas[M]> };
 export type NormalizedParametersByMethod = { [M in Method]: z.output<typeof requestSchemas[M]> };
 export const METHOD_NAMES = Object.keys(requestSchemas) as Method[];
-export const TRANSIENT_METHOD_NAMES: readonly Method[] = ["courtyard.album","growth.character","growth.get","growth.save","growth.list","growth.forget","butler.daily_narrative","journal.revoke","journal.task_support","companion.chatter","profile.onboarding.get","briefing.preferences.get","watchlist.list","briefing.feed.list","activity.review","plugin.media_lens.get","plugin.media_lens.doctor","plugin.mcp.list","plugin.mcp.doctor","config.ui.get","config.changes.list","companionship.visibility","companionship.presented","care.get","care.configure","care.update","discovery.get","discovery.configure","discovery.refresh","companionship.accept","dialogue.get","companionship.source","project.list","project.get","project.selection","source.share","source.import_file","source.list","source.correct","source.move","source.forget","schedule.get","schedule.resolve","notification.list","jev.status","notification.next","notification.displayed","delegation.list","delegation.get","workflow.list","relationship.list","relationship.sources","relationship.policy","learning.get","voice.get","voice.frame","voice.poll","companionship.overview","companionship.topics","companionship.get","companionship.activity","companionship.trigger","companionship.poll","theme.list","theme.from_image","companion.get","image.get","memory.list","history.search","history.summaries","skill.list","skill.get","skill.versions","skill.candidates","service.health","session.list","session.history","task.list","task.get","task.outcome","approval.list","pet.get","progress.get","settings.get","focus.get"];
+export const TRANSIENT_METHOD_NAMES: readonly Method[] = ["courtyard.album","growth.character","growth.get","growth.save","growth.list","growth.forget","butler.daily_narrative","journal.revoke","journal.task_support","companion.chatter","profile.onboarding.get","briefing.preferences.get","watchlist.list","briefing.feed.list","activity.review","plugin.media_lens.get","plugin.media_lens.doctor","plugin.mcp.list","plugin.mcp.doctor","config.ui.get","config.changes.list","companionship.visibility","companionship.presented","care.get","care.configure","care.update","discovery.get","discovery.configure","discovery.refresh","companionship.accept","dialogue.get","companionship.source","project.list","project.get","project.selection","source.share","source.import_file","source.list","source.correct","source.move","source.forget","notification.list","jev.status","notification.next","notification.displayed","workflow.list","relationship.list","relationship.sources","relationship.policy","learning.get","voice.get","voice.frame","voice.poll","companionship.overview","companionship.topics","companionship.get","companionship.activity","companionship.trigger","companionship.poll","theme.list","theme.from_image","companion.get","image.get","memory.list","history.search","history.summaries","skill.list","skill.get","skill.versions","skill.candidates","service.health","session.list","session.history","task.list","task.get","task.outcome","approval.list","pet.get","progress.get","settings.get","focus.get"];

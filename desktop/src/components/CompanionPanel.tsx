@@ -200,7 +200,7 @@ export function CompanionPanel() {
             <h3>{uiPrefs.skadiMode === 'classic' ? selectedTheme.name : '浊蒂三时空'}</h3>
             {uiPrefs.skadiMode !== 'classic' ? (
               <>
-                <p className="quiet">当前为 Personal OS 原画皮肤。调低「背景透明度」可让背景变淡、文字更清晰；点选下方纯色主题可切回经典外观。</p>
+                <p className="quiet">在侧栏切换三种时空，或点选下方风景回到经典外观。</p>
                 <label className="room-adjust" style={{ marginTop: 8 }}>
                   <Layers size={15}/>背景透明度
                   <RoomSlider aria-label="背景透明度" min={0} max={1} step="0.01" value={uiPrefs.skadiBgOpacity}
@@ -369,9 +369,16 @@ export function CompanionPanel() {
                 <button type="button" disabled={busy} onClick={()=>void requestKeyDetailAccess()}>开启实时键位显示</button>}
               <small>键位只用于动画，不保存。</small>
             </div>}
+            {typingStatus && (draft.typing_companion_enabled ?? true) && (
+              <ol className="keyboard-tiers" aria-label="五档键盘">
+                {Object.values(TYPING_TIER_LABELS).map((name, tier) => (
+                  <li key={name} aria-current={typingStatus.tier === tier ? 'step' : undefined}>{name}</li>
+                ))}
+              </ol>
+            )}
             <div className="room-extras">
               <button type="button" onClick={()=>void window.lobuddy?.windowAction('pet')}><Icon name="monitor" size={16}/>显示桌宠</button>
-              <button type="button" onClick={()=>void window.lobuddy?.windowAction('chat')}><Icon name="quick" size={16}/>打开快速聊天</button>
+              <button type="button" onClick={()=>void window.lobuddy?.windowAction('chat')}><Icon name="quick" size={16}/>打开指令胶囊</button>
             </div>
           </section>
           <details className="room-extra">
@@ -447,7 +454,7 @@ export function CompanionPanel() {
             <dl className="shortcut-list">
               {Object.entries(status?.shortcuts || {}).map(([key, registered]) => (
                 <div key={key}>
-                  <dd>{key.endsWith('Space') ? '快速聊天' : key.endsWith('L') ? '管理窗口' : '开始 / 暂停专注'} · {registered ? '已启用' : '被占用，可使用托盘'}</dd>
+                  <dd>{key.endsWith('Space') ? '指令与语音' : key.endsWith('L') ? '今日手账' : '开始 / 暂停专注'} · {registered ? '已启用' : '被占用，可使用托盘'}</dd>
                   <dt>{key.replace('CommandOrControl', '⌘ / Ctrl').replaceAll('+', ' + ')}</dt>
                 </div>
               ))}

@@ -112,7 +112,7 @@ module.exports = async function checkPastimes({app,page,preview,surface,restart}
     await pet.emulateMedia({reducedMotion:'no-preference'});
     await phase('read');
     stage='toggle';
-    await page.getByRole('button',{name:'桌宠与专注',exact:true}).click();
+    await page.getByRole('button',{name:'桌宠与感官',exact:true}).click();
     const choice=page.getByRole('checkbox',{name:'空闲时做自己的小事'});
     await choice.uncheck();
     await phase('');

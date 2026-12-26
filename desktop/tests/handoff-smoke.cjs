@@ -4,7 +4,7 @@ const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { tmpdir } = require('node:os');
 const { DatabaseSync } = require('node:sqlite');
-const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
+const { isolatedDesktopArgs, openHouse } = require('./isolated-desktop.cjs');
 const { waitFor } = require('./wait-for.cjs');
 
 (async () => {
@@ -44,11 +44,11 @@ const { waitFor } = require('./wait-for.cjs');
       DELETE FROM ts_migration WHERE id<>'001-ts-storage'; PRAGMA user_version=3`); old.close();
     const env = { ...process.env, LOBUDDY_DATA_DIR: data, LOBUDDY_WORKSPACE: workspace };
     const launch = () => electron.launch({ args: isolatedDesktopArgs(root), env });
-    app = await launch(); let page = await app.firstWindow(); page.setDefaultTimeout(25000);
-    await page.getByText('服务已连接', { exact: true }).waitFor();
+    app = await launch(); let page = await openHouse(app); page.setDefaultTimeout(25000);
     const call = (method, params = {}) => page.evaluate(([method,params]) => window.lobuddy.request(method,params,crypto.randomUUID()),[method,params]);
     assert.equal((await call('service.health')).model_configured, true, 'real model must be configured');
-    await page.getByRole('button', { name: '陪伴', exact: true }).click();
+    await page.getByRole('button', { name: '桌宠与感官', exact: true }).click();
+    await page.getByRole('tab', { name: '桌面感知与陪伴' }).click();
     await page.evaluate(() => localStorage.setItem('lobuddy-session','other-session'));
     const pet = app.windows().find(window => window.url().includes('surface=pet')); assert.ok(pet);
     await pet.locator('.bubble-content').filter({ hasText: '星桥项目' }).waitFor({ timeout: 50000 });
@@ -86,8 +86,7 @@ const { waitFor } = require('./wait-for.cjs');
       report.rounds.push({ input, output: state.output_text, sentences, concise });
     }
     report.checks.push('three-real-model-short-followups');
-    await app.close(); app = await launch(); page = await app.firstWindow();
-    await page.getByText('服务已连接', { exact: true }).waitFor();
+    await app.close(); app = await launch(); page = await openHouse(app);
     const reopenedPet = app.windows().find(window => window.url().includes('surface=pet'));
     const persisted = await reopenedPet.evaluate(id => window.lobuddy.request('companionship.accept',{ notice_id: id },crypto.randomUUID()),notice.notice_id);
     assert.equal(persisted.session_id,sessionId);

@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { NotificationViewSchema, NotificationBatchSchema, JevDecisionSchema, type NotificationView } from '@lobuddy/contracts';
 import { Store } from './database.js';
 import { parseStoredJson } from './json.js';
+// Historical reminders and delegated results are archival. Never lease, revise or send them to Jev.
+const liveNotice = "coalesce(json_extract(body,'$.delegation_id'),'')='' AND json_extract(body,'$.reason')<>'reminder'";
 export class NotificationRepository {
   valid: (value: NotificationView) => boolean = () => true;
   eligible: (value: NotificationView) => boolean = () => true;
@@ -24,20 +26,20 @@ export class NotificationRepository {
     }
   }
   list(): NotificationView[] {
-    return this.store.connection.prepare('SELECT body FROM notification ORDER BY rowid DESC LIMIT 500').all().map(row => this.decode(row.body));
+    return this.store.connection.prepare(`SELECT body FROM notification WHERE ${liveNotice} ORDER BY rowid DESC LIMIT 500`).all().map(row => this.decode(row.body));
   }
   get(id: string): NotificationView | undefined {
-    const row = this.store.connection.prepare('SELECT body FROM notification WHERE id=?').get(id); return row ? this.decode(row.body) : undefined;
+    const row = this.store.connection.prepare(`SELECT body FROM notification WHERE id=? AND ${liveNotice}`).get(id); return row ? this.decode(row.body) : undefined;
   }
   pending(): NotificationView[] {
-    return this.store.connection.prepare(`SELECT body FROM notification WHERE json_extract(body,'$.status')='pending' OR
-      (json_extract(body,'$.status')='leased' AND json_extract(body,'$.lease_until')<=?) ORDER BY rowid`).all(this.clock()).map(row => this.decode(row.body));
+    return this.store.connection.prepare(`SELECT body FROM notification WHERE ${liveNotice} AND (json_extract(body,'$.status')='pending' OR
+      (json_extract(body,'$.status')='leased' AND json_extract(body,'$.lease_until')<=?)) ORDER BY rowid`).all(this.clock()).map(row => this.decode(row.body));
   }
   next(quiet: boolean) {
     if (quiet) return null; const now = this.clock();
     return this.store.transaction(() => {
       const pending: NotificationView[] = [];
-      for (const row of this.store.connection.prepare('SELECT body FROM notification ORDER BY rowid').all()) {
+      for (const row of this.store.connection.prepare(`SELECT body FROM notification WHERE ${liveNotice} ORDER BY rowid`).all()) {
         const value = this.decode(row.body); if (!this.valid(value)) continue;
         if (value.status === 'leased' && value.lease_until > now) return null;
         if ((value.status === 'pending' || value.status === 'leased' && value.lease_until <= now) && this.eligible(value)) pending.push(value);
@@ -47,7 +49,7 @@ export class NotificationRepository {
         value.status = 'leased'; value.batch_id = batch; value.lease_until = now + 15; this.update(value);
       }
       return NotificationBatchSchema.parse({ batch_id: batch,count: pending.length,expires_at: now + 15,
-        text: pending.length === 1 ? pending[0]!.text : `有 ${pending.length} 条提醒或任务结果，想看时打开通知收件箱就好。` });
+        text: pending.length === 1 ? pending[0]!.text : `有 ${pending.length} 条任务结果，想看时打开通知收件箱就好。` });
     });
   }
   private update(value: NotificationView): void { this.store.run('UPDATE notification SET body=? WHERE id=?',JSON.stringify(value),value.id); }
@@ -55,7 +57,7 @@ export class NotificationRepository {
     if (quiet) return false;
     return this.store.transaction(() => {
       let changed = false;
-      for (const row of this.store.connection.prepare('SELECT body FROM notification').all()) {
+      for (const row of this.store.connection.prepare(`SELECT body FROM notification WHERE ${liveNotice}`).all()) {
         const value = this.decode(row.body); if (value.batch_id !== batch || !this.valid(value) || !this.eligible(value)) continue;
         if (['delivered','read'].includes(value.status)) changed = true;
         if (value.status === 'leased' && value.lease_until > this.clock()) {
@@ -70,14 +72,6 @@ export class NotificationRepository {
       const value = this.get(id); if (!value) throw Error('通知不存在');
       if (['missed','cancelled'].includes(value.status)) return value;
       value.status = 'read'; value.delivered_at ||= this.clock(); value.read_at ||= this.clock(); this.update(value); return value;
-    });
-  }
-  cancelFor(id: string): void {
-    this.store.transaction(() => {
-      for (const row of this.store.connection.prepare('SELECT body FROM notification').all()) {
-        const value = this.decode(row.body);
-        if (value.delegation_id === id && ['pending','leased'].includes(value.status)) { value.status = 'cancelled'; this.update(value); }
-      }
     });
   }
 }

@@ -12,7 +12,7 @@ import { Approvals } from '../tasks/approvals.js';
 import { forbidsCommandExecution } from '@lobuddy/domain';
 type KnowledgeRequest = Extract<ToolRequest, { name: 'lobuddy_session_search' | 'lobuddy_skill_read' | 'lobuddy_memory_propose' | 'lobuddy_knowledge_archive' }>;
 type ConfigureRequest = Extract<ToolRequest, { name: 'lobuddy_settings_read' | 'lobuddy_configure' }>;
-type ButlerRequest = Extract<ToolRequest, { name: 'lobuddy_watchlist_manage' | 'lobuddy_activity_review' | 'lobuddy_media_inspect' | 'lobuddy_delegation_manage' | 'lobuddy_mcp_call' | 'lobuddy_self_evolve' }>;
+type ButlerRequest = Extract<ToolRequest, { name: 'lobuddy_watchlist_manage' | 'lobuddy_activity_review' | 'lobuddy_media_inspect' | 'lobuddy_mcp_call' | 'lobuddy_self_evolve' }>;
 export type KnowledgeTools = (request: KnowledgeRequest, state: TurnState, signal: AbortSignal, active: () => boolean) => Promise<string>;
 export type ConfigureTools = (
   request: ConfigureRequest,
@@ -128,7 +128,6 @@ export class GovernedTools {
       case 'lobuddy_watchlist_manage':
       case 'lobuddy_activity_review':
       case 'lobuddy_media_inspect':
-      case 'lobuddy_delegation_manage':
       case 'lobuddy_mcp_call':
       case 'lobuddy_self_evolve':
         if (!this.butler) throw Error('管家工具尚未连接');

@@ -1,6 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetDockState, PetPresenceState, PetRoamState, PetStageCue, PetTypingState, RestReminderEvent } from '../../shared/desktop-api';
-import type { CourtyardView } from '../../shared/courtyard';
+import type { AppUpdateState, ComputerUseConfig, ComputerUseLiveState, DailyJournalConfig, DailyReportEntry, DesktopAPI, PetDockState, PetPresenceState, PetRoamState, PetStageCue, PetTypingState, RestReminderEvent, RoomTarget } from '../../shared/desktop-api';
 import type { ServiceEvent } from '../../shared/desktop-protocol';
 
 // The first open can arrive before React mounts, including after a reload.
@@ -9,6 +8,13 @@ const quickListeners = new Set<(compact: boolean) => void>();
 ipcRenderer.on('quick:open', (_event, compact: boolean) => {
   compactQuick = compact;
   quickListeners.forEach(listener => listener(compact));
+});
+
+let pendingRoom: RoomTarget | undefined;
+const roomListeners = new Set<(target: RoomTarget) => void>();
+ipcRenderer.on('room:open', (_event, target: RoomTarget) => {
+  if (!roomListeners.size) pendingRoom = target;
+  roomListeners.forEach(listener => listener(target));
 });
 
 let currentStage:PetStageCue|undefined;
@@ -30,13 +36,20 @@ const api: DesktopAPI = {
     return () => { quickListeners.delete(listener); };
   },
   fitQuick: layout => ipcRenderer.invoke('quick:fit', layout),
-  courtyard: command=>ipcRenderer.invoke('courtyard:command',command),
-  onCourtyard: listener=>{
-    const handler = (_event:Electron.IpcRendererEvent, view:CourtyardView)=>listener(view);
-    ipcRenderer.on('courtyard:changed',handler);
-    return ()=>{ ipcRenderer.removeListener('courtyard:changed',handler); };
+  openRoom: target => ipcRenderer.invoke('room:open', target),
+  onRoomOpen: listener => {
+    roomListeners.add(listener);
+    if (pendingRoom) {
+      listener(pendingRoom);
+      pendingRoom = undefined;
+    }
+    return () => { roomListeners.delete(listener); };
   },
-  onVoiceStop: listener => { ipcRenderer.on('voice:stop', listener); return () => { ipcRenderer.removeListener('voice:stop', listener); }; },
+  onVoiceStop: listener => {
+    const handler = () => listener();
+    ipcRenderer.on('voice:stop', handler);
+    return () => { ipcRenderer.removeListener('voice:stop', handler); };
+  },
   onPetPresence: listener => {
     const handler = (_event: Electron.IpcRendererEvent, state: PetPresenceState) => listener(state);
     ipcRenderer.on('pet:presence', handler);

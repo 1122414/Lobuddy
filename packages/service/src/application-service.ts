@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { mkdirSync, lstatSync } from 'node:fs';
 import { guideTargets } from '@lobuddy/domain';
-import { ServiceConnectSchema, type ServiceEvent } from '@lobuddy/contracts';
+import { localTimestamp, ServiceConnectSchema, type ServiceEvent } from '@lobuddy/contracts';
 import { createStorageService } from './storage-service.js';
 import { TaskCoordinator } from './tasks/coordinator.js';
 import { ImageStore } from './tools/images.js';
@@ -14,8 +14,6 @@ import { createCompanionServices } from './companion-service.js';
 import { LocalScheduler } from './companion/scheduler.js';
 import { openDeskLink } from './companion/desk-link.js';
 import { hasHeadroom, magpieEndpoint } from './companion/desk-budget.js';
-import { resolveWallTime } from '@lobuddy/domain';
-import { DelegationRecovery } from './tasks/recovery.js';
 import { VoiceService } from './voice/service.js';
 import type { SpeechDriver } from '@lobuddy/speech';
 import { TurnSendSchema } from '@lobuddy/contracts';
@@ -28,8 +26,7 @@ import { ExternalMcpService } from './butler/mcp-plugins.js';
 import { WatchlistService } from './butler/watchlist.js';
 import { BriefingDelivery } from './butler/briefing-delivery.js';
 import { ActivityReviewService } from './butler/activity-review.js';
-import { DailyNarrativeService } from './butler/daily-narrative.js';
-import { DelegationToolService } from './butler/delegation-tool.js';
+import { DailyNarrativeService, journalHeadline } from './butler/daily-narrative.js';
 import type { ComputerUseDriver } from './tools/computer-use.js';
 
 export async function createApplicationService(input: unknown, publish: (event: ServiceEvent) => void,
@@ -50,7 +47,6 @@ export async function createApplicationService(input: unknown, publish: (event: 
     const configured = Boolean(engine || engineFactory);
     const knowledge = new KnowledgeService(storage.store, () => storage.settings.effective());
     let configTool: ConfigToolService | undefined;
-    let delegationTool: DelegationToolService | undefined;
     const mediaLens = new AgentMediaLensService(storage.store);
     const mcpPlugins = new ExternalMcpService(storage.store);
     const pricing = new PricingService(storage.store);
@@ -62,10 +58,14 @@ export async function createApplicationService(input: unknown, publish: (event: 
       onChanged: scope => configTool?.emitChanged(scope),
     });
     const activityReview = new ActivityReviewService(storage.store);
+    const reportSecrets = [engine?.apiKey ?? '', ...Object.values(options.credentials ?? {})];
     const dailyNarrative = new DailyNarrativeService({
       store: storage.store,
       analyze: (prompt, signal) => coordinator.analyze(prompt, signal, 1024, 'off', true, 'daily_report'),
-      canRunAi: () => configured && !coordinator.busy && !Boolean(voice?.active),
+      // Backfilling old days must never spend another model request today.
+      canRunAi: day => day === localTimestamp().slice(0, 10) && configured && !coordinator.busy && !voice?.active,
+      cards: day => watchlist.listCards('', 'all', 100, day),
+      secrets: () => reportSecrets,
     });
     const searchCredentials = () => ({
       bocha_api_key: options.credentials?.bocha_api_key,
@@ -88,12 +88,8 @@ export async function createApplicationService(input: unknown, publish: (event: 
         if (request.name === 'lobuddy_settings_read') return configTool.readSettings(request.arguments);
         return configTool.configure(request.arguments, state, approve, active, signal);
       },
-      butler: async (request, state, approve, signal, active) => {
+      butler: async (request, _state, approve, signal, active) => {
         if (signal.aborted || !active()) throw Error('管家工具已取消');
-        if (request.name === 'lobuddy_delegation_manage') {
-          if (!delegationTool) throw Error('委托管理工具尚未连接');
-          return delegationTool.handle(request.arguments, state, approve, signal, active);
-        }
         if (request.name === 'lobuddy_activity_review') {
           return JSON.stringify(activityReview.review(request.arguments));
         }
@@ -136,9 +132,9 @@ export async function createApplicationService(input: unknown, publish: (event: 
         return new DshRuntime({ ...engine, home: join(options.storage!.data, 'dsh'), workspace: options.storage!.workspace });
       }) });
     companion = await createCompanionServices(storage.store, () => storage.settings.effective(), images, knowledge, coordinator, options.storage.data,
-      id => scheduler?.repo.event('focus-' + id,'focus_finished'), () => Boolean(voice?.active), () => configured);
+      () => Boolean(voice?.active), () => configured);
     const companionship = companion;
-    const schedule = scheduler = new LocalScheduler(coordinator,companionship,() => storage.settings.effective(),() => ({
+    const schedule = scheduler = new LocalScheduler(storage.store,coordinator,companionship,() => storage.settings.effective(),() => ({
       key: options.credentials?.typesafe_api_key ?? '',secrets: [engine?.apiKey ?? '',...Object.values(options.credentials ?? {})],
     }));
     configTool = new ConfigToolService({
@@ -170,10 +166,6 @@ export async function createApplicationService(input: unknown, publish: (event: 
     companionship.companionship.onBriefingPresented = notice => briefingDelivery.markPresented(companionship.companionship, notice);
     companionship.companionship.onBriefingFeedback = (notice, action) => briefingDelivery.handleFeedback(notice, action);
     companionship.handoffs.briefingContext = noticeId => briefingDelivery.contextForNotice(noticeId);
-    const delegations = schedule.delegations;
-    delegationTool = new DelegationToolService(delegations, {
-      onChanged: scope => configService.emitChanged(scope),
-    });
     const speech = voice = new VoiceService(storage.store,speechDriver,() => options.credentials?.fish_api_key ?? '',{
       prepare: async () => { await companionship.learning.activity(); await coordinator.prepare(); },
       submit: async (session,text,id) => { await companionship.learning.activity(); return coordinator.submit(id,TurnSendSchema.parse({ session_id: session,text })); },
@@ -185,7 +177,6 @@ export async function createApplicationService(input: unknown, publish: (event: 
       watchlist.power(suspended);
       mcpPlugins.power(suspended);
     };
-    const recovery = new DelegationRecovery(coordinator,() => storage.settings.effective());
     const handlers: Handlers = { ...storage.handlers, ...companionship.handlers,
       'voice.get': () => speech.view(), 'voice.configure': p => speech.configure(p), 'voice.download': () => speech.download(),
       'voice.start': p => {
@@ -195,25 +186,11 @@ export async function createApplicationService(input: unknown, publish: (event: 
       },
       'voice.stop': () => speech.stop(), 'voice.mute': p => speech.mute(p.voice_id,p.muted),
       'voice.frame': p => speech.frame(p), 'voice.poll': p => speech.poll(p),
-      'schedule.get': p => schedule.repo.view(p.delegation_id),
-      'schedule.resolve': p => ({ at: resolveWallTime(p.local,p.timezone) }),
       'runtime.power': async p => { await schedule.power(p.suspended); return { accepted: true }; },
       'notification.list': () => schedule.notifications.list().map(item => ({...item,decision:schedule.decisions.repo.get(item.id) ?? null})), 'jev.status': () => schedule.decisions.view(),
       'notification.next': () => { schedule.decisions.poll(); return schedule.notifications.next(schedule.quiet()); },
-      'notification.displayed': p => { const accepted = schedule.notifications.displayed(p.batch_id,schedule.quiet()); schedule.repo.completeDeliveries(); return { accepted }; },
-      'notification.read': p => { const result = schedule.notifications.read(p.notification_id); schedule.repo.completeDeliveries(); return result; },
-      'delegation.list': () => delegations.repo.list(), 'delegation.get': p => delegations.detail(p.delegation_id),
-      'delegation.create': (p,c) => { if (p.project_id) companionship.projects.scope(p.project_id,''); return delegations.repo.create(c.requestId,p); },
-      'delegation.confirm': (p,c) => delegations.change(c.requestId,'confirm',p),
-      'delegation.edit': (p,c) => delegations.change(c.requestId,'edit',p),
-      'delegation.pause': (p,c) => delegations.change(c.requestId,'pause',p),
-      'delegation.resume': (p,c) => delegations.change(c.requestId,'resume',p),
-      'delegation.cancel': (p,c) => delegations.change(c.requestId,'cancel',p),
-      'delegation.run': async (p,c) => { if (schedule.suspended) throw new RpcFault('unavailable'); await companionship.learning.activity(); return delegations.run(c.requestId,p); },
-      'delegation.recover': async p => {
-        if (schedule.suspended) throw new RpcFault('unavailable'); await companionship.learning.activity();
-        recovery.recover(p); return delegations.detail(p.delegation_id);
-      },
+      'notification.displayed': p => ({ accepted: schedule.notifications.displayed(p.batch_id,schedule.quiet()) }),
+      'notification.read': p => schedule.notifications.read(p.notification_id),
       'settings.patch': async params => {
         await companionship.learning.activity(); await schedule.decisions.stop();
         const result = storage.settings.patch(params); knowledge.bootstrap();
@@ -239,7 +216,16 @@ export async function createApplicationService(input: unknown, publish: (event: 
         await companionship.learning.activity();
         return watchlist.refresh(p.watch_id, c.signal);
       },
-      'briefing.feed.list': p => watchlist.listCards(p.watch_id, p.status, p.limit),
+      'briefing.feed.list': p => {
+        const cards = watchlist.listCards(p.watch_id, p.status, p.limit, p.day);
+        if (!p.day) return cards;
+        // Apply the same screen to the default journal. Full local cards remain
+        // accessible from the explicit feed, with the existing feedback controls.
+        return cards.flatMap(card => {
+          const headline = journalHeadline(card, reportSecrets);
+          return headline ? [{ ...card, title: headline.title, source_label: headline.source }] : [];
+        });
+      },
       'briefing.feed.feedback': p => watchlist.feedback(p.card_id, p.action),
       'knowledge.archive': p => {
         const archived = knowledge.archiveKnowledge(p);
@@ -321,11 +307,6 @@ export async function createApplicationService(input: unknown, publish: (event: 
       'approval.resolve': params => ({ accepted: coordinator.approvals.resolve(params.approval_id, params.approved) }),
       'progress.get': () => coordinator.ledger.summary(),
       'image.import': params => images.importFile(params.path), 'image.get': params => images.get(params.image_id),
-    };
-    const companionTrigger = handlers['companionship.trigger']!;
-    handlers['companionship.trigger'] = async (p,c) => {
-      const result = await companionTrigger(p,c);
-      if (p.event === 'app_returned') schedule.repo.event('returned-' + c.requestId,'app_returned'); return result;
     };
     const companionPoll = handlers['companionship.poll']!;
     handlers['companionship.poll'] = async (p, c) => {

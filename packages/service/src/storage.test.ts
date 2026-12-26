@@ -237,7 +237,7 @@ test('old IDs, source data, fingerprints, budgets and backups survive an idempot
       assert.equal(store.connection.prepare('SELECT fingerprint FROM delegation_request').get()!.fingerprint, 'exact-python-fingerprint');
       assert.equal(store.connection.prepare('SELECT calls FROM learning_budget').get()!.calls, 29);
       assert.equal(JSON.parse(String(store.connection.prepare('SELECT state_json FROM service_turn').get()!.state_json)).status, 'interrupted');
-      assert.equal(JSON.parse(String(store.connection.prepare('SELECT body FROM delegation').get()!.body)).status, 'needs_review');
+      assert.equal(JSON.parse(String(store.connection.prepare('SELECT body FROM delegation').get()!.body)).status, 'waiting_user');
       assert.equal(JSON.parse(String(store.connection.prepare('SELECT body FROM delegation_revision').get()!.body)).status, 'waiting_user');
       assert.equal(store.connection.prepare('SELECT content FROM skill_record').get()!.content, '# retained');
       assert.ok(String(store.connection.prepare('SELECT path FROM skill_record').get()!.path).startsWith(target));

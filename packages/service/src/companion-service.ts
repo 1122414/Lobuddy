@@ -28,7 +28,7 @@ import { JournalMemory } from './knowledge/journal.js';
 import { learnSkill } from './knowledge/skill-learning.js';
 
 export async function createCompanionServices(store: Store, settings: () => RuntimeSettings, images: ImageStore,
-  knowledge: KnowledgeService, tasks: TaskCoordinator, dataDir:string, focusFinished: (id: string) => void = () => {}, voiceActive: () => boolean = () => false, modelConfigured?: () => boolean) {
+  knowledge: KnowledgeService, tasks: TaskCoordinator, dataDir:string, voiceActive: () => boolean = () => false, modelConfigured?: () => boolean) {
   const lifetime = new AbortController(), companionship = new Companionship(store);
   const projects = new ProjectService(store,knowledge.relationship,lifetime.signal);
   const learning = new LearningService(store,() => tasks.busy || voiceActive());
@@ -129,7 +129,6 @@ export async function createCompanionServices(store: Store, settings: () => Runt
   const themes = new ThemeService(store,appearance,images,join(settings().data_dir,'images'));
   const focus = new FocusTimer(settings,session => {
     knowledge.recordFocus(session.id,session.minutes); companionship.trigger({ event: 'focus_finished' });
-    focusFinished(session.id);
   });
   const delivery = new CareDelivery(care,dialogue,companionship,() => tasks.busy || voiceActive() || focus.active || tasks.approvals.list().length > 0);
   const preferences = new Preferences(store);

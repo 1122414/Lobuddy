@@ -1,3 +1,4 @@
+const { openHouse, openReader, newConversation } = require('./isolated-desktop.cjs');
 // Synthetic MediaStream exercises Chromium AudioWorklet and playback; physical echo is separate.
 const { _electron: electron } = require('playwright');
 const { waitFor } = require('./wait-for.cjs');
@@ -49,20 +50,13 @@ const { tmpdir } = require('node:os');
       BrowserWindow.getAllWindows().forEach(observe);app.on('browser-window-created',(_event,window)=>observe(window));
       for(const kind of ['suspend','resume'])powerMonitor.on(kind,()=>record(kind));
     });
-    const page = await application.firstWindow();
-    await page.getByText('服务已连接', { exact: true }).waitFor(); await page.bringToFront();
+    const page = await openHouse(application);
+    await page.bringToFront();
     if(report) await page.evaluate(()=>window.lobuddy.request('learning.configure',{enabled:false},crypto.randomUUID()));
     await application.evaluate(({ systemPreferences }) => { systemPreferences.askForMediaAccess = async () => true; }); // Fake device only; OS grant is a separate manual check.
-    await page.locator('button.new-chat').click();
-    await page.evaluate(() => window.lobuddy.windowAction('chat'));
-    let quick;
-    const windowDeadline = Date.now() + 20000;
-    while (Date.now() < windowDeadline) {
-      quick = application.windows().find(window => window.url().includes('surface=quick'));
-      if (quick) break;
-      await new Promise(resolve => setTimeout(resolve, 100));
-    }
-    assert.ok(quick, 'Quick chat window must load'); quick.setDefaultTimeout(30000);
+    const quick = await openReader(application,page);
+    await newConversation(quick);
+    quick.setDefaultTimeout(30000);
     await quick.evaluate(({pcm,repeatSeconds}) => {
       window.fixtureEvents=[];
       const record=kind=>{window.fixtureEvents.push({at:new Date().toISOString(),kind});if(window.fixtureEvents.length>64)window.fixtureEvents.shift();};

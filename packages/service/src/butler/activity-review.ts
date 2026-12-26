@@ -2,7 +2,6 @@ import {
   ActivityReviewRequestSchema,
   ActivityReviewSchema,
   CareItemSchema,
-  DelegationViewSchema,
   ProjectViewSchema,
   type ActivityReview,
   type ActivityReviewItem,
@@ -11,7 +10,7 @@ import { codepointSlice } from '@lobuddy/domain';
 import type { Store } from '../storage/database.js';
 import { parseStoredJson } from '../storage/json.js';
 
-const PRIVACY_NOTE = '仅基于你在 Lobuddy 内的对话、专注、项目、委托与近况记录生成；未读取屏幕、剪贴板或其他桌面应用。';
+const PRIVACY_NOTE = '仅基于你在 Lobuddy 内的对话、专注、项目与近况记录生成；未读取屏幕、剪贴板或其他桌面应用。';
 
 function parseIsoSeconds(value: unknown): number | null {
   if (typeof value !== 'string' || !value.trim()) return null;
@@ -87,41 +86,8 @@ export class ActivityReviewService {
       }
     }
 
-    // 3. Delegations (completed highlights vs open loops)
-    const delegationRows = this.store.connection.prepare('SELECT body FROM delegation LIMIT 100').all();
-    let completedDelegations = 0;
-    let pendingDelegations = 0;
-    const completedHighlights: ActivityReviewItem[] = [];
+    // 3. Active care concerns
     const openLoops: ActivityReviewItem[] = [];
-
-    for (const row of delegationRows) {
-      const parsed = DelegationViewSchema.safeParse(parseStoredJson(String(row.body)));
-      if (!parsed.success) continue;
-      const d = parsed.data;
-      if (d.status === 'completed' && d.updated_at >= cutoff) {
-        completedDelegations++;
-        if (completedHighlights.length < 4) {
-          completedHighlights.push({
-            kind: 'delegation',
-            title: '已完成托付',
-            detail: codepointSlice(d.spec.goal, 240),
-            at: d.updated_at,
-          });
-        }
-      } else if (!['completed', 'cancelled', 'failed'].includes(d.status)) {
-        pendingDelegations++;
-        if (openLoops.length < 6) {
-          openLoops.push({
-            kind: 'delegation',
-            title: '进行中的托付',
-            detail: codepointSlice(d.spec.goal, 240),
-            at: d.spec.wait?.at ?? d.updated_at,
-          });
-        }
-      }
-    }
-
-    // 4. Active care concerns
     const careRows = this.store.connection.prepare('SELECT body FROM companion_care LIMIT 100').all();
     let activeCare = 0;
     for (const row of careRows) {
@@ -141,7 +107,7 @@ export class ActivityReviewService {
       }
     }
 
-    // 5. Active recent projects
+    // 4. Active recent projects
     const projectRows = this.store.connection
       .prepare('SELECT body FROM personal_project LIMIT 50')
       .all();
@@ -158,7 +124,7 @@ export class ActivityReviewService {
         goal: codepointSlice(project.goal, 240),
       }));
 
-    // 6. Session highlights
+    // 5. Session highlights
     const sessionHighlights: ActivityReviewItem[] = recentSessions.slice(0, 4).map(row => ({
       kind: 'session',
       title: codepointSlice(String(row.title || '日常对话'), 120),
@@ -166,19 +132,18 @@ export class ActivityReviewService {
       at: parseIsoSeconds(row.updated_at) ?? parseIsoSeconds(row.created_at),
     }));
 
-    const highlights = [...completedHighlights, ...focusHighlights, ...memoryHighlights, ...sessionHighlights].slice(0, 12);
+    const highlights = [...focusHighlights, ...memoryHighlights, ...sessionHighlights].slice(0, 12);
 
     const periodLabel = window_days === 1 ? '今天' : `最近 ${window_days} 天`;
     const parts: string[] = [];
     if (recentSessions.length) parts.push(`聊了 ${recentSessions.length} 个话题`);
     if (focusMinutes > 0) parts.push(`一起专注 ${focusMinutes} 分钟`);
-    if (completedDelegations > 0) parts.push(`完成了 ${completedDelegations} 项托付`);
-    if (pendingDelegations > 0 || activeCare > 0) {
-      parts.push(`还有 ${pendingDelegations + activeCare} 件惦记着的事待收尾`);
+    if (activeCare > 0) {
+      parts.push(`还有 ${activeCare} 件惦记着的事待收尾`);
     }
     const headline = parts.length
       ? `${periodLabel}里，我们${parts.join('，')}。`
-      : `${periodLabel}在 Lobuddy 里很安静，还没有新的对话、专注或托付记录。`;
+      : `${periodLabel}在 Lobuddy 里很安静，还没有新的对话或专注记录。`;
 
     return ActivityReviewSchema.parse({
       window_days,
@@ -189,8 +154,6 @@ export class ActivityReviewService {
         user_messages: recentUserMessages.length,
         focus_sessions: focusSessions,
         focus_minutes: focusMinutes,
-        completed_delegations: completedDelegations,
-        pending_delegations: pendingDelegations,
         active_care: activeCare,
         new_memories: newMemories,
       },

@@ -3,7 +3,7 @@ import { constants, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
-import type { ComputerUseConfig, WindowAction } from '../../shared/desktop-api';
+import { RoomTargetSchema, type ComputerUseConfig, type WindowAction } from '../../shared/desktop-api';
 import { Windows } from './windows';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,7 +25,6 @@ const service = new ServiceClient();
 service.on('diagnostic', type => console.error('Business task failed:', type));
 let quitting = false;
 let askingQuit = false;
-let restarting = false;
 let windows: Windows;
 let computerUse: ComputerUseController | undefined;
 let computerOverlay: ComputerUseOverlay | undefined;
@@ -47,7 +46,6 @@ app.whenReady().then(async () => {
       buttons: ['重新启动'],
     });
     if (priorRollback.rolledBack) {
-      restarting = true;
       app.relaunch();
       app.quit();
       return;
@@ -129,7 +127,7 @@ app.whenReady().then(async () => {
     onState: state => windows.broadcast('app:update', state),
   });
   windows.onCheckUpdates = () => {
-    windows.show('manage');
+    windows.openRoom({ page: 'updates' });
     void updater.checkForUpdates();
   };
   protocol.handle('lobuddy', async request => {
@@ -154,39 +152,32 @@ app.whenReady().then(async () => {
     try { return net.fetch(pathToFileURL(assetPath(request.url, bundle)).href); }
     catch { return new Response('Not found', { status: 404 }); }
   });
-  const mediaOwners = new Set<number>();
-  const mediaHooks = new WeakSet<Electron.WebContents>();
-  const mediaOwner = (contents: Electron.WebContents | null) => !!contents && mediaOwners.has(contents.id) && windows.isQuick(contents);
   session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
     const media = details as Electron.MediaAccessPermissionRequest;
-    callback(permission === 'media' && mediaOwner(contents) && media.isMainFrame && !!media.mediaTypes?.length && media.mediaTypes.every(type => type === 'audio'));
+    callback(permission === 'media' && windows.canCapture(contents) && media.isMainFrame && !!media.mediaTypes?.length && media.mediaTypes.every(type => type === 'audio'));
   });
-  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => permission === 'media' && mediaOwner(contents) && details.isMainFrame && details.mediaType === 'audio');
-  ipcMain.handle('voice:permission', async event => {
-    if (windows.trusted(event) !== 'quick' || !windows.isQuick(event.sender)) throw Error('Only visible quick chat owns microphone');
-    const granted = process.platform !== 'darwin' || await systemPreferences.askForMediaAccess('microphone');
-    if (granted && windows.trusted(event) === 'quick') {
-      mediaOwners.add(event.sender.id);
-      if (!mediaHooks.has(event.sender)) {
-        mediaHooks.add(event.sender);
-        const id = event.sender.id;
-        event.sender.on('did-start-navigation', () => mediaOwners.delete(id));
-        event.sender.once('destroyed', () => mediaOwners.delete(id));
-        windows.senderWindow(event).on('hide', () => mediaOwners.delete(id));
-      }
-    }
-    return granted;
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) => permission === 'media' && windows.canCapture(contents) && details.isMainFrame && details.mediaType === 'audio');
+  ipcMain.handle('voice:permission', event => windows.requestMicrophone(event,
+    async () => process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone')));
+  ipcMain.handle('room:open', (event, target: unknown) => {
+    trusted(event);
+    windows.openRoom(RoomTargetSchema.parse(target));
   });
-  ipcMain.handle('courtyard:command', (event,command:unknown)=>windows.courtyardCommand(event,command));
   ipcMain.handle('business:request', (event, method: keyof ParametersByMethod, params: unknown, id: string) => {
     const surface = windows.trusted(event);
-    if (method === 'courtyard.album') throw Error('请从小院查看收藏');
+    if (method === 'courtyard.album') throw Error('此归档入口已停用');
     if (method === 'journal.revoke' || method === 'journal.task_support' || method === 'butler.daily_narrative') throw Error('请从日报管理活动记录');
     if (method === 'turn.send' && params && typeof params === 'object' && 'text' in params &&
-      typeof params.text === 'string' && /LBY1\.[A-Za-z0-9_-]{51}/.test(params.text)) throw Error('请到小院使用邀请码');
+      typeof params.text === 'string' && /LBY1\.[A-Za-z0-9_-]{51}/.test(params.text)) throw Error('不能在对话中发送邀请码');
     if (typeof method === 'string' && method.startsWith('growth.') && surface !== 'manage') throw Error('Only the main window owns growth reviews');
-    if (['voice.start', 'voice.mute', 'voice.frame', 'voice.poll'].includes(method) && surface !== 'quick') throw Error('Only quick chat owns voice');
-    if (method === 'voice.stop') mediaOwners.delete(event.sender.id);
+    if (['voice.start', 'voice.mute', 'voice.frame', 'voice.poll'].includes(method) && (surface !== 'quick' || !windows.canCapture(event.sender))) throw Error('Voice requires an authorized visible capsule');
+    if (method === 'approval.resolve' && (surface === 'pet' || !windows.senderWindow(event).isVisible())) {
+      throw Error('Approvals require a visible capsule or management window');
+    }
+    if (method === 'voice.stop') {
+      if (surface !== 'quick') throw Error('Only the capsule owns voice');
+      windows.releaseMicrophone(event.sender);
+    }
     if (['notification.next', 'notification.displayed'].includes(method)) {
       if (surface !== 'pet') throw Error('Only pet owns notification delivery');
       if (!windows.senderWindow(event).isVisible()) return method === 'notification.next' ? null : { accepted: false };
@@ -222,14 +213,13 @@ app.whenReady().then(async () => {
     if (!['llm_api_key', 'llm_multimodal_api_key', 'fish_api_key', 'typesafe_api_key', 'bocha_api_key', 'tavily_api_key'].includes(String(account))) throw Error('Invalid credential account');
     return configureCredential(startup.vault,String(account));
   });
-  ipcMain.handle('app:restart', event => { trusted(event); restarting = true; app.relaunch(); app.quit(); });
+  ipcMain.handle('app:restart', event => { trusted(event); app.relaunch(); app.quit(); });
   ipcMain.handle('app:updateStatus', event => { trusted(event); return updater.getState(); });
   ipcMain.handle('app:checkUpdates', event => { trusted(event); return updater.checkForUpdates(); });
   ipcMain.handle('app:downloadUpdate', event => { trusted(event); return updater.downloadUpdate(); });
   ipcMain.handle('app:installUpdate', event => {
     trusted(event);
     const result = updater.installAndRestart(() => {
-      restarting = true;
       app.quit();
     });
     if (!result.started) {
@@ -290,17 +280,17 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('journal:reportList', event => { trusted(event); return windows.dailyReportList(); });
   ipcMain.handle('journal:reportRead', (event, day: unknown) => {
-    trusted(event);
+    if (windows.trusted(event) !== 'manage') throw Error('请在今日手账中管理日报');
     if (typeof day !== 'string') throw Error('Invalid report day');
     return windows.dailyReportRead(day);
   });
   ipcMain.handle('journal:reportGenerate', (event, day: unknown) => {
-    trusted(event);
+    if (windows.trusted(event) !== 'manage') throw Error('请在今日手账中管理日报');
     if (day !== undefined && typeof day !== 'string') throw Error('Invalid report day');
     return windows.dailyReportGenerate(day);
   });
   ipcMain.handle('journal:reportOpenFolder', (event, day: unknown) => {
-    trusted(event);
+    if (windows.trusted(event) !== 'manage') throw Error('请在今日手账中管理日报');
     if (day !== undefined && typeof day !== 'string') throw Error('Invalid report day');
     return windows.dailyReportOpenFolder(day);
   });
@@ -340,11 +330,11 @@ app.whenReady().then(async () => {
   };
   ipcMain.handle('image:pick', async event => {
     trusted(event);
-    const result = await dialog.showOpenDialog(windows.senderWindow(event), {
+    const result = await windows.withDialog(event, () => dialog.showOpenDialog(windows.senderWindow(event), {
       title: '选择图片',
       properties: ['openFile'],
       filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'bmp', 'tiff'] }],
-    });
+    }));
     if (result.canceled || !result.filePaths[0]) return null;
     trusted(event);
     const selectedPath = result.filePaths[0];
@@ -408,7 +398,6 @@ app.whenReady().then(async () => {
       buttons: ['立即重启'],
     });
     if (outcome.rolledBack) {
-      restarting = true;
       app.relaunch();
       app.quit();
     }
@@ -418,8 +407,8 @@ app.whenReady().then(async () => {
   dialog.showErrorBox('Lobuddy 启动未完成','资料或系统凭据未能安全读取。原资料已保留，请确认旧版已经退出，并检查钥匙串授权后重试。');
   app.exit(1);
 });
-app.on('second-instance', () => windows?.show('manage'));
-app.on('activate', () => windows?.show('manage'));
+app.on('second-instance', () => windows?.show('pet'));
+app.on('activate', () => windows?.show('pet'));
 app.on('window-all-closed', () => { /* Explicit quit owns shutdown; closed windows leave the tray running. */ });
 app.on('before-quit', event => {
   if (quitting) return;
@@ -427,15 +416,6 @@ app.on('before-quit', event => {
   if (askingQuit) return;
   askingQuit = true;
   void (async () => {
-    let pending = 0;
-    if (service.connected && !restarting) {
-      try { pending = (await service.request('delegation.list', {}, crypto.randomUUID())).filter(value => !['completed', 'cancelled', 'failed'].includes(value.status || 'draft')).length; }
-      catch { /* A disconnected service cannot execute unattended work. */ }
-    }
-    if (pending) {
-      const choice = await dialog.showMessageBox({ type: 'info', title: '退出 Lobuddy', message: `还有 ${pending} 项未结束的委托`, detail: '退出后停止执行和采音。提醒将在下次启动时按逾期规则处理；结果未知的写操作不会重放。', buttons: ['退出', '留在托盘'], defaultId: 0, cancelId: 0 });
-      if (choice.response !== 0) return;
-    }
     quitting = true; computerUse?.close(); computerOverlay?.destroy(); windows?.stop();
     await service.denyApprovals(); await service.stop(); app.quit();
   })().catch(() => {

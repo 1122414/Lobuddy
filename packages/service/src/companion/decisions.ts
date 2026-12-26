@@ -12,7 +12,7 @@ export class NotificationDecisions {
   private closed = false;
   private generation = 0;
   constructor(readonly store: Store, readonly settings: () => RuntimeSettings,
-    readonly notifications: NotificationRepository, readonly quiet: () => boolean, readonly goal: (id: string) => string,
+    readonly notifications: NotificationRepository, readonly quiet: () => boolean,
     readonly credentials: () => { key: string; secrets: string[] }, readonly client: JevClient = decideJev,
     readonly clock = () => Date.now() / 1000) { this.repo = new JevRepository(store); }
   enabled(): boolean { return this.settings().jev_mode !== 'off' && Boolean(this.credentials().key); }
@@ -23,14 +23,10 @@ export class NotificationDecisions {
     return value.status !== 'running' && (value.action === 'notify' || value.action === 'defer' && this.clock() >= value.not_before);
   }
   context(notice: NotificationView) {
-    const goal = notice.delegation_id ? this.goal(notice.delegation_id) : '';
-    const recent = this.notifications.list().filter(item => notice.delegation_id && item.delegation_id === notice.delegation_id &&
-      item.id !== notice.id && ['delivered','read'].includes(item.status) && item.delivered_at !== null && this.clock() - item.delivered_at < 86400 && this.notifications.valid(item))
-      .slice(0,3).map(item => codepointSlice(item.text,300));
-    const text = [notice.text,goal,...recent].join('\n');
+    const text = notice.text;
     if (sanitizeMemory(text) !== text.trim() || SECRETS.test(text) || SENSITIVE.test(text) ||
       this.credentials().secrets.some(key => key.length >= 6 && text.includes(key))) throw Error('私密内容不适合发送给 Jev');
-    return JevContextSchema.parse({ notification: codepointSlice(notice.text,600),goal: codepointSlice(goal,600),recent_delivered: recent });
+    return JevContextSchema.parse({ notification: codepointSlice(notice.text,600),goal: '',recent_delivered: [] });
   }
   poll(): void {
     if (this.closed || !this.enabled() || this.quiet() || this.current) return;
@@ -63,9 +59,9 @@ export class NotificationDecisions {
         value.model = response.model; value.answers = response.answers; value.status = 'decided';
         const { relevant,time_sensitive,duplicate } = response.answers, threshold = settings.jev_min_confidence;
         if (duplicate.choice === 'yes' && duplicate.confidence >= threshold || relevant.choice === 'no' && relevant.confidence >= threshold) {
-          value.action = 'quiet'; value.reason = '内容重复或与当前委托无关，仅留收件箱';
+          value.action = 'quiet'; value.reason = '内容重复或与当前任务无关，仅留收件箱';
         } else if ([relevant,time_sensitive,duplicate].some(answer => answer.confidence < threshold || answer.choice === 'unknown')) value.reason = '判断不确定，延后合并';
-        else if (time_sensitive.choice === 'yes') { value.action = 'notify'; value.reason = '与委托相关且有时效性，允许提示'; }
+        else if (time_sensitive.choice === 'yes') { value.action = 'notify'; value.reason = '与任务相关且有时效性，允许提示'; }
         else value.reason = '没有明确时效性，延后十分钟合并';
       }
       value.input_tokens = response.usage.input_tokens; value.output_tokens = response.usage.output_tokens;

@@ -1,3 +1,4 @@
+const { openHouse } = require('./isolated-desktop.cjs');
 // Exercise the real installed startup migration, not just the storage helper.
 const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
@@ -43,8 +44,7 @@ const hash = path => createHash('sha256').update(readFileSync(path)).digest('hex
         args: [`--user-data-dir=${profile}`, '--use-mock-keychain'], cwd: temporary, timeout: 30000,
         env: { HOME: temporary, TMPDIR: process.env.TMPDIR, PATH: '/usr/bin:/bin',
           ...Object.fromEntries(SECRET_FIELDS.map(key => [key.toUpperCase(),'synthetic-unused'])) } });
-      const page = await app.firstWindow();
-      await page.getByText('服务已连接', { exact: true }).waitFor();
+      const page = await openHouse(app);
       report.checkpoint = 'isolated_profile';
       assert.equal(realpathSync(await app.evaluate(({ app }) => app.getPath('userData'))), realpathSync(profile));
       const sessions = await page.evaluate(() => window.lobuddy.request('session.list', {}, crypto.randomUUID()));

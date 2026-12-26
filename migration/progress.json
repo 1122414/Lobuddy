@@ -425,87 +425,100 @@
     },
     {
       "source": "tests/test_delegation_recovery.py::TestReadonlyRecovery::test_changed_sources_expired_authority_and_disabled_version_cannot_resume[content]",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: durable readonly checkpoint resumes the same turn after restart, with one reply and reward; changed sources fail closed"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegation_recovery.py::TestReadonlyRecovery::test_persistent_call_budget_does_not_reset_when_resuming",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: persistent call and elapsed budgets cannot reset when a delegation resumes"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegation_recovery.py::TestReadonlyRecovery::test_sleep_stops_scheduler_until_resumed",
       "stage": "T6",
       "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: power suspension blocks new work and delivery, resume catches reminders without model or duplicate dispatch"
+      "replacement": "packages/service/src/delegation-retirement.test.ts: power suspension blocks new work and delivery, explicit digest requests settle only once after resume and restart"
     },
     {
       "source": "tests/test_delegation_recovery.py::TestWriteReconciliation::test_completed_write_is_inspected_and_never_replayed[none]",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: uncertain copies are inspected by source and target hash, never replayed, and emit one verified completion"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegation_recovery.py::TestWriteReconciliation::test_completed_write_is_inspected_and_never_replayed[missing]",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: uncertain copies are inspected by source and target hash, never replayed, and emit one verified completion"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_edit_invalidates_authority_and_preserves_revisions",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation authority is explicit, revised edits invalidate it, and claimed versions cannot replay after crash"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationRun::test_claim_is_unique_and_pins_version",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation authority is explicit, revised edits invalidate it, and claimed versions cannot replay after crash"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationRun::test_execution_completion_is_not_goal_success[completed-verified-completed]",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: execution completion is separate from verification; late success cannot revive paused or cancelled authority"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationRun::test_execution_completion_is_not_goal_success[completed-unknown-needs_review]",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: execution completion is separate from verification; late success cannot revive paused or cancelled authority"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationRun::test_execution_completion_is_not_goal_success[failed-failed-failed]",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: execution completion is separate from verification; late success cannot revive paused or cancelled authority"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationRun::test_execution_completion_is_not_goal_success[cancelled-unknown-needs_review]",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: execution completion is separate from verification; late success cannot revive paused or cancelled authority"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationRun::test_late_success_cannot_revive_mutated_delegation[pause]",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: execution completion is separate from verification; late success cannot revive paused or cancelled authority"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationRun::test_late_success_cannot_revive_mutated_delegation[cancel]",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: execution completion is separate from verification; late success cannot revive paused or cancelled authority"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationRun::test_restart_marks_unknown_and_never_replays",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation authority is explicit, revised edits invalidate it, and claimed versions cannot replay after crash"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_jev.py::TestNotificationDecisions::test_unconfigured_preserves_original_delivery[off-key]",
@@ -647,27 +660,30 @@
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_due_commits_once_and_completion_waits_for_delivery",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: scheduler commits a reminder once, leases one batch and completes only after displayed acknowledgement"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_internal_event_dedup_and_subject_filter",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: missed periodic reminders coalesce, event chains survive restart and competing owners cannot duplicate delivery"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_write_schedule_never_automatically_replays",
-      "stage": "T6",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: missed periodic reminders coalesce, event chains survive restart and competing owners cannot duplicate delivery"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestInbox::test_crash_before_display_releases_lease_but_not_read_receipt",
       "stage": "T6",
       "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: scheduler commits a reminder once, leases one batch and completes only after displayed acknowledgement"
+      "replacement": "packages/service/src/scheduling.test.ts: notification batching keeps receipts separate, rejects revoked leases and survives a backwards clock"
     },
     {
       "source": "tests/test_method_learning.py::TestMethodEvidence::test_fixed_task_suite_reduces_reads_without_losing_sources",
@@ -775,13 +791,13 @@
       "source": "tests/test_workflow_service.py::TestWorkflowService::test_durable_workflow_request_and_outcome_without_engine",
       "stage": "T7",
       "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: application executes a pinned digest without a model and atomically settles evidence, notification and completion only once"
+      "replacement": "packages/service/src/delegation-retirement.test.ts: power suspension blocks new work and delivery, explicit digest requests settle only once after resume and restart"
     },
     {
       "source": "tests/test_workflow_service.py::TestWorkflowService::test_workflow_copy_approval_cancel_no_effect",
       "stage": "T7",
       "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: workflow writes require approval, rejection has no copy, and pausing cancels old execution authority"
+      "replacement": "packages/service/src/delegation-retirement.test.ts: explicit workflow copies still require approval, rejection and cancellation leave no copy"
     },
     {
       "source": "tests/test_workflows.py::TestWorkflows::test_improvement_36_holdout_cases_promotes_then_five_runs",
@@ -2224,7 +2240,7 @@
       "source": "tests/test_jev.py::TestNotificationDecisions::test_context_only_uses_same_delegation",
       "stage": "T9",
       "status": "ported",
-      "replacement": "packages/service/src/jev.test.ts: Jev context includes only valid delivered history from the same delegation"
+      "replacement": "packages/service/src/jev.test.ts: Jev evaluates live results without reading or sending archived delegation data"
     },
     {
       "source": "tests/test_jev.py::TestNotificationDecisions::test_old_pending_notice_not_hidden_by_ui_page_limit",
@@ -3721,147 +3737,168 @@
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_periodic_task_resumes_after_settlement_crash_only_when_verified[verified]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: settlement crash resumes periodic read-only tasks only after verified evidence"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_periodic_task_resumes_after_settlement_crash_only_when_verified[unknown]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: settlement crash resumes periodic read-only tasks only after verified evidence"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_reminder_completion_triggers_dependent_once_after_restart",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: scheduler delivery acknowledgement, lease expiry, backward clock, repeat coalescing and restart, revoked authority, event subject dedup, no automatic writes"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_one_shot_missed_boundary[86400-pending]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: missed reminder boundaries preserve inclusive one-day catchup and finish the last missed recurrence"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_one_shot_missed_boundary[86401-missed]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: missed reminder boundaries preserve inclusive one-day catchup and finish the last missed recurrence"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_one_shot_missed_boundary[30-pending]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: missed reminder boundaries preserve inclusive one-day catchup and finish the last missed recurrence"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_periodic_missed_occurrences_coalesce_and_restart_deduplicates",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: scheduler delivery acknowledgement, lease expiry, backward clock, repeat coalescing and restart, revoked authority, event subject dedup, no automatic writes"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_two_owners_and_expiring_lease_do_not_duplicate",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: scheduler delivery acknowledgement, lease expiry, backward clock, repeat coalescing and restart, revoked authority, event subject dedup, no automatic writes"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_pause_resume_and_cancel_before_due",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: scheduler delivery acknowledgement, lease expiry, backward clock, repeat coalescing and restart, revoked authority, event subject dedup, no automatic writes"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestPersistentScheduling::test_authority_expiry_does_not_execute",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: scheduler delivery acknowledgement, lease expiry, backward clock, repeat coalescing and restart, revoked authority, event subject dedup, no automatic writes"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_scheduling.py::TestInbox::test_suppressed_notifications_are_batched_then_acknowledged_once",
       "stage": "T9",
       "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: scheduler delivery acknowledgement, lease expiry, backward clock, repeat coalescing and restart, revoked authority, event subject dedup, no automatic writes"
+      "replacement": "packages/service/src/scheduling.test.ts: notification batching keeps receipts separate, rejects revoked leases and survives a backwards clock"
     },
     {
       "source": "tests/test_scheduling.py::TestInbox::test_revoked_scope_cannot_ack_a_leased_notice",
       "stage": "T9",
       "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: scheduler delivery acknowledgement, lease expiry, backward clock, repeat coalescing and restart, revoked authority, event subject dedup, no automatic writes"
+      "replacement": "packages/service/src/scheduling.test.ts: notification batching keeps receipts separate, rejects revoked leases and survives a backwards clock"
     },
     {
       "source": "tests/test_scheduling.py::TestInbox::test_clock_moves_back_without_duplicate_delivery",
       "stage": "T9",
       "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: scheduler delivery acknowledgement, lease expiry, backward clock, repeat coalescing and restart, revoked authority, event subject dedup, no automatic writes"
+      "replacement": "packages/service/src/scheduling.test.ts: notification batching keeps receipts separate, rejects revoked leases and survives a backwards clock"
     },
     {
       "source": "tests/test_scheduling.py::test_final_periodic_occurrence_missed_does_not_wait_forever",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: missed reminder boundaries preserve inclusive one-day catchup and finish the last missed recurrence"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_creation_survives_restart_and_request_replay",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation replay validates identity, source ownership, expiry, resumed scope, explicit authority and revision invalidation"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_confirmation_is_explicit_revision_checked_and_replayable",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation replay validates identity, source ownership, expiry, resumed scope, explicit authority and revision invalidation"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_pausing_and_cancelling_are_not_failures[pause-paused]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation replay validates identity, source ownership, expiry, resumed scope, explicit authority and revision invalidation"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_pausing_and_cancelling_are_not_failures[cancel-cancelled]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation replay validates identity, source ownership, expiry, resumed scope, explicit authority and revision invalidation"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_pause_resume_without_run_retains_scope",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation replay validates identity, source ownership, expiry, resumed scope, explicit authority and revision invalidation"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_expired_confirmation_rejected[999.0]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation replay validates identity, source ownership, expiry, resumed scope, explicit authority and revision invalidation"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_expired_confirmation_rejected[1000.0]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation replay validates identity, source ownership, expiry, resumed scope, explicit authority and revision invalidation"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_confirmation_expires_before_execution",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation replay validates identity, source ownership, expiry, resumed scope, explicit authority and revision invalidation"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_forged_source_is_rejected[source0]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation replay validates identity, source ownership, expiry, resumed scope, explicit authority and revision invalidation"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::TestDelegationIdentity::test_forged_source_is_rejected[source1]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/scheduling.test.ts: delegation replay validates identity, source ownership, expiry, resumed scope, explicit authority and revision invalidation"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegations.py::test_invalid_scope_and_wait_are_rejected[bad0]",
@@ -3937,51 +3974,57 @@
     },
     {
       "source": "tests/test_delegations.py::TestDelegationService::test_queue_execution_deduplication_and_cross_session_history",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: pinned digest settles evidence/notification/completion once, replay after service restart"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegation_recovery.py::TestReadonlyRecovery::test_completed_read_is_reused_without_a_second_tool_call",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: readonly checkpoint reuses the digest without another call; changed/missing/expired/disabled recovery is rejected; damaged writes stay needs_review and only matching hashes reconcile without replay. packages/service/src/storage.test.ts: exclusive SQLite ownership, preserved lock inode and symlink rejection"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegation_recovery.py::TestReadonlyRecovery::test_changed_sources_expired_authority_and_disabled_version_cannot_resume[missing]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: readonly checkpoint reuses the digest without another call; changed/missing/expired/disabled recovery is rejected; damaged writes stay needs_review and only matching hashes reconcile without replay. packages/service/src/storage.test.ts: exclusive SQLite ownership, preserved lock inode and symlink rejection"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegation_recovery.py::TestReadonlyRecovery::test_changed_sources_expired_authority_and_disabled_version_cannot_resume[expired]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: readonly checkpoint reuses the digest without another call; changed/missing/expired/disabled recovery is rejected; damaged writes stay needs_review and only matching hashes reconcile without replay. packages/service/src/storage.test.ts: exclusive SQLite ownership, preserved lock inode and symlink rejection"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegation_recovery.py::TestReadonlyRecovery::test_changed_sources_expired_authority_and_disabled_version_cannot_resume[disabled]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: readonly checkpoint reuses the digest without another call; changed/missing/expired/disabled recovery is rejected; damaged writes stay needs_review and only matching hashes reconcile without replay. packages/service/src/storage.test.ts: exclusive SQLite ownership, preserved lock inode and symlink rejection"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_delegation_recovery.py::TestRuntimeLock::test_two_services_cannot_open_one_store_and_release_preserves_inode",
       "stage": "T9",
       "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: readonly checkpoint reuses the digest without another call; changed/missing/expired/disabled recovery is rejected; damaged writes stay needs_review and only matching hashes reconcile without replay. packages/service/src/storage.test.ts: exclusive SQLite ownership, preserved lock inode and symlink rejection"
+      "replacement": "packages/service/src/storage.test.ts: SQLite execution ownership excludes another process and is released by process death"
     },
     {
       "source": "tests/test_delegation_recovery.py::TestRuntimeLock::test_lock_never_follows_symlink",
       "stage": "T9",
       "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: readonly checkpoint reuses the digest without another call; changed/missing/expired/disabled recovery is rejected; damaged writes stay needs_review and only matching hashes reconcile without replay. packages/service/src/storage.test.ts: exclusive SQLite ownership, preserved lock inode and symlink rejection"
+      "replacement": "packages/service/src/storage.test.ts: SQLite execution ownership excludes another process and is released by process death"
     },
     {
       "source": "tests/test_delegation_recovery.py::TestWriteReconciliation::test_completed_write_is_inspected_and_never_replayed[changed]",
-      "stage": "T9",
-      "status": "ported",
-      "replacement": "packages/service/src/delegation-execution.test.ts: readonly checkpoint reuses the digest without another call; changed/missing/expired/disabled recovery is rejected; damaged writes stay needs_review and only matching hashes reconcile without replay. packages/service/src/storage.test.ts: exclusive SQLite ownership, preserved lock inode and symlink rejection"
+      "stage": "P1",
+      "status": "retired",
+      "replacement": "packages/service/src/delegation-retirement.test.ts: legacy delegations, queued dispatches and reminders stay inert and byte-identical across startup, wake and delivery",
+      "reason": "Pet-first P1 retires delegation creation, dispatch, completion and recovery. Existing records remain read-only."
     },
     {
       "source": "tests/test_evolution_integration.py::TestEvolutionIntegration::test_forgetting_correction_erases_skill_derivations_and_blocks_jobs",

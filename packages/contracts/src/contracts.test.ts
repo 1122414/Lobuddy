@@ -1,23 +1,63 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { requestSchemas, responseSchemas, type Method, WorkflowDefinitionSchema, RepeatRuleSchema,
+import { z } from 'zod';
+import { unicodeString } from './values.js';
+import { requestSchemas, responseSchemas, MethodSchema, ToolRequestSchema, ScheduleResolveSchema, EmptySchema, DelegationConfirmSchema, WorkflowDefinitionSchema, RepeatRuleSchema,
   SourceShareSchema, DelegationSpecSchema, ServerFrameSchema, ConfigureArgumentsSchema, GrowthHabitSchema } from './index.js';
 
-test('all 110 methods preserve 988 frozen Pydantic input outcomes and defaults', async () => {
+// These request shapes are only historical fixtures. No runtime method may accept them.
+const DelegationReferenceSchema = z.strictObject({
+  "delegation_id": unicodeString({"min":1,"max":128}),
+});
+const RecoveryRequestSchema = z.strictObject({
+  "delegation_id": unicodeString({"min":1,"max":128}),
+  "revision": z.number().int().safe().min(1),
+  "action": z.enum(["inspect","resume_readonly"]).default("inspect"),
+});
+const DelegationEditSchema = z.strictObject({
+  "delegation_id": unicodeString({"min":1,"max":128}),
+  "revision": z.number().int().safe().min(1),
+  "spec": DelegationSpecSchema,
+});
+const DelegationChangeSchema = z.strictObject({
+  "delegation_id": unicodeString({"min":1,"max":128}),
+  "revision": z.number().int().safe().min(1),
+});
+const retired = new Map<string, z.ZodType>(Object.entries({
+  "schedule.get": DelegationReferenceSchema,
+  "schedule.resolve": ScheduleResolveSchema,
+  "delegation.recover": RecoveryRequestSchema,
+  "delegation.create": DelegationSpecSchema,
+  "delegation.list": EmptySchema,
+  "delegation.get": DelegationReferenceSchema,
+  "delegation.confirm": DelegationConfirmSchema,
+  "delegation.edit": DelegationEditSchema,
+  "delegation.pause": DelegationChangeSchema,
+  "delegation.resume": DelegationChangeSchema,
+  "delegation.cancel": DelegationChangeSchema,
+  "delegation.run": DelegationChangeSchema,
+}));
+
+test('988 frozen inputs preserve historical parsing and the wire rejects every retired method', async () => {
   const samples = JSON.parse(await readFile(new URL('../../../migration/baseline/cases.json', import.meta.url), 'utf8')) as {
-    id: string; method: Method; input: unknown; accepted: boolean; result?: unknown }[];
+    id: string; method: string; input: unknown; accepted: boolean; result?: unknown }[];
   assert.equal(new Set(samples.map(sample => sample.method)).size, 110);
   assert.deepEqual(Object.keys(requestSchemas).filter(method => !samples.some(sample => sample.method === method)),
     ['profile.onboarding.get','profile.onboarding.save','growth.character','growth.get','growth.save','growth.list','growth.forget','courtyard.album','companion.import_avatar','briefing.preferences.get','briefing.preferences.configure','briefing.preferences.reset','usage.today','config.pricing.get','config.pricing.set','config.locks.get','config.locks.set','evolve.get','evolve.configure','evolve.apply','evolve.rollback','evolve.discard','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','knowledge.archive','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','plugin.mcp.list','plugin.mcp.save','plugin.mcp.delete','plugin.mcp.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept','companion.chatter','butler.daily_narrative','journal.revoke','journal.task_support','session.update','session.delete']);
-  assert.equal(Object.keys(requestSchemas).length, 167);
+  assert.equal(Object.keys(requestSchemas).length, 155);
+  assert.equal(retired.size, 12);
+  assert.equal(samples.filter(sample => retired.has(sample.method)).length, 148);
+  assert.equal(ToolRequestSchema.safeParse({callId:'old',name:'lobuddy_delegation_manage',arguments:{action:'list'}}).success,false);
   assert.ok(requestSchemas['journal.task_support'].safeParse({focus:{app:'Codex',kind:'构建'}}).success);
   assert.ok(!requestSchemas['journal.task_support'].safeParse({focus:{app:'Codex',kind:'构建',title:'no raw labels'}}).success);
   assert.ok(!requestSchemas['journal.revoke'].safeParse({day:'2026-01-01'}).success);
   assert.deepEqual(Object.keys(responseSchemas).sort(), Object.keys(requestSchemas).sort());
   assert.equal(samples.length, 988);
   for (const sample of samples) {
-    const result = requestSchemas[sample.method].safeParse(sample.input);
+    const live = MethodSchema.safeParse(sample.method);
+    assert.equal(live.success, !retired.has(sample.method), sample.id);
+    const result = (live.success ? requestSchemas[live.data] : retired.get(sample.method)!).safeParse(sample.input);
     assert.equal(result.success, sample.accepted, sample.id);
     if (result.success) assert.deepEqual(result.data, sample.result, sample.id);
   }

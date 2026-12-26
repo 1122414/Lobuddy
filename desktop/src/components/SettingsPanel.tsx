@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import type { Health } from '../../../shared/desktop-api';
 import type { JsonValue, SettingsView } from '../../../shared/desktop-protocol';
 import { errorText, request } from '../api';
 import { AboutSettings } from './AboutSettings';
@@ -41,15 +43,35 @@ const credentials = {
   llm_multimodal_api_key: '旧版图片模型',
 } as const;
 
-type SettingsSection = 'general' | 'credentials' | 'desktop' | 'plugins' | 'advanced';
+const generalKeys = ['user_name', 'pet_name', 'focus_default_minutes', 'focus_break_minutes'];
+const modelKeys = ['llm_model', 'llm_base_url'];
+const executionKeys = Object.keys(common).filter(key => !generalKeys.includes(key) && !modelKeys.includes(key));
 
-const SECTIONS: Array<{ id: SettingsSection; label: string; hint: string }> = [
-  { id: 'general', label: '常规与模型', hint: '称呼、模型、远程更新' },
-  { id: 'credentials', label: '凭据与费用', hint: '钥匙串与定价保护锁' },
-  { id: 'desktop', label: '桌面操控与语音', hint: '桌面操控、语音、媒体透镜' },
-  { id: 'plugins', label: '插件与自演进', hint: 'MCP、自演进与学习' },
-  { id: 'advanced', label: '保护锁与高级', hint: 'Jev、高级参数与数据目录' },
-];
+const sections = [
+  { id: 'general', label: '常规设置', hint: '称呼和专注时长' },
+  { id: 'credentials', label: '模型与搜索', hint: 'DSH、API Key 和费用' },
+  { id: 'desktop', label: '电脑接管与语音', hint: '操作范围、语音和媒体透镜' },
+  { id: 'plugins', label: '外部 MCP 与自我进化', hint: '工具、版本和学习' },
+  { id: 'advanced', label: 'Jev 与运行参数', hint: '提示时机、记忆与执行边界' },
+  { id: 'updates', label: '更新与诊断', hint: '版本和服务状态' },
+] as const;
+type SettingsSection = typeof sections[number]['id'];
+
+function ServiceStatus() {
+  const [health, setHealth] = useState<Health | null>();
+  useEffect(() => {
+    let alive = true;
+    void request('service.health', {}).then(value => { if (alive) setHealth(value); })
+      .catch(() => { if (alive) setHealth(null); });
+    return () => { alive = false; };
+  }, []);
+  return <Card title="本机服务诊断">
+    <p role="status">{health === undefined ? '正在读取…' : health
+      ? [health.engine, health.connected ? '已连接' : '未连接', health.model_configured ? '模型已配置' : '模型未配置',
+        health.voice_available ? '本地语音可用' : '本地语音不可用'].join(' · ')
+      : '服务未连接'}</p>
+  </Card>;
+}
 
 function SettingField({
   name,
@@ -93,14 +115,19 @@ function SettingField({
   );
 }
 
-export function SettingsPanel() {
+export function SettingsPanel({ initialSection = 'general' }: { initialSection?: SettingsSection }) {
   const [data, setData] = useState<SettingsView | null>(null);
   const [patch, setPatch] = useState<Record<string, JsonValue>>({});
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('');
-  const [section, setSection] = useState<SettingsSection>('general');
+  const [section, setSection] = useState(initialSection);
+  const [expanded, setExpanded] = useState(initialSection !== 'general');
+  useEffect(() => {
+    setSection(initialSection);
+    setExpanded(initialSection !== 'general');
+  }, [initialSection]);
 
   const refresh = async () => setData(await request('settings.get', {}));
   useEffect(() => {
@@ -164,29 +191,34 @@ export function SettingsPanel() {
     ? Object.keys(data.values).filter(key => key.startsWith('nanobot_') && key.includes(filter))
     : [];
 
+  const navItem = (item: typeof sections[number]) => (
+    <button key={item.id} type="button" aria-current={section === item.id ? 'page' : undefined}
+      onClick={() => setSection(item.id)}>
+      <strong>{item.label}</strong>
+      <small>{item.hint}</small>
+    </button>
+  );
+
   return (
     <section className="management-panel page settings-dual" aria-label="设置">
       <nav className="settings-side-nav" aria-label="设置分组">
-        {SECTIONS.map(item => (
-          <button
-            key={item.id}
-            type="button"
-            className={section === item.id ? 'active' : ''}
-            aria-current={section === item.id ? 'page' : undefined}
-            onClick={() => setSection(item.id)}
-          >
-            <strong>{item.label}</strong>
-            <small>{item.hint}</small>
-          </button>
-        ))}
+        {navItem(sections[0])}
+        <button type="button" className="advanced-toggle" aria-expanded={expanded} aria-controls="advanced-sections"
+          onClick={() => {
+            if (expanded) setSection('general');
+            setExpanded(!expanded);
+          }}>
+          <strong>高级能力</strong><ChevronDown size={14} aria-hidden="true" />
+        </button>
+        <div id="advanced-sections" hidden={!expanded}>{sections.slice(1).map(navItem)}</div>
       </nav>
 
       <div className="settings-main-col">
-        <div className="settings-scroll">
+        <div className="settings-scroll" key={section}>
           <header className="page-intro">
             <div>
-              <h2>按你的习惯相处</h2>
-              <p>密钥存储在 macOS 钥匙串中；模型与执行设置在重新启动后生效。</p>
+              <h2>{section === 'general' ? '按你的习惯相处' : sections.find(item => item.id === section)?.label}</h2>
+              {section === 'general' && <p>模型、搜索密钥、语音和电脑接管可在「高级能力」中设置。</p>}
             </div>
           </header>
 
@@ -195,12 +227,11 @@ export function SettingsPanel() {
 
           {section === 'general' && (
             <>
-              <AboutSettings />
               {data && (
                 <form className="detail-stack" onSubmit={event => { event.preventDefault(); void save(); }}>
                   <Card title="常用设置">
                     <fieldset disabled={busy} className="rows plain-fieldset">
-                      {Object.keys(common).filter(key => key in data.values).map(field)}
+                      {generalKeys.filter(key => key in data.values).map(field)}
                     </fieldset>
                   </Card>
                 </form>
@@ -210,7 +241,12 @@ export function SettingsPanel() {
 
           {section === 'credentials' && data && (
             <>
-              <Card title="服务凭据" description="在系统密码输入框中填写，仅保存在本机 macOS 钥匙串，不写入明文配置。配置博查或 Tavily 可显著提升聊天联网搜索与关注速报准确度；未配置时自动使用免费公开检索。">
+              <Card title="DSH 对话模型" description="模型、凭据与执行参数在重新启动后生效。">
+                <fieldset disabled={busy} className="rows plain-fieldset">
+                  {modelKeys.filter(key => key in data.values).map(field)}
+                </fieldset>
+              </Card>
+              <Card title="服务凭据" description="在系统密码输入框中填写，仅保存在本机 macOS 钥匙串，不写入明文配置。配置博查或 Tavily 可显著提升聊天联网搜索与关注速报准确度。未配置时使用免费公开检索。">
                 <div className="rows">
                   {Object.entries(credentials).map(([key, label]) => (
                     <div className="row credential-row" key={key}>
@@ -250,12 +286,19 @@ export function SettingsPanel() {
             </>
           )}
 
+          {section === 'updates' && <><AboutSettings /><ServiceStatus /></>}
+
           {section === 'advanced' && data && (
             <>
               <JevSettings />
+              <Card title="记忆与执行边界">
+                <fieldset disabled={busy} className="rows plain-fieldset">
+                  {executionKeys.filter(key => key in data.values).map(field)}
+                </fieldset>
+              </Card>
               <form className="detail-stack" onSubmit={event => { event.preventDefault(); void save(); }}>
                 <Disclosure className="card-disclosure" summary="全部兼容与高级设置">
-                  <p className="quiet">高级运行参数与历史兼容字段；一般无需手动修改。</p>
+                  <p className="quiet">这里保留了高级运行参数与历史兼容字段。</p>
                   <input
                     className="settings-filter"
                     aria-label="查找设置"

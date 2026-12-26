@@ -1,166 +1,114 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import { House } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { DoorClosed, Radio } from 'lucide-react';
+import type { RoomTarget } from '../../shared/desktop-api';
 import { useCompanion } from './companion';
 import { ApprovalDialog } from './components/ApprovalDialog';
-import { BriefingInboxPanel } from './components/BriefingInboxPanel';
+import { NotificationsPanel } from './components/NotificationsPanel';
 import { CompanionPanel, FocusPanel } from './components/CompanionPanel';
 import { CompanionshipPanel } from './components/CompanionshipPanel';
-import { Composer } from './components/Composer';
-import { Conversation } from './components/Conversation';
 import { DailyReportPanel } from './components/DailyReportPanel';
 import { Icon } from './components/Icon';
-import { KnowledgePanel, type Page } from './components/KnowledgePanel';
+import { KnowledgePanel } from './components/KnowledgePanel';
 import { OnboardingWizard } from './components/OnboardingWizard';
 import { ProfileAuditDrawer } from './components/ProfileAuditDrawer';
-import { ProjectsPanel, ProjectSelector } from './components/ProjectsPanel';
+import { ProjectsPanel } from './components/ProjectsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
-import { pageToSpace, Sidebar, type SpaceId } from './components/Sidebar';
+import { pageToSpace, Sidebar, type Page, type SpaceId } from './components/Sidebar';
 import { SkadiBackdrop } from './components/SkadiBackdrop';
-import { active } from './components/TaskList';
+import { active, TaskList } from './components/TaskList';
 import { useDesktop } from './useDesktop';
 import { useEngagement } from './useEngagement';
 
-const Courtyard = lazy(()=>import('./components/Courtyard'));
-
 const SUB_TABS: Partial<Record<SpaceId, Array<{ id: Page; label: string }>>> = {
   briefing: [
-    { id: 'daily-report', label: '今日简报' },
-    { id: 'delegations', label: '待办与托付' },
+    { id: 'daily-report', label: '今日手账' },
+    { id: 'tasks', label: '任务进度' },
+    { id: 'notifications', label: '通知' },
   ],
   profile: [
-    { id: 'memory', label: '关于我' },
+    { id: 'memory', label: '陪伴记忆' },
     { id: 'projects', label: '项目空间' },
     { id: 'skills', label: '她的能力' },
   ],
   companion: [
     { id: 'appearance', label: '外观' },
     { id: 'focus', label: '专注' },
-    { id: 'companionship', label: '陪伴' },
-    { id: 'courtyard', label: '小院' },
+    { id: 'companionship', label: '桌面感知与陪伴' },
   ],
 };
 
-const SPACE_TITLES: Record<Exclude<SpaceId, 'chat'>, string> = {
-  briefing: '管家简报',
-  profile: '记忆与画像',
-  companion: '桌宠与专注',
+const SPACE_TITLES: Record<SpaceId, string> = {
+  briefing: '今日手账',
+  profile: '陪伴记忆',
+  companion: '桌宠与感官',
+  visit: '桌面联机',
   settings: '设置',
 };
 
-function normalizePage(page: Page): Page {
-  if (page === 'briefing') return 'daily-report';
-  if (page === 'tasks' || page === 'notifications') return 'delegations';
-  if (page === 'history' || page === 'progress') return 'memory';
-  return page;
+function DesktopVisit() {
+  return (
+    <section className="visit-room" aria-label="桌面串门">
+      <div className="visit-door">
+        <DoorClosed size={36} strokeWidth={1.25} aria-hidden="true" />
+        <h2>桌面串门</h2>
+        <p>以后可以邀请朋友的桌宠来做客。</p>
+        <div role="status"><Radio size={16} />未连接<span>暂未开放</span></div>
+      </div>
+    </section>
+  );
 }
 
 export function App() {
-  const state = useDesktop();
-  const [deskProject,setDeskProject] = useState('');
+  const state = useDesktop(false);
   const companion = useCompanion();
-  const [page, setPage] = useState<Page>('chat');
-  const [bookmark,setBookmark]=useState({day:'',revision:0});
-  const [visiting,setVisiting] = useState(false);
-  useEffect(()=>window.lobuddy?.onCourtyard?.(view=>setVisiting(view.role!=='home')),[]);
+  const [page, setPage] = useState<Page>('daily-report');
+  const [bookmark, setBookmark] = useState({ day: '', revision: 0 });
   const [editingOnboarding, setEditingOnboarding] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
-  const [auditInitialTab, setAuditInitialTab] = useState<'growth' | 'history'>('growth');
-  useEngagement(page === 'chat');
-
-  const navigate = (nextPage: Page) => {
-    if (nextPage === 'history' || nextPage === 'progress') {
-      setPage('memory');
-      setAuditInitialTab(nextPage === 'history' ? 'history' : 'growth');
-      setAuditOpen(true);
-      return;
-    }
-    setPage(nextPage);
-  };
+  useEngagement(false);
 
   useEffect(() => {
-    const consumePendingPage = () => {
-      try {
-        const next = localStorage.getItem('lobuddy-open-page');
-        if (next && /^daily-report\/\d{4}-\d{2}-\d{2}$/u.test(next)) {
-          localStorage.removeItem('lobuddy-open-page');
-          setBookmark(last=>({day:next.slice(-10),revision:last.revision+1}));
-          setPage('daily-report');
-          return;
-        }
-        if (next === 'daily-report' || next === 'settings' || next==='appearance' || next==='courtyard') {
-          localStorage.removeItem('lobuddy-open-page');
-          setPage(next);
-        }
-      } catch {
-        // Ignore storage errors in restricted environments.
+    const open = (target: RoomTarget) => {
+      setPage(target.page);
+      setAuditOpen(false);
+      if (target.page === 'daily-report') {
+        setBookmark(last => ({ day: target.day ?? '', revision: last.revision + 1 }));
       }
     };
-    consumePendingPage();
-    window.addEventListener('focus', consumePendingPage);
-    window.addEventListener('storage', consumePendingPage);
-    const stopReport = window.lobuddy?.onDailyReportReady?.(entry => {
-      if (entry.autoGenerated) return;
-      setBookmark(last=>({day:entry.day,revision:last.revision+1}));
-      setPage('daily-report');
-    });
-    return () => {
-      window.removeEventListener('focus', consumePendingPage);
-      window.removeEventListener('storage', consumePendingPage);
-      stopReport?.();
-    };
+    return window.lobuddy?.onRoomOpen(open);
   }, []);
 
-  useEffect(()=>{
-    if(page!=='daily-report' && bookmark.day) setBookmark(last=>({...last,day:''}));
-  },[page,bookmark.day]);
-
+  const navigate = (next: Page) => {
+    if (next === 'daily-report') setBookmark(last => ({ day: '', revision: last.revision + 1 }));
+    setPage(next);
+  };
   const select = (id: string) => {
     state.select(id);
-    setPage('chat');
+    setAuditOpen(false);
+    void window.lobuddy?.windowAction('reader');
   };
 
   const space = pageToSpace(page);
-  const activeTabPage = normalizePage(page);
   const tabs = SUB_TABS[space];
   const activeTaskCount = state.tasks.filter(active).length;
-  const surfaceMode = space === 'chat' ? 'chat' : 'manage';
 
   useEffect(() => {
     const root = document.documentElement;
     root.dataset.space = space;
-    root.dataset.mode = surfaceMode;
+    root.dataset.mode = 'manage';
     return () => {
       delete root.dataset.space;
       delete root.dataset.mode;
     };
-  }, [space, surfaceMode]);
+  }, [space]);
 
-  const title =
-    space === 'chat'
-      ? state.sessions.find(session => session.id === state.selected)?.title || '新对话'
-      : SPACE_TITLES[space];
-
+  const title = SPACE_TITLES[space];
   return (
-    <div className="shell" data-view={activeTabPage} data-space={space} data-mode={surfaceMode}>
+    <div className="shell" data-view={page} data-space={space} data-mode="manage">
       <SkadiBackdrop />
-      <Sidebar
-        sessions={state.sessions}
-        selected={state.selected}
-        page={page}
-        connected={state.connected}
-        activeTaskCount={activeTaskCount}
-        companionName={companion.name}
-        companionPreferences={companion.preferences}
-        onSelect={select}
-        onCreate={() => {
-          void state.create().then(() => setPage('chat')).catch(() => undefined);
-        }}
-        onUpdateSession={state.updateSession}
-        onDeleteSession={state.deleteSession}
-        onPage={navigate}
-      />
+      <Sidebar page={page} connected={state.connected} companionName={companion.name}
+        companionPreferences={companion.preferences} onPage={navigate} />
       <main>
-        {/* Single unified 48px macOS toolbar (zero stacked double headers) */}
         <header className="page-header unified-topbar">
           <div className="page-header-left">
             {tabs ? (
@@ -170,12 +118,12 @@ export function App() {
                     key={tab.id}
                     type="button"
                     role="tab"
-                    aria-selected={activeTabPage === tab.id}
-                    className={activeTabPage === tab.id ? 'seg-btn active' : 'seg-btn'}
-                    onClick={() => setPage(tab.id)}
+                    aria-selected={page === tab.id}
+                    className={page === tab.id ? 'seg-btn active' : 'seg-btn'}
+                    onClick={() => navigate(tab.id)}
                   >
                     <span>{tab.label}</span>
-                    {tab.id === 'delegations' && activeTaskCount > 0 && (
+                    {tab.id === 'tasks' && activeTaskCount > 0 && (
                       <span className="seg-count">{activeTaskCount}</span>
                     )}
                   </button>
@@ -191,14 +139,6 @@ export function App() {
           <div className="page-header-meta">
             {page==='appearance' && <button className="primary save-appearance" type="submit" form="pet-appearance"
               aria-label="保存外观" title="保存外观"><Icon name="check" size={16}/>保存</button>}
-            {visiting && page!=='courtyard' && <button type="button" className="topbar-util-btn yard-return"
-              title="回到小院" aria-label="回到小院" onClick={()=>setPage('courtyard')}><House size={16}/></button>}
-            {space === 'chat' && state.needsModel && (
-              <button type="button" className="topbar-util-btn" onClick={() => setPage('settings')}
-                title="配置模型和密钥后重启">
-                <Icon name="settings" size={14} />配置模型
-              </button>
-            )}
             {companion.focus.state === 'focusing' && (
               <button type="button" className="focus-pill" onClick={() => setPage('focus')}>
                 专注中 · {String(Math.floor(companion.focus.seconds_remaining / 60)).padStart(2, '0')}:
@@ -209,10 +149,7 @@ export function App() {
               <button
                 type="button"
                 className="topbar-util-btn"
-                onClick={() => {
-                  setAuditInitialTab('growth');
-                  setAuditOpen(true);
-                }}
+                onClick={() => setAuditOpen(true)}
               >
                 <Icon name="clock" size={14} />
                 <span>变更与成长</span>
@@ -221,80 +158,38 @@ export function App() {
           </div>
         </header>
 
-        {state.error && <div className="error" role="alert">{state.error}</div>}
+        {state.error && <div className="error" role="alert">
+          {state.error}
+          <button type="button" aria-label="关闭错误提示" onClick={state.dismissError}><Icon name="close" size={14} /></button>
+        </div>}
 
-        {page === 'briefing' || page === 'daily-report' ? (
+        {page === 'daily-report' ? (
           <DailyReportPanel key={bookmark.revision} initialDay={bookmark.day}
             companionName={companion.name}
-            companionPreferences={companion.preferences}
-            onNavigateInbox={() => setPage('delegations')}
+            onNavigateInbox={() => setPage('notifications')}
           />
-        ) : page === 'delegations' || page === 'tasks' || page === 'notifications' ? (
-          <BriefingInboxPanel
-            tasks={state.tasks}
-            onCancelTask={state.cancel}
-            onSelectSession={select}
-            initialSection={page === 'notifications' ? 'notifications' : page === 'tasks' ? 'tasks' : 'delegations'}
-          />
+        ) : page === 'tasks' ? (
+          <TaskList tasks={state.tasks} onCancel={state.cancel} onSelect={select} />
+        ) : page === 'notifications' ? (
+          <NotificationsPanel />
         ) : page === 'projects' ? (
           <ProjectsPanel sessionId={state.selected} />
-        ) : page === 'chat' ? (
-          <div className="chat-workspace">
-            {state.connected
-              && companion.onboarding
-              && !companion.onboarding.profile.completed
-              && !companion.onboarding.profile.dismissed
-              && state.messages.length === 0
-              && state.tasks.filter(task => task.session_id === state.selected).length === 0 ? (
-                <div className="onboarding-stage">
-                  <OnboardingWizard
-                    initial={companion.onboarding}
-                    preferences={companion.preferences}
-                    mode="inline"
-                    onDone={updated => companion.setOnboarding(updated)}
-                    onSkip={() => {
-                      companion.setOnboarding(current => (
-                        current ? { ...current, profile: { ...current.profile, dismissed: true } } : current
-                      ));
-                    }}
-                  />
-                </div>
-              ) : (
-                <Conversation
-                  deskProject={deskProject}
-                  sessionId={state.selected}
-                  messages={state.messages}
-                  tasks={state.tasks.filter(task => task.session_id === state.selected)}
-                  onCancel={state.cancel}
-                  companionName={companion.name}
-                  companionPreferences={companion.preferences}
-                  onboarding={companion.onboarding}
-                  onQuickSend={text => { void state.send(text, 'foreground').catch(() => undefined); }}
-                />
-              )}
-            <Composer
-              key={state.selected}
-              disabled={!state.connected}
-              onSend={state.send}
-              projectSlot={<ProjectSelector inline onBind={setDeskProject} sessionId={state.selected} connected={state.connected} />}
-            />
-          </div>
-        ) : page === 'courtyard' ? (
-          <Suspense fallback={null}>
-            <Courtyard name={companion.name} preferences={companion.preferences}/>
-          </Suspense>
+        ) : page === 'visit' ? (
+          <DesktopVisit />
         ) : page === 'companionship' ? (
           <CompanionshipPanel sessionId={state.selected} />
         ) : page === 'focus' ? (
           <FocusPanel />
         ) : page === 'appearance' ? (
           <CompanionPanel />
-        ) : page === 'settings' ? (
-          <SettingsPanel />
+        ) : space === 'settings' ? (
+          <SettingsPanel initialSection={page === 'models' ? 'credentials' : page === 'updates' ? 'updates' : 'general'} />
         ) : (
           <KnowledgePanel
             key={page === 'skills' ? 'skills' : 'memory'}
             page={page === 'skills' ? 'skills' : 'memory'}
+            sessionId={state.selected}
+            companionPreferences={companion.preferences}
             onboarding={companion.onboarding}
             onEditOnboarding={() => setEditingOnboarding(true)}
             companionName={companion.name}
@@ -303,7 +198,6 @@ export function App() {
       </main>
       <ProfileAuditDrawer
         open={auditOpen}
-        initialTab={auditInitialTab}
         sessionId={state.selected}
         onSelectSession={select}
         onClose={() => setAuditOpen(false)}

@@ -1,3 +1,4 @@
+const { openHouse } = require('./isolated-desktop.cjs');
 const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
 const { resolve } = require('node:path');
@@ -5,9 +6,11 @@ const { resolve } = require('node:path');
   const root = resolve(__dirname, '../..');
   const application = await electron.launch({ args: [resolve(__dirname, '..')], env: { ...process.env, LOBUDDY_DATA_DIR: resolve(root, '.local-upgrade/ts-voice-download/data'), LOBUDDY_WORKSPACE: resolve(root, '.local-upgrade/ts-voice-download/workspace') } });
   try {
-    const page = await application.firstWindow();
-    await page.getByText('服务已连接', { exact: true }).waitFor(); await page.bringToFront();
+    const page = await openHouse(application);
+    await page.bringToFront();
     await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('button',{name:'高级能力'}).click();
+    await page.getByRole('button',{name:/电脑接管与语音/}).click();
     await page.getByRole('heading', { name: '连续语音陪伴', exact: true }).waitFor();
     const status = await page.evaluate(() => window.lobuddy.request('voice.get', {}, crypto.randomUUID()));
     if (!status.model_ready) {

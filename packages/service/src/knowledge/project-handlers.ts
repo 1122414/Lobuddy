@@ -1,8 +1,7 @@
 import { createHash } from 'node:crypto';
-import { DelegationViewSchema, type SourceView } from '@lobuddy/contracts';
+import type { SourceView } from '@lobuddy/contracts';
 import type { Handlers } from '../rpc-server.js';
 import type { TaskCoordinator } from '../tasks/coordinator.js';
-import { parseStoredJson } from '../storage/json.js';
 import { ProjectService } from './projects.js';
 export function projectHandlers(projects: ProjectService, tasks: TaskCoordinator): Handlers {
   const repo = projects.repo;
@@ -17,9 +16,7 @@ export function projectHandlers(projects: ProjectService, tasks: TaskCoordinator
   return {
     'project.list': () => repo.projects(),
     'project.create': (p,c) => { projects.clean(p.name + p.goal,false); return repo.create(c.requestId,p); },
-    'project.get': p => ({ project: repo.project(p.project_id), sources: repo.sources().filter(s => s.project_id === p.project_id).map(s => projects.fresh(s)),
-      delegations: projects.store.connection.prepare('SELECT body FROM delegation ORDER BY rowid DESC').all()
-        .map(row => DelegationViewSchema.parse(parseStoredJson(String(row.body)))).filter(d => d.spec.project_id === p.project_id) }),
+    'project.get': p => ({ project: repo.project(p.project_id), sources: repo.sources().filter(s => s.project_id === p.project_id).map(s => projects.fresh(s)) }),
     'project.edit': p => {
       projects.clean(p.name + p.goal,false);
       if (tasks.activeStates().some(state => state.project_id === p.project_id)) throw Error('请等待当前项目对话结束或先取消，再修改项目');

@@ -22,8 +22,7 @@ const { waitFor } = require('./wait-for.cjs');
       ...(!process.env.LOBUDDY_PACKAGE_REAL ? {LLM_API_KEY: 'synthetic-unused', LLM_MULTIMODAL_API_KEY: 'synthetic-unused', FISH_API_KEY: 'synthetic-unused',TYPESAFE_API_KEY:'synthetic-unused'} : {}) };
     app = await electron.launch({ executablePath: join(target, 'Contents/MacOS/Lobuddy'), args: [`--user-data-dir=${join(temp,'profile')}`], cwd: temp, env, timeout: 30000 });
     app.process().stderr.on('data',bytes=>{const match=/Business task failed: [A-Za-z_:]+/.exec(String(bytes));if(match)console.log(match[0]);});
-    const page = await app.firstWindow();
-    await page.getByText('服务已连接', { exact: true }).waitFor();
+    const page = await require('./isolated-desktop.cjs').openHouse(app);
     assert.equal(await app.evaluate(({app}) => app.isPackaged), true);
     assert.equal(await app.evaluate(()=>process.env.PATH),'/usr/bin:/bin');
     await page.evaluate(async () => {

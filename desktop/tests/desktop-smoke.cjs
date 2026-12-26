@@ -1,3 +1,4 @@
+const { openHouse, openReader, newConversation } = require('./isolated-desktop.cjs');
 const { waitFor } = require('./wait-for.cjs');
 // Real Electron + TypeScript business process + DSH; temporary workspace only.
 const { _electron: electron } = require('playwright');
@@ -9,21 +10,21 @@ const capture = async (page, path) => { try { await page.screenshot({path,timeou
 (async () => {
   const temporary = mkdtempSync(join(tmpdir(), 'lobuddy-desktop-'));
   const desktop = resolve(__dirname, '..');
-  const args = process.env.LOBUDDY_PACKAGE ? [] : require('./isolated-desktop.cjs').isolatedDesktopArgs(temporary);
+  const args = process.env.LOBUDDY_PACKAGE ? ['--user-data-dir=' + join(temporary, 'profile')] : require('./isolated-desktop.cjs').isolatedDesktopArgs(temporary);
   const application = await electron.launch({ args, executablePath: process.env.LOBUDDY_PACKAGE || undefined, env: { ...process.env, LOBUDDY_DATA_DIR: join(temporary, 'data'), LOBUDDY_WORKSPACE: join(temporary, 'workspace') }, timeout: 30000 });
   application.process().stderr.on('data', chunk => { const match = /Business task failed: [A-Za-z]+/.exec(chunk.toString()); if (match) console.log(match[0]); });
   try {
-    let page = await application.firstWindow();
+    const house = await openHouse(application);
+    let page = await openReader(application, house);
     page.setDefaultTimeout(30000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.getByText('服务已连接', { exact: true }).waitFor();
+    house.on('pageerror', error => errors.push(error.message));
     assert.equal(await page.evaluate(() => typeof window.require), 'undefined');
     assert.equal(await page.evaluate(() => typeof window.process), 'undefined');
     const preferences = await application.evaluate(({ BrowserWindow }) => { const p = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'lobuddy://app/index.html').webContents.getLastWebPreferences(); return { sandbox: p.sandbox, isolation: p.contextIsolation, node: p.nodeIntegration }; });
     assert.deepEqual(preferences, { sandbox: true, isolation: true, node: false });
-    await page.getByRole('button', { name: '新对话', exact: true }).click();
-    await page.locator('.session-list button').waitFor();
+    await newConversation(page);
     const send = async text => {
       await page.getByRole('textbox', { name: '消息', exact: true }).fill(text);
       await page.getByRole('button', { name: '发送', exact: true }).click();
@@ -35,28 +36,22 @@ const capture = async (page, path) => { try { await page.screenshot({path,timeou
     };
     await send('请只回复“你好呀”。');
     await page.locator('.message.assistant .message-content').waitFor({ timeout: 90000 }).catch(async error => {
-      console.log(await page.locator('body').innerText());
-      console.log(await page.evaluate(() => window.lobuddy.request('task.list', {}, crypto.randomUUID())));
       await capture(page, '/tmp/lobuddy-p3-failure.png');
       throw error;
     });
     await terminal('completed');
     assert.equal(await page.locator('.message.user').count(), 1);
     await page.reload();
-    await page.getByText('服务已连接', { exact: true }).waitFor();
+    await page.locator('[data-layout="reader"]').waitFor();
     await page.locator('.message.assistant .message-content').waitFor();
     assert.equal(await page.locator('.message.user').count(), 1);
     console.log('PASS: isolated Electron renderer, real model, persisted history after reload');
     await send('请调用 lobuddy_write_file 写入 acceptance.txt，内容 hello。若拒绝，就停止，不要重试。');
     await page.getByRole('dialog').waitFor({ timeout: 90000 });
-    await page.evaluate(() => window.lobuddy.windowAction('chat'));
-    await page.waitForTimeout(500);
-    const quick = application.windows().find(window => window.url().includes('surface=quick'));
-    assert.ok(quick);
-    await quick.getByRole('dialog').waitFor();
+    await house.getByRole('dialog').waitFor();
     assert.equal(await page.evaluate(async () => (await window.lobuddy.request('approval.list', {}, crypto.randomUUID())).length), 1);
-    await quick.getByRole('button', { name: '拒绝', exact: true }).click();
-    await quick.getByRole('button', { name: '关闭快速聊天' }).click();
+    await page.getByRole('button', { name: '拒绝', exact: true }).click();
+    await house.getByRole('dialog').waitFor({state:'hidden'});
     await terminal('completed');
     assert.equal(existsSync(join(temporary, 'workspace/acceptance.txt')), false);
     await send('现在我明确允许本次写入。请调用 lobuddy_write_file 写入 acceptance.txt，内容 hello；若拒绝，就停止。');
@@ -79,26 +74,23 @@ const capture = async (page, path) => { try { await page.screenshot({path,timeou
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await page.getByText('已取消', { exact: true }).waitFor({ timeout: 90000 });
     console.log('PASS: cancellation is visible as cancelled');
-    await page.getByRole('button', { name: '任务', exact: true }).click();
-    await page.getByRole('region', { name: '任务列表' }).waitFor();
-    assert.equal(await page.locator('.task-list .task-row').count(), 5);
-    await page.getByRole('button', { name: '对话', exact: true }).click();
-    const nextWindow = application.waitForEvent('window');
-    await application.evaluate(({ BrowserWindow, app }) => { const window = BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'lobuddy://app/index.html'); window.once('closed', () => app.emit('activate')); window.close(); });
-    page = await nextWindow;
-    await page.getByText('服务已连接', { exact: true }).waitFor();
+    await house.getByRole('tab', { name: '任务进度' }).click();
+    await house.getByRole('region', { name: '任务列表' }).waitFor();
+    assert.equal(await house.locator('.task-list .task-row').count(), 5);
+    await page.close();
+    page = await openReader(application, house);
+    page.on('pageerror', error => errors.push(error.message));
     await page.locator('.message.user').first().waitFor();
     assert.equal(await page.locator('.message.user').count(), 5);
     console.log('PASS: actual window close/reopen preserves five distinct submissions');
     await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL() === 'lobuddy://app/index.html').setSize(1536, 1024));
-    await capture(page, '/tmp/lobuddy-p3-desktop.png');
+    await capture(house, '/tmp/lobuddy-p3-desktop.png');
     assert.deepEqual(errors, []);
     console.log('PASS: task navigation and renderer error check');
   } catch (error) {
-    console.error(error);
+    console.error('Desktop smoke failed', error.name);
     const page = application.windows().find(window => !window.isClosed());
     if (page) {
-      console.log(await page.evaluate(() => window.lobuddy.request('task.list', {}, crypto.randomUUID())));
       await capture(page, '/tmp/lobuddy-p3-failure.png');
     }
     throw error;

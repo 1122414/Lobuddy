@@ -92,7 +92,7 @@ export function ProjectSelector({
                 </option>
               ))}
             </select>
-            {projects.length === 0 && <small className="quiet">暂无项目，可在「记忆与画像 → 项目空间」中新建。</small>}
+            {projects.length === 0 && <small className="quiet">暂无项目，可在「陪伴记忆 → 项目空间」中新建。</small>}
             {error && <small role="alert" className="error-inline">{error}</small>}
           </div>
         )}
@@ -137,7 +137,6 @@ export function ProjectsPanel({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState('');
   const [correction, setCorrection] = useState('');
-  const [delegations, setDelegations] = useState<Array<{ id: string; status?: string; spec: { goal: string } }>>([]);
   const ids = useRef({ create: crypto.randomUUID(), share: crypto.randomUUID() });
 
   const refresh = async () => {
@@ -149,18 +148,6 @@ export function ProjectsPanel({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     void refresh().catch(e => setError(errorText(e)));
   }, []);
-
-  useEffect(() => {
-    let alive = true;
-    if (selected) {
-      void request('project.get', { project_id: selected })
-        .then(v => { if (alive) setDelegations(v.delegations); })
-        .catch(e => { if (alive) setError(errorText(e)); });
-    } else {
-      setDelegations([]);
-    }
-    return () => { alive = false; };
-  }, [selected, sources]);
 
   const perform = async (fn: () => Promise<unknown>) => {
     if (busy) return;
@@ -393,7 +380,7 @@ export function ProjectsPanel({ sessionId }: { sessionId: string }) {
           <div>
             <h2>{selectedProject ? `「${selectedProject.name}」的已分享材料` : '当前会话的已分享材料'}</h2>
             <span className="hairline-section-sub">
-              共 {shared.length} 份{delegations.length > 0 ? ` · 关联 ${delegations.length} 项托付` : ''}
+              共 {shared.length} 份
             </span>
           </div>
         </header>

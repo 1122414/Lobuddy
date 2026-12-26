@@ -1,3 +1,5 @@
+// Retired 2D implementation. Kept offline for compatibility tests only.
+// No window, IPC or listener instantiates it. The reusable channel lives in courtyard-link.ts.
 import type { Album, Character, Keepsake } from '../../shared/desktop-protocol';
 import type { Detail, Moment, Piece, Scene, Seat } from '../../shared/courtyard';
 

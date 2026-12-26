@@ -1,4 +1,4 @@
-const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
+const { isolatedDesktopArgs, openHouse } = require('./isolated-desktop.cjs');
 const { waitFor } = require('./wait-for.cjs');
 const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
@@ -15,10 +15,10 @@ const { join,resolve } = require('node:path');
   const launch = () => electron.launch({ args: isolatedDesktopArgs(temporary),env,timeout: 120000 });
   const call = (page,method,params = {}) => page.evaluate(({method,params}) => window.lobuddy.request(method,params,crypto.randomUUID()),{method,params});
   try {
-    app = await launch(); phase = 'service-ready'; let page = await app.firstWindow();
-    await page.getByText('服务已连接',{exact: true}).waitFor({timeout: 30000});
+    app = await launch(); phase = 'service-ready'; let page = await openHouse(app);
     phase = 'open-companionship';
-    await page.getByRole('button',{name: '陪伴',exact: true}).click();
+    await page.getByRole('button', { name: '桌宠与感官', exact: true }).click();
+    await page.getByRole('tab', { name: '桌面感知与陪伴' }).click();
     phase = 'read-default';
     assert.equal((await call(page,'discovery.get')).policy.enabled,false);
     const memoriesBefore = await call(page,'memory.list');
@@ -60,9 +60,9 @@ const { join,resolve } = require('node:path');
       await panel.getByRole('heading',{name: `${first.items[0].repository} · ${first.items[0].title}`,exact: true}).scrollIntoViewIfNeeded();
       await page.screenshot({path: path.replace(/\.png$/iu,'.releases.png')});
     }
-    phase = 'restart'; await app.close(); app = await launch(); page = await app.firstWindow();
-    await page.getByText('服务已连接',{exact: true}).waitFor({timeout: 30000});
-    await page.getByRole('button',{name: '陪伴',exact: true}).click();
+    phase = 'restart'; await app.close(); app = await launch(); page = await openHouse(app);
+    await page.getByRole('button', { name: '桌宠与感官', exact: true }).click();
+    await page.getByRole('tab', { name: '桌面感知与陪伴' }).click();
     const restarted = await call(page,'discovery.get'); assert.equal(restarted.used,first.used);
     assert.deepEqual(restarted.items.map(item => item.id),first.items.map(item => item.id));
     report.checks.push('restart-retains-cache-and-budget');

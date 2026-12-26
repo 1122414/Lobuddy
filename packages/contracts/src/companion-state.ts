@@ -59,14 +59,13 @@ export const JournalPolicySchema = z.object({
 export type JournalPolicy = z.infer<typeof JournalPolicySchema>;
 
 export const ButlerDailyNarrativeRequestSchema = z.strictObject({
-  day: unicodeString({ min: 8, max: 16 }),
+  day: z.iso.date(),
   active_minutes: z.number().int().nonnegative().max(1440),
   typing_keystrokes: z.number().int().nonnegative().max(2_000_000),
   peak_kpm: z.number().int().nonnegative().max(2000).default(0),
   peak_hour: z.number().int().min(-1).max(23).default(-1),
   focus_minutes: z.number().int().nonnegative().max(1440).default(0),
   chat_sessions: z.number().int().nonnegative().max(500).default(0),
-  completed_delegations: z.number().int().nonnegative().max(500).default(0),
   top_apps: z.array(z.strictObject({
     name: unicodeString({ min: 1, max: 60 }),
     category: unicodeString({ min: 1, max: 30 }),
@@ -82,7 +81,13 @@ export const ButlerDailyNarrativeRequestSchema = z.strictObject({
   open_loops: z.array(unicodeString({ min: 1, max: 160 })).max(10).default([]),
 });
 export type ButlerDailyNarrativeRequest = z.infer<typeof ButlerDailyNarrativeRequestSchema>;
+// Only the service can supply interest material. Never accept it on a renderer request.
+export const DailyBriefingsSchema = z.array(z.strictObject({
+  title: unicodeString({ min: 1, max: 80 }),
+  source: unicodeString({ min: 1, max: 32 }),
+})).max(5);
 export const ButlerDailyNarrativeResponseSchema = z.strictObject({
+  briefings: DailyBriefingsSchema.optional(),
   headline: unicodeString({ min: 1, max: 160 }),
   summary: unicodeString({ min: 1, max: 600 }),
   insights: z.array(unicodeString({ min: 1, max: 180 })).max(6),

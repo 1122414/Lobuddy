@@ -2,15 +2,11 @@ import { Keyboard, Pause, Timer } from 'lucide-react';
 import { isDailyReportSeen, markDailyReportSeen, onReportRead } from './reportBookmark';
 import { PetBody, PET_ACTIVITY_LABELS, type PetActivity } from './components/PetBody';
 import { useEffect, useRef, useState } from 'react';
-import type { ActivityReview, BriefingCard, CompanionNotice, CompanionPreferences, DelegationView, NotificationView, OnboardingView, ResultsByMethod, TurnState } from '../../shared/desktop-protocol';
+import type { CompanionNotice, CompanionPreferences, OnboardingView } from '../../shared/desktop-protocol';
 import type { DailyReportEntry, Focus, PetDockEdge, PetRoamState, PetTypingIntensity, PetTypingState, PetTypingTier, PetStageCue } from '../../shared/desktop-api';
 import { errorText, request } from './api';
-import { ApprovalDialog } from './components/ApprovalDialog';
-import { Composer, composerDraftKey } from './components/Composer';
-import { Conversation } from './components/Conversation';
+import { composerDraftKey } from './components/Composer';
 import { Icon } from './components/Icon';
-import { ProjectSelector } from './components/ProjectsPanel';
-import { VoiceControls } from './components/VoiceControls';
 import {
   applyThemeTokens,
   readPetAtlasConfig,
@@ -19,9 +15,7 @@ import {
   writeUiThemePrefs,
 } from './theme';
 import { pickAppCuriosityLine, pickReaction, type ReactionKind } from './petReactions';
-import { useDesktop } from './useDesktop';
 import { usePetPresence } from './usePetPresence';
-import { useEngagement } from './useEngagement';
 import { useNotificationBubble } from './useNotificationBubble';
 
 export function useCompanion() {
@@ -51,20 +45,21 @@ export function useCompanion() {
     let alive = true, loading = false;
     let lastServerBg: number | null = null;
     const opened=performance.now();
+    const petSurface = document.documentElement.dataset.surface === 'pet';
 
     const refresh = async () => {
-      if (loading) return;
+      if (loading || document.hidden) return;
       loading = true;
       try {
         const [config, uiTheme, pet, tasks, approvals, timer, invitation, voice, profileView] = await Promise.all([
           request('companion.get', {}),
           request('config.ui.get', {}).catch(() => null),
           request('pet.get', {}),
-          request('task.list', {}),
-          request('approval.list', {}),
+          petSurface ? request('task.list', {}) : [],
+          petSurface ? request('approval.list', {}) : [],
           request('focus.get', {}),
-          document.documentElement.dataset.surface === 'pet' ? request('companionship.poll', {}) : Promise.resolve(null),
-          request('voice.get', {}),
+          petSurface ? request('companionship.poll', {}) : Promise.resolve(null),
+          petSurface ? request('voice.get', {}) : null,
           request('profile.onboarding.get', {}).catch(() => null),
         ]);
         if (!alive) return;
@@ -96,9 +91,9 @@ export function useCompanion() {
         setActivity(
           approvals.length
             ? 'approval'
-            : voice.voice_id && voice.state === 'speaking'
+            : voice?.voice_id && voice.state === 'speaking'
               ? 'speaking'
-              : voice.voice_id && voice.state === 'listening'
+              : voice?.voice_id && voice.state === 'listening'
                 ? 'listening'
                 : tasks.some(task => task.status === 'running' && task.lane === 'foreground')
                   ? 'thinking'
@@ -120,8 +115,9 @@ export function useCompanion() {
     const stopEvents = window.lobuddy?.subscribe(event => {
       if (event.kind === 'config.changed') void refresh();
     });
+    document.addEventListener('visibilitychange', refresh);
     const timer = setInterval(() => { void refresh(); }, 1000);
-    return () => { alive = false; clearInterval(timer); stopEvents?.(); };
+    return () => { alive = false; clearInterval(timer); stopEvents?.(); document.removeEventListener('visibilitychange', refresh); };
   }, []);
 
   return {
@@ -419,8 +415,8 @@ export function PetSurface() {
     setOpening(true);
     setOpenError('');
     try {
-      if (delivery) {
-        await window.lobuddy?.windowAction('manage');
+      if (delivery && state.activity !== 'approval') {
+        await window.lobuddy?.openRoom({ page: 'notifications' });
         return;
       }
       if (!state.error && state.activity !== 'approval') retryNotice.current ||= state.notice?.notice_id ?? '';
@@ -431,7 +427,7 @@ export function PetSurface() {
         });
         localStorage.setItem('lobuddy-session', result.session_id);
       }
-      await window.lobuddy?.windowAction('chat');
+      await window.lobuddy?.windowAction('reader');
       retryNotice.current = '';
     } catch {
       setOpenError('暂时没接上这句话，点这里重试。');
@@ -494,7 +490,6 @@ export function PetSurface() {
         localStorage.setItem(composerDraftKey, offer.handoffToken);
       } else {
         await window.lobuddy.petPresenceDismissOffer(offer.id);
-        if (offer.kind === 'morning_brief') localStorage.setItem('lobuddy-open-page', 'daily-report');
         await window.lobuddy.windowAction(offer.kind === 'morning_brief' ? 'manage' : 'chat');
       }
     } catch {
@@ -530,9 +525,7 @@ export function PetSurface() {
     state.ready && state.focus.state!=='focusing' && displayActivity==='quiet' && effectiveRoam==='idle'
     ? pendingDailyReport : null;
   const openPage=(target:'appearance'|'daily-report',entry?:DailyReportEntry)=>{
-    const page=entry ? 'daily-report/'+entry.day : target;
-    try { localStorage.setItem('lobuddy-open-page',page); } catch { /* Manage remains accessible. */ }
-    call('manage');
+    void window.lobuddy?.openRoom(target === 'daily-report' ? { page: target, day: entry?.day } : { page: target });
   };
 
   return (
@@ -695,7 +688,7 @@ export function PetSurface() {
         <button
           className="pet-touch"
           data-pet-hit
-          aria-label="单击打开快速聊天，双击轻戳互动，拖动可移动桌宠，右键打开菜单"
+          aria-label="单击打开指令胶囊，双击轻戳互动，拖动可移动桌宠，右键打开菜单"
           onContextMenu={event => {
             event.preventDefault();
             event.stopPropagation();
@@ -785,19 +778,19 @@ export function PetSurface() {
               onClick={()=>void toggleFocus()}>
               {state.focus.state==='focusing'?<Pause size={15}/>:<span className="toy moon" aria-hidden="true"/>}
             </button>
-            <button type="button" title="快速聊天与指路" aria-label="快速聊天" onClick={()=>call('chat')}>
+            <button type="button" title="指令与语音 · ⌘⌥Space" aria-label="指令与语音" onClick={()=>call('chat')}>
               <span className="toy sign" aria-hidden="true"/>
             </button>
             <button type="button" title="手记" aria-label="打开手记" onClick={()=>openPage('daily-report',pendingDailyReport ?? undefined)}>
               <span className="toy book" aria-hidden="true"/>
             </button>
-            <button type="button" title="小屋与外观" aria-label="打开小屋" onClick={()=>openPage('appearance')}>
+            <button type="button" title="桌宠与感官" aria-label="桌宠与感官" onClick={()=>openPage('appearance')}>
               <span className="toy paint" aria-hidden="true"/>
             </button>
             <button type="button" className={roamEnabled?'active':undefined} aria-pressed={roamEnabled}
               title={roamEnabled?'关闭桌面闲逛':'开启桌面闲逛'} aria-label={roamEnabled?'关闭桌面闲逛':'开启桌面闲逛'}
               onClick={()=>void toggleRoam()}><Icon name="steps" size={15}/></button>
-            <button type="button" title="打开管理窗口" aria-label="打开管理窗口" onClick={()=>call('manage')}>
+            <button type="button" title="打开小屋 · 今日手账" aria-label="打开小屋" onClick={()=>call('manage')}>
               <Icon name="expand" size={14}/>
             </button>
           </div>
@@ -812,291 +805,6 @@ export function PetSurface() {
           typingActive ? <><Keyboard size={13}/>{typingState.todayCount.toLocaleString('zh-CN')}</> :
           PET_ACTIVITY_LABELS[displayActivity]}
       </span>
-    </div>
-  );
-}
-
-function QuickBriefing({ focus }: { focus: Focus }) {
-  const [notifications, setNotifications] = useState<NotificationView[]>([]);
-  const [care, setCare] = useState<ResultsByMethod['care.get'] | null>(null);
-  const [delegations, setDelegations] = useState<DelegationView[]>([]);
-  const [feed, setFeed] = useState<BriefingCard[]>([]);
-  const [review, setReview] = useState<ActivityReview | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const load = async () => {
-    const [n, c, d, f, r] = await Promise.all([
-      request('notification.list', {}),
-      request('care.get', {}),
-      request('delegation.list', {}),
-      request('briefing.feed.list', { status: 'all', limit: 4 }),
-      request('activity.review', { window_days: 7 }),
-    ]);
-    setNotifications(n);
-    setCare(c);
-    setDelegations(d);
-    setFeed(f);
-    setReview(r);
-  };
-
-  useEffect(() => {
-    let alive = true;
-    void load().catch(() => undefined);
-    const timer = setInterval(() => { if (alive) void load().catch(() => undefined); }, 5000);
-    return () => { alive = false; clearInterval(timer); };
-  }, []);
-
-  const unread = notifications.filter(item => !['read', 'cancelled', 'missed'].includes(item.status || 'pending'));
-  const activeCare = (care?.items || []).filter(item => ['active', 'preparing', 'deferred'].includes(item.status));
-  const pendingDelegations = delegations.filter(item => !['completed', 'cancelled', 'failed'].includes(item.status || 'draft'));
-
-  const toggleFocus = async () => {
-    setBusy(true);
-    try {
-      const method = focus.state === 'focusing' ? 'focus.pause' : focus.state === 'paused' ? 'focus.resume' : 'focus.start';
-      await request(method, method === 'focus.start' ? { minutes: 25 } : {});
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section className="quick-briefing" aria-label="快捷管家简报">
-      <div className="quick-focus-bar">
-        <div>
-          <strong>{focus.state === 'focusing' ? '专注进行中' : focus.state === 'paused' ? '专注已暂停' : '专注陪伴'}</strong>
-          <small>
-            {focus.state === 'focusing' || focus.state === 'paused'
-              ? `剩余 ${String(Math.floor(focus.seconds_remaining / 60)).padStart(2, '0')}:${String(focus.seconds_remaining % 60).padStart(2, '0')}`
-              : '默认 25 分钟安静陪伴'}
-          </small>
-        </div>
-        <button type="button" className="secondary-btn" disabled={busy} onClick={() => void toggleFocus()}>
-          {focus.state === 'focusing' ? '暂停' : focus.state === 'paused' ? '继续' : '开始专注'}
-        </button>
-      </div>
-
-      {review && (
-        <div className="quick-briefing-group">
-          <h4>近期回顾（近 7 天）</h4>
-          <div className="quick-briefing-item">
-            <p>{review.headline}</p>
-            <small>专注 {review.stats.focus_minutes} 分钟 · 对话 {review.stats.sessions} 段</small>
-          </div>
-        </div>
-      )}
-
-      {feed.length > 0 && (
-        <div className="quick-briefing-group">
-          <h4>关注速报（{feed.length}）</h4>
-          {feed.slice(0, 3).map(card => (
-            <div className="quick-briefing-item" key={card.id}>
-              <p><strong>{card.title}</strong></p>
-              {card.url && (
-                <button
-                  type="button"
-                  className="ghost-link"
-                  onClick={() => void window.lobuddy?.openExternal(card.url).catch(() => undefined)}
-                >
-                  原文
-                </button>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      <div className="quick-briefing-group">
-        <h4>未读提醒（{unread.length}）</h4>
-        {unread.length === 0 ? (
-          <p className="quiet">暂时没有未读提醒。</p>
-        ) : (
-          unread.slice(0, 4).map(item => (
-            <div className="quick-briefing-item" key={item.id}>
-              <p>{item.text}</p>
-              <button
-                type="button"
-                className="ghost-link"
-                onClick={() => void request('notification.read', { notification_id: item.id }).then(() => load()).catch(() => undefined)}
-              >
-                我看到了
-              </button>
-            </div>
-          ))
-        )}
-      </div>
-
-      <div className="quick-briefing-group">
-        <h4>惦记着你的事（{activeCare.length}）</h4>
-        {activeCare.length === 0 ? (
-          <p className="quiet">最近没有待跟进的近况。</p>
-        ) : (
-          activeCare.slice(0, 3).map(item => (
-            <div className="quick-briefing-item" key={item.id}>
-              <p><strong>{item.title}</strong></p>
-              <small>{new Date(item.next_at * 1000).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>
-            </div>
-          ))
-        )}
-      </div>
-
-      <div className="quick-briefing-group">
-        <h4>进行中的托付（{pendingDelegations.length}）</h4>
-        {pendingDelegations.length === 0 ? (
-          <p className="quiet">暂无进行中的委托。</p>
-        ) : (
-          pendingDelegations.slice(0, 3).map(item => (
-            <div className="quick-briefing-item" key={item.id}>
-              <p>{item.spec.goal}</p>
-            </div>
-          ))
-        )}
-      </div>
-
-      <button type="button" className="secondary-btn quick-open-manage" onClick={() => { void window.lobuddy?.windowAction('manage'); }}>
-        在管理窗口查看完整简报
-      </button>
-    </section>
-  );
-}
-
-export function QuickChat() {
-  const state = useDesktop();
-  useEngagement(true);
-  const companion = useCompanion();
-  const [tab, setTab] = useState<'chat' | 'briefing'>('chat');
-  const [opening, setOpening] = useState<{ line: boolean } | null>(null);
-  const [detailedDraft, setDetailedDraft] = useState(false);
-  const [voiceActive, setVoiceActive] = useState(false);
-  const [sent, setSent] = useState<TurnState>();
-  const turn = sent && sent.session_id === state.selected
-    ? state.tasks.find(task => task.turn_id === sent.turn_id) ?? sent : undefined;
-  const pending = turn && (turn.status === 'queued' || turn.status === 'running');
-  const forced = Boolean(state.approvals.length || state.error || voiceActive || detailedDraft);
-  const line = opening?.line && !forced;
-  const layout = !line ? 'reader' : turn ? 'reply' : 'line';
-  const expand = () => setOpening({ line: false });
-  const hide = () => { void window.lobuddy?.windowAction('hide').catch(() => undefined); };
-
-  useEffect(() => window.lobuddy?.onQuickOpen?.(compact => {
-    setOpening({ line: compact });
-    setTab('chat');
-  }), []);
-  useEffect(() => {
-    if (opening) void window.lobuddy?.fitQuick?.(layout).catch(() => undefined);
-  }, [layout, opening]);
-  useEffect(() => {
-    if (!turn || pending) return;
-    const timeout = setTimeout(() => setSent(undefined), 24_000);
-    return () => clearTimeout(timeout);
-  }, [turn?.turn_id, pending]);
-  useEffect(() => {
-    if (sent && sent.session_id !== state.selected) setSent(undefined);
-  }, [sent, state.selected]);
-  const background = state.tasks.filter((task: TurnState) => task.lane === 'background' && ['queued', 'running'].includes(task.status));
-
-  useEffect(() => {
-    const openDraft = () => { if (localStorage.getItem(composerDraftKey)) setTab('chat'); };
-    openDraft();
-    window.addEventListener('storage', openDraft);
-    return () => window.removeEventListener('storage', openDraft);
-  }, []);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented && state.approvals.length === 0) {
-        hide();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [state.approvals.length]);
-
-  return (
-    <div className={line ? 'quick-chat quick-line' : 'quick-chat'} data-layout={layout}>
-      {line && turn && (
-        <div className="line-reply" role="status">
-          <button type="button" title="展开阅读" onClick={expand}>
-            <span>{pending ? turn.output_text || '想一想…' : turn.status === 'completed' ? turn.output_text || '查看回复' : turn.status === 'failed' ? '没能完成，查看详情' : '已停下'}</span>
-          </button>
-          {pending ? (
-            <button type="button" aria-label="停止回答" onClick={() => state.cancel(turn.turn_id)}><Icon name="stop" size={14} /></button>
-          ) : (
-            <button type="button" aria-label="收起回复" onClick={() => setSent(undefined)}><Icon name="close" size={14} /></button>
-          )}
-        </div>
-      )}
-      {line && <button type="button" className="line-open" title="展开对话、图片和指路" aria-label="展开对话" onClick={expand}><Icon name="plus" size={18} /></button>}
-      {!line && <header>
-        <div className="quick-header-left">
-          <h1>{companion.name}</h1>
-          <div className="quick-tabs" role="tablist" aria-label="快捷窗口视图">
-            <button type="button" role="tab" aria-selected={tab === 'chat'} className={tab === 'chat' ? 'active' : ''} onClick={() => setTab('chat')}>
-              对话
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'briefing'} className={tab === 'briefing' ? 'active' : ''} onClick={() => setTab('briefing')}>
-              简报
-            </button>
-          </div>
-        </div>
-        <div className="quick-header-actions">
-          {tab === 'chat' && state.needsModel && (
-            <button type="button" className="model-setup" title="配置模型和密钥后重启" onClick={() => {
-              try { localStorage.setItem('lobuddy-open-page', 'settings'); } catch { /* Management still has a settings button. */ }
-              void window.lobuddy?.windowAction('manage');
-            }}>配置模型</button>
-          )}
-          {!forced && <button type="button" aria-label="收成一行" title="收成一行" onClick={() => { setTab('chat'); setOpening({ line: true }); }}>
-            <Icon name="chevron-left" size={16} />
-          </button>}
-          <button type="button" aria-label="展开管理窗口" onClick={() => { void window.lobuddy?.windowAction('manage'); }}>
-            <Icon name="expand" size={16} />
-          </button>
-          <button type="button" aria-label="关闭快速聊天" onClick={() => { void window.lobuddy?.windowAction('hide'); }}>
-            <Icon name="close" size={16} />
-          </button>
-        </div>
-      </header>}
-      {state.error && <div className="error" role="alert">{state.error}</div>}
-      {tab === 'briefing' && <QuickBriefing focus={companion.focus} />}
-      {tab === 'chat' && !line && (
-        <>
-          <Conversation
-            sessionId={state.selected}
-            compact
-            messages={state.messages}
-            tasks={state.tasks.filter(task => task.session_id === state.selected)}
-            onCancel={state.cancel}
-            companionName={companion.name}
-            companionPreferences={companion.preferences}
-            onboarding={companion.onboarding}
-            onQuickSend={text => { void state.send(text, 'foreground').catch(() => undefined); }}
-          />
-          {background.length > 0 && (
-            <div className="quick-task">
-              <Icon name="work" size={14} />
-              <span>{background.length} 个后台任务进行中</span>
-            </div>
-          )}
-        </>
-      )}
-      <div className="quick-input" hidden={tab !== 'chat'}>
-        <VoiceControls session={state.selected} create={state.create} onActive={setVoiceActive} />
-        <Composer
-          compact
-          key={state.selected}
-          lineName={line ? companion.name : undefined}
-          onDetailedDraft={setDetailedDraft}
-          disabled={!state.connected}
-          onSend={async (...args) => {
-            const submitted = await state.send(...args);
-            if (line) setSent(submitted);
-          }}
-          projectSlot={!line && <ProjectSelector inline compact sessionId={state.selected} connected={state.connected} />}
-        />
-      </div>
-      {line && <button type="button" className="line-close" aria-label="关闭快速聊天" title="收起 · Esc" onClick={hide}><Icon name="close" size={14} /></button>}
-      <ApprovalDialog approval={state.approvals[0]} onResolve={state.approve} />
     </div>
   );
 }

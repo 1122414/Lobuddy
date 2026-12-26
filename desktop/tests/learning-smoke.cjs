@@ -1,27 +1,22 @@
+const { offlineOptions, openHouse } = require('./isolated-desktop.cjs');
 // E0: real Electron → stdio → SQLite, synthetic data only; no model request.
 const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
-const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
+const { mkdtempSync, rmSync } = require('node:fs');
 const { tmpdir } = require('node:os');
-const { resolve, join } = require('node:path');
+const { join } = require('node:path');
 
 (async () => {
   const temporary = mkdtempSync(join(tmpdir(), 'lobuddy-e0-'));
   let application;
-  const bootstrap = join(temporary, 'bootstrap.cjs');
-  writeFileSync(bootstrap, `const { app } = require('electron');
-app.setPath('userData', ${JSON.stringify(join(temporary, 'electron'))});
-app.setAppPath(${JSON.stringify(resolve(__dirname, '..'))});
-require(${JSON.stringify(resolve(__dirname, '../dist-electron/desktop/electron/main.js'))});
-`);
-  const launch = () => electron.launch({ args: [bootstrap], env: {
-    ...process.env, LOBUDDY_DATA_DIR: join(temporary, 'data'), LOBUDDY_WORKSPACE: join(temporary, 'workspace'),
-  }, timeout: 30000 });
+  const options = await offlineOptions(temporary);
+  const launch = () => electron.launch(options);
   try {
     application = await launch();
-    const page = await application.firstWindow();
-    await page.getByText('服务已连接', { exact: true }).waitFor();
+    const page = await openHouse(application);
     await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('button', {name:'高级能力'}).click();
+    await page.getByRole('button', {name:/外部 MCP 与自我进化/}).click();
     const panel = page.getByRole('region', { name: '后台学习' });
     await panel.getByText('等你空闲后处理', { exact: true }).waitFor();
     await panel.getByLabel('空闲多久开始（秒）').fill('1');
@@ -40,8 +35,7 @@ require(${JSON.stringify(resolve(__dirname, '../dist-electron/desktop/electron/m
     await panel.getByText('已关闭', { exact: true }).waitFor();
     await application.close();
     application = await launch();
-    const restored = await application.firstWindow();
-    await restored.getByText('服务已连接', { exact: true }).waitFor();
+    const restored = await openHouse(application);
     const after = await restored.evaluate(() => window.lobuddy.request('learning.get', {}, crypto.randomUUID()));
     assert.equal(after.policy.enabled, false);
     assert.equal(after.state, 'disabled');

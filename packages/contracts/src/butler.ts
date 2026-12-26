@@ -68,6 +68,7 @@ export const BriefingCardSchema = z.strictObject({
 export type BriefingCard = z.infer<typeof BriefingCardSchema>;
 
 export const BriefingFeedListSchema = z.strictObject({
+  day: z.iso.date().optional(),
   watch_id: text(128, 0).default(''),
   status: z.enum(['all', 'unread', 'saved']).default('all'),
   limit: z.number().int().min(1).max(100).default(30),
@@ -122,7 +123,7 @@ export const ActivityReviewRequestSchema = z.strictObject({
 export type ActivityReviewRequest = z.infer<typeof ActivityReviewRequestSchema>;
 
 export const ActivityReviewItemSchema = z.strictObject({
-  kind: z.enum(['session', 'focus', 'delegation', 'care', 'memory', 'project']),
+  kind: z.enum(['session', 'focus', 'care', 'memory', 'project']),
   title: text(160),
   detail: text(400, 0).default(''),
   at: z.number().finite().nullable().default(null),
@@ -138,8 +139,6 @@ export const ActivityReviewSchema = z.strictObject({
     user_messages: z.number().int().nonnegative(),
     focus_sessions: z.number().int().nonnegative(),
     focus_minutes: z.number().int().nonnegative(),
-    completed_delegations: z.number().int().nonnegative(),
-    pending_delegations: z.number().int().nonnegative(),
     active_care: z.number().int().nonnegative(),
     new_memories: z.number().int().nonnegative(),
   }),
@@ -236,23 +235,6 @@ export const McpCallToolArgumentsSchema = z.strictObject({
   arguments: z.record(z.string(), z.unknown()).default({}),
 });
 export type McpCallToolArguments = z.infer<typeof McpCallToolArgumentsSchema>;
-
-export const DelegationManageToolArgumentsSchema = z.strictObject({
-  action: z.enum(['list', 'create', 'edit', 'pause', 'resume', 'cancel']),
-  delegation_id: text(128, 0).optional(),
-  goal: text(2000).optional(),
-  kind: z.enum(['reminder', 'source-digest', 'organize-files']).optional(),
-  local_time: text(32, 0).optional(),
-  delay_minutes: z.number().int().min(1).max(43200).optional(),
-  timezone: text(64).optional(),
-  event: z.enum(['app_returned', 'focus_finished']).optional(),
-  repeat_frequency: z.enum(['once', 'daily', 'weekly']).optional(),
-  repeat_weekdays: z.array(z.number().int().min(0).max(6)).max(7).optional(),
-  sources: z.array(text(512)).max(6).optional(),
-  auto_confirm: z.boolean().default(false),
-  reason: text(300, 0).default(''),
-});
-export type DelegationManageToolArguments = z.infer<typeof DelegationManageToolArgumentsSchema>;
 
 export const KnowledgeArchiveRequestSchema = z.strictObject({
   card_id: text(128, 0).optional(),

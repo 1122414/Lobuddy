@@ -1,3 +1,4 @@
+const { openHouse } = require('./isolated-desktop.cjs');
 // N0: isolated native lifecycle evidence. Run after npm run build.
 const { _electron: electron } = require('playwright');
 const assert = require('node:assert/strict');
@@ -124,14 +125,9 @@ function processTree(pid) {
     const child = app.process(); owned.add(child.pid);
     child.on('exit', (code, signal) => record('electron-exit', { pid: child.pid, code, signal }));
     app.on('close', () => record('playwright-close'));
-    const deadline = Date.now()+30_000;
-    while (!(page = app.windows().find(w=>w.url()==='lobuddy://app/index.html'))) {
-      if (Date.now()>deadline) throw Error('Missing management surface');
-      await pause(50);
-    }
+    page = await openHouse(app);
     page.on('close', () => record('page-close'));
     page.on('crash', () => record('page-crash'));
-    await page.getByText('服务已连接', { exact: true }).waitFor();
     const presence = await page.evaluate(()=>window.lobuddy.petPresenceStatus());
     assert.equal(presence.config.clipboardAssistEnabled,false);
     assert.equal(presence.config.workRhythmEnabled,false);

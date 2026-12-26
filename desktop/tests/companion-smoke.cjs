@@ -1,4 +1,4 @@
-const { isolatedDesktopArgs } = require('./isolated-desktop.cjs');
+const { isolatedDesktopArgs, openHouse, surface } = require('./isolated-desktop.cjs');
 const { waitFor } = require('./wait-for.cjs');
 // Native three-window acceptance, real MessagePort service, isolated durable data.
 const { _electron: electron } = require('playwright');
@@ -15,10 +15,9 @@ const { resolve, join } = require('node:path');
   const errors = [];
   try {
     application = await electron.launch({ args: isolatedDesktopArgs(temporary), env });
-    const page = await application.firstWindow(); page.setDefaultTimeout(20000);
+    const page = await openHouse(application); page.setDefaultTimeout(20000);
     page.on('pageerror', error => errors.push(error.message));
-    await page.getByText('服务已连接', { exact: true }).waitFor().catch(async error => { console.log('Startup surface:', page.url(), (await page.locator('body').innerText()).slice(0, 500)); throw error; });
-    await page.getByRole('button', { name: '桌宠与专注', exact: true }).click();
+    await page.getByRole('button', { name: '桌宠与感官', exact: true }).click();
     await page.getByRole('group',{name:'桌宠显示方式'}).waitFor();
     const pet = application.windows().find(item => item.url().includes('surface=pet'));
     assert.ok(pet); pet.on('pageerror', error => errors.push(error.message));
@@ -38,19 +37,22 @@ const { resolve, join } = require('node:path');
     await pet.waitForFunction(() => getComputedStyle(document.querySelector('.pet-sprite')).backgroundImage.includes('skadi.webp'));
     await page.locator('.management-panel').evaluate(element => { element.scrollTop = 0; });
     await page.screenshot({ path: '/tmp/lobuddy-p6-appearance.png' });
-    await page.getByRole('button', { name: '打开快速聊天', exact: true }).click();
-    await page.waitForTimeout(500);
-    const quick = application.windows().find(item => item.url().includes('surface=quick')); assert.ok(quick);
+    await page.getByRole('button', { name: '唤起指令胶囊', exact: true }).click();
+    const quick = await surface(application, 'quick');
+    await quick.getByRole('button', { name: '展开对话', exact: true }).click();
     quick.on('pageerror', error => errors.push(error.message));
     await quick.locator('.quick-empty .message-content').filter({hasText:/\S/u}).waitFor();
     await quick.screenshot({ path: '/tmp/lobuddy-p6-quick.png', omitBackground: true });
     await quick.getByLabel('消息', { exact: true }).fill('请简短地打个招呼。');
     await quick.getByRole('button', { name: '发送', exact: true }).click();
     await waitFor(quick, async () => (await window.lobuddy.request('task.list', {}, crypto.randomUUID())).some(task => task.status === 'completed'), null, { timeout: 150000 });
-    await quick.getByRole('button', { name: '关闭快速聊天' }).click();
-    await page.getByRole('button', { name: '对话', exact: true }).click();
-    await page.locator('.message.user').getByText('请简短地打个招呼。', { exact: true }).waitFor();
-    await page.getByRole('button', { name: '桌宠与专注', exact: true }).click();
+    await quick.getByRole('button', { name: '关闭指令胶囊' }).click();
+    await waitFor(page, async () => {
+      const session_id = localStorage.getItem('lobuddy-session');
+      return session_id && (await window.lobuddy.request('session.history', {session_id}, crypto.randomUUID()))
+        .some(message => message.role === 'user' && message.content === '请简短地打个招呼。');
+    });
+    await page.getByRole('button', { name: '桌宠与感官', exact: true }).click();
     await page.getByRole('tab', { name: '专注', exact: true }).click();
     await page.getByRole('button', { name: '开始专注', exact: true }).click();
     await page.getByText('专注中', { exact: true }).waitFor();
@@ -79,8 +81,7 @@ const { resolve, join } = require('node:path');
     assert.deepEqual(errors, []);
     await application.close();
     application = await electron.launch({ args: isolatedDesktopArgs(temporary), env });
-    const reopened = await application.firstWindow();
-    await reopened.getByText('服务已连接', { exact: true }).waitFor();
+    const reopened = await openHouse(application);
     const config = await reopened.evaluate(() => window.lobuddy.request('companion.get', {}, crypto.randomUUID()));
     assert.equal(config.sprite, 'skadi');
     const bounds = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(window => window.webContents.getURL().includes('surface=pet')).getBounds());

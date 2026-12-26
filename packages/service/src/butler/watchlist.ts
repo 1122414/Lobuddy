@@ -327,11 +327,18 @@ export class WatchlistService {
     return deleted;
   }
 
-  listCards(watchId = '', status: 'all' | 'unread' | 'saved' = 'all', limit = 30): BriefingCard[] {
+  listCards(watchId = '', status: 'all' | 'unread' | 'saved' = 'all', limit = 30, day?: string): BriefingCard[] {
     const prefs = this.preferences();
     const effectiveLimit = status === 'saved' ? limit : Math.min(limit, prefs.daily_limit);
     const clauses: string[] = [];
     const params: Array<string | number> = [];
+    if (day) {
+      // Match the local intake quota, including days shorter or longer than 24 hours.
+      const start = new Date(day + 'T00:00:00'), end = new Date(start);
+      end.setDate(end.getDate() + 1);
+      clauses.push('w.enabled=1 AND c.fetched_at>=? AND c.fetched_at<? AND c.fetched_at<=? AND c.published_at<=?');
+      params.push(start.getTime()/1000,end.getTime()/1000,this.now(),Math.min(this.now(),end.getTime()/1000-0.001));
+    }
     if (watchId) {
       clauses.push('c.watch_id=?');
       params.push(watchId);
@@ -355,10 +362,11 @@ export class WatchlistService {
     const now = this.now();
     const prefMap = new Map(prefs.sources.map(item => [item.key, item]));
 
-    const scored = rows.map(row => {
+    const scored = rows.flatMap(row => {
       const base = this.parseCard(row);
       const key = sourcePreferenceKey(base.source_kind, base.source_label || base.watch_title);
       const pref = prefMap.get(key);
+      if (day && (pref?.muted_until ?? 0) > now) return [];
       const ageHours = Math.max(0, (now - base.published_at) / 3600);
       const recency = Math.max(0, 10 - ageHours / 12);
       const prefBoost = pref ? pref.score : 0;

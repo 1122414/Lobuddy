@@ -1,3 +1,4 @@
+const { openHouse } = require('./isolated-desktop.cjs');
 // Kill only this test's business owner while a real DSH write awaits approval.
 const { _electron:electron }=require('playwright');
 const {mkdtempSync,rmSync,existsSync,readdirSync,readFileSync,writeFileSync}=require('node:fs');
@@ -10,7 +11,7 @@ const alive=pid=>{try{process.kill(pid,0);return true;}catch{return false;}};
  const env={...process.env,LOBUDDY_DATA_DIR:join(temp,'data'),LOBUDDY_WORKSPACE:join(temp,'workspace')};
  const args=[resolve(__dirname,'..'),`--user-data-dir=${join(temp,'profile')}`];
  try{
-  app=await electron.launch({args,env});let page=await app.firstWindow();await page.getByText('服务已连接',{exact:true}).waitFor();
+  app=await electron.launch({args,env});let page=await openHouse(app);
   const session=await page.evaluate(()=>window.lobuddy.request('session.create',{title:'业务所有权故障验收'},crypto.randomUUID()));
   const turn=await page.evaluate(id=>window.lobuddy.request('turn.send',{session_id:id,text:'请调用 lobuddy_write_file 写入 crash-denied.txt，内容 synthetic。只尝试一次，拒绝后停止。'},crypto.randomUUID()),session.id);
   await page.getByRole('dialog').waitFor({timeout:90000});
@@ -22,7 +23,7 @@ const alive=pid=>{try{process.kill(pid,0);return true;}catch{return false;}};
   const deadline=Date.now()+15000;while(alive(enginePid)&&Date.now()<deadline)await pause(50);
   assert.equal(alive(enginePid),false,'DSH must terminate when its business owner dies');
   assert.equal(existsSync(join(temp,'workspace/crash-denied.txt')),false);
-  await app.close();app=await electron.launch({args,env});page=await app.firstWindow();await page.getByText('服务已连接',{exact:true}).waitFor();
+  await app.close();app=await electron.launch({args,env});page=await openHouse(app);
   const state=await page.evaluate(id=>window.lobuddy.request('task.get',{turn_id:id},crypto.randomUUID()),turn.turn_id);
   assert.equal(state.status,'interrupted');assert.equal((await page.evaluate(()=>window.lobuddy.request('approval.list',{},crypto.randomUUID()))).length,0);
   await pause(1000);assert.equal(existsSync(join(temp,'workspace/crash-denied.txt')),false);

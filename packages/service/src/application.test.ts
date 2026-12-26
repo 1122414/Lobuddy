@@ -772,7 +772,8 @@ test('startup retires stale fields left by older card edits and deletions once',
 test('application feeds explicit preferences into the first turn, corrects across sessions and forgets across restart', async () => {
   const f = await fixture();
   try {
-    assert.equal(Object.keys(requestSchemas).length,167);
+    assert.equal(Object.keys(requestSchemas).length,155);
+    assert.ok(!Object.keys(requestSchemas).some(name => /^(delegation|schedule)\./.test(name)));
     // The one secret-bearing action is owned by Electron, never the business worker.
     assert.deepEqual(Object.keys(f.service().handlers).sort(),Object.keys(requestSchemas).filter(method => method !== 'credential.configure').sort());
     const one = await f.call('session.create',{ title: 'one' }), two = await f.call('session.create',{ title: 'two' });
@@ -1236,7 +1237,7 @@ test('a scheduled journal learns without chat or feedback and gives a fresh sess
     // Simulate first opening quick chat the morning after the report, before any activity today.
     for (const offset of [1,2,3,8,9,10]) await seedJournal(f.root,offset,offset < 7 ? 'Codex' : 'Figma',offset < 7 ? 10 : 18);
     const input = {day:journalDay(1),active_minutes:100,typing_keystrokes:0,peak_kpm:0,peak_hour:10,focus_minutes:0,
-      chat_sessions:0,completed_delegations:0,top_apps:[],top_websites:[],highlights:[],open_loops:[]};
+      chat_sessions:0,top_apps:[],top_websites:[],highlights:[],open_loops:[]};
     const report = await f.call('butler.daily_narrative',input);
     assert.equal(report.source,'local');
     assert.match(report.insights[0]!,/Figma.*Codex/);
@@ -1514,7 +1515,7 @@ async function taskDay(root:string,offset:number,row:unknown,app='Codex') {
 }
 function taskReport(offset=0) {
   return {day:journalDay(offset),active_minutes:100,typing_keystrokes:0,peak_kpm:0,peak_hour:10,focus_minutes:0,
-    chat_sessions:0,completed_delegations:0,top_apps:[],top_websites:[],highlights:[],open_loops:[]};
+    chat_sessions:0,top_apps:[],top_websites:[],highlights:[],open_loops:[]};
 }
 
 test('task history needs distinct days, handles reversal, recovery and last year without manufacturing progress',async()=>{

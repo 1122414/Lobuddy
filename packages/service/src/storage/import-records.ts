@@ -134,21 +134,7 @@ export function recoverImportedWork(store: Store): void {
       record('turn', state.turn_id);
     }
   }
-  for (const row of store.connection.prepare('SELECT id,body FROM delegation').all()) {
-    const state = contract.DelegationViewSchema.parse(JSON.parse(String(row.body)));
-    // Keep authorization and immutable revisions as evidence; require an explicit recovery action.
-    if (['scheduled', 'ready', 'running', 'waiting_user', 'waiting_event'].includes(state.status)) {
-      state.status = 'needs_review'; state.reason = RECOVERY_REASON;
-      store.run('UPDATE delegation SET body=? WHERE id=?', JSON.stringify(state), state.id); record('delegation', state.id);
-    }
-  }
-  for (const row of store.connection.prepare('SELECT id,body FROM delegation_run').all()) {
-    const state = contract.DelegationRunSchema.parse(JSON.parse(String(row.body)));
-    if (['reserved', 'running'].includes(state.status)) {
-      state.status = 'interrupted'; state.verdict = 'unknown'; state.reason = RECOVERY_REASON;
-      store.run('UPDATE delegation_run SET body=? WHERE id=?', JSON.stringify(state), state.id); record('delegation-run', state.id);
-    }
-  }
+  // P1 keeps imported delegation records byte-for-byte. No runtime consumer can resume them.
   for (const row of store.connection.prepare("SELECT id FROM learning_job WHERE status='running'").all()) record('learning', String(row.id));
   store.run("UPDATE learning_job SET status='interrupted',error=? WHERE status='running'", RECOVERY_REASON);
   // Native DSH session files and old approvals remain evidence, not automatically resumable authority.

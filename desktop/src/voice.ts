@@ -131,12 +131,14 @@ export class VoiceController {
       await this.poll();
     } catch (error) { if (revision === this.revision) { await this.stop(); throw error; } }
   }
-  private async fail(message: string) { await this.stop(); this.update(null, message); }
-  async stop() {
+  private fail(message: string) { return this.finish(message); }
+  stop() { return this.finish(); }
+  private async finish(error?: string) {
     const revision = ++this.revision;
     const wasAlive = this.alive;
     this.alive = false; this.muted = true; clearTimeout(this.timer); this.release(); this.voice = '';
     if (wasAlive) await request('voice.stop', {}).catch(() => undefined);
-    if (revision === this.revision) this.update(null);
+    // A native hide or a new session can supersede the failed poll during stop.
+    if (revision === this.revision) this.update(null, error);
   }
 }

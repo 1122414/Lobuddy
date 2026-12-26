@@ -28,6 +28,7 @@ export function DeskCorner({ sessionId, preferences, name }:{
         pastime={character?.interest ? {scene:'read',progress:.44} : undefined}
         keyboard={{active:false,tier:0,intensity:'idle',pulseId:0}}/>
       <span aria-hidden="true" className="toy book"/>
+      <span className="desk-records">相处记录</span>
     </button>
     {open && <GrowthDialog sessionId={sessionId} onClose={()=>setOpen(false)} />}
   </>;

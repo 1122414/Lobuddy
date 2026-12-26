@@ -656,9 +656,10 @@
   padding: 6px 9px;
 }
 
-.quick-chat .compact-mode {
-  display: none;
-}
+.quick-chat:not(.quick-line) .compact-mode { display:flex; flex:none; }
+.quick-chat .compact-mode button { font-size:12px; }
+.quick-chat .composer-left-tools { min-width:0; gap:2px; }
+.quick-chat .project-inline .project-pill-name { display:none; }
 
 .quick-chat .composer-actions > button:last-child {
   margin-left: auto;
@@ -668,80 +669,6 @@
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 24px);
   overflow: auto;
-}
-
-/* ==================== Quick Briefing Tab ==================== */
-
-.quick-briefing {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px 14px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.quick-focus-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--accent-soft);
-  border: 1px solid var(--line);
-}
-
-.quick-focus-bar strong {
-  display: block;
-  font-size: 13px;
-  color: var(--text);
-}
-
-.quick-focus-bar small {
-  font-size: 11.5px;
-  color: var(--text-secondary);
-}
-
-.quick-briefing-group {
-  display: grid;
-  gap: 6px;
-}
-
-.quick-briefing-group h4 {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  margin: 0;
-}
-
-.quick-briefing-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--line);
-  font-size: 12.5px;
-}
-
-.quick-briefing-item p {
-  margin: 0;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.quick-briefing-item small {
-  color: var(--muted);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.quick-open-manage {
-  width: 100%;
-  margin-top: auto;
 }
 
 /* ==================== Voice Controls ==================== */

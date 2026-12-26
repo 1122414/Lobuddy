@@ -389,97 +389,10 @@ test('ApplicationService wires butler DSH tools (watchlist, activity review, med
     assert.equal(mediaResult.available, false);
     assert.equal(mediaResult.status, 'disabled');
 
-    // 4. One-sentence natural-language delegation creation (draft)
-    engine.nextTool = {
-      name: 'lobuddy_delegation_manage',
-      arguments: {
-        action: 'create',
-        goal: '提醒我喝水并拉伸一下',
-        delay_minutes: 30,
-        repeat_frequency: 'daily',
-      },
-    };
-    await call('turn.send', { session_id: session.id!, text: '30分钟后提醒我喝水并每天重复' });
-    await waitSettled();
-    assert.equal(engine.toolResults.at(-1)?.ok, true);
-    const createdDelegation = JSON.parse(String(engine.toolResults.at(-1)!.value)) as {
-      created: boolean;
-      confirmed: boolean;
-      delegation: { id: string; status: string; repeat: { frequency: string } };
-    };
-    assert.equal(createdDelegation.created, true);
-    assert.equal(createdDelegation.confirmed, false);
-    assert.equal(createdDelegation.delegation.status, 'draft');
-    assert.equal(createdDelegation.delegation.repeat.frequency, 'daily');
+    assert.ok(!('completed_delegations' in review.stats) && !('pending_delegations' in review.stats));
+    assert.ok(!('delegation.create' in service.handlers));
 
-    // 5. auto_confirm=true MUST go through HITL approval; denying keeps it as draft
-    engine.nextTool = {
-      name: 'lobuddy_delegation_manage',
-      arguments: {
-        action: 'create',
-        goal: '明早九点提醒我看周报',
-        local_time: '2026-11-21 09:00',
-        auto_confirm: true,
-        reason: '按用户明确时间启用提醒',
-      },
-    };
-    const denyPromise = call('turn.send', { session_id: session.id!, text: '明天上午9点提醒我看周报' });
-    let approvalId = '';
-    for (let i = 0; i < 80; i++) {
-      const pending = await call('approval.list', {});
-      if (pending.length) { approvalId = pending[0]!.approval_id; break; }
-      await delay(10);
-    }
-    assert.ok(approvalId, 'auto_confirm must request HITL approval');
-    await call('approval.resolve', { approval_id: approvalId, approved: false });
-    await denyPromise;
-    await waitSettled();
-    const deniedRes = JSON.parse(String(engine.toolResults.at(-1)!.value)) as { confirmed: boolean; delegation: { status: string } };
-    assert.equal(deniedRes.confirmed, false);
-    assert.equal(deniedRes.delegation.status, 'draft');
-
-    // 6. auto_confirm=true when approved transitions to scheduled, then pause/resume/cancel via chat tool
-    engine.nextTool = {
-      name: 'lobuddy_delegation_manage',
-      arguments: {
-        action: 'create',
-        goal: '晚上八点提醒我复盘',
-        local_time: '2026-11-21 20:00',
-        auto_confirm: true,
-      },
-    };
-    const approvePromise = call('turn.send', { session_id: session.id!, text: '明晚八点提醒我复盘' });
-    let approveId2 = '';
-    for (let i = 0; i < 80; i++) {
-      const pending = await call('approval.list', {});
-      if (pending.length) { approveId2 = pending[0]!.approval_id; break; }
-      await delay(10);
-    }
-    assert.ok(approveId2);
-    await call('approval.resolve', { approval_id: approveId2, approved: true });
-    await approvePromise;
-    await waitSettled();
-    const approvedRes = JSON.parse(String(engine.toolResults.at(-1)!.value)) as { confirmed: boolean; delegation: { id: string; status: string } };
-    assert.equal(approvedRes.confirmed, true);
-    assert.equal(approvedRes.delegation.status, 'scheduled');
-
-    // Pause -> Resume -> Cancel
-    engine.nextTool = { name: 'lobuddy_delegation_manage', arguments: { action: 'pause', delegation_id: approvedRes.delegation.id } };
-    await call('turn.send', { session_id: session.id!, text: '先暂停这个提醒' });
-    await waitSettled();
-    assert.equal(JSON.parse(String(engine.toolResults.at(-1)!.value)).delegation.status, 'paused');
-
-    engine.nextTool = { name: 'lobuddy_delegation_manage', arguments: { action: 'resume', delegation_id: approvedRes.delegation.id } };
-    await call('turn.send', { session_id: session.id!, text: '恢复那个提醒' });
-    await waitSettled();
-    assert.equal(JSON.parse(String(engine.toolResults.at(-1)!.value)).delegation.status, 'scheduled');
-
-    engine.nextTool = { name: 'lobuddy_delegation_manage', arguments: { action: 'cancel', delegation_id: approvedRes.delegation.id } };
-    await call('turn.send', { session_id: session.id!, text: '取消那个提醒' });
-    await waitSettled();
-    assert.equal(JSON.parse(String(engine.toolResults.at(-1)!.value)).delegation.status, 'cancelled');
-
-    // 7. Briefing preference RPCs exist and work cleanly
+    // 4. Briefing preference RPCs remain live
     const prefs = await call('briefing.preferences.get', {});
     assert.deepEqual(prefs.sources, []);
     const resetPrefs = await call('briefing.preferences.reset', {});

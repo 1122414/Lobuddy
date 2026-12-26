@@ -157,3 +157,24 @@ test('a stopped generation cannot block or decrement a replacement capture queue
   assert.equal(current.pending, 0);
   assert.equal(voice.alive, true);
 });
+
+test('hiding the capsule supersedes a pending speech connection failure', async () => {
+  const lastStop = deferred();
+  const { voice, updates } = await controller(async method => {
+    if (method === 'voice.stop') return lastStop.promise;
+  });
+  voice.alive = true; voice.voice = 'ending';
+  const pending = voice.fail('late connection error');
+  await voice.stop(); // Native hide released the input while the failed poll was settling.
+  lastStop.resolve();
+  await pending;
+  assert.equal(updates.at(-1)[0], null);
+  assert.equal(updates.some(([,message]) => Boolean(message)), false);
+});
+
+test('a live speech connection error is still visible to the user', async () => {
+  const { voice, updates } = await controller(async () => {});
+  voice.alive = true; voice.voice = 'listening';
+  await voice.fail('current connection error');
+  assert.deepEqual(updates.at(-1), [null, 'current connection error']);
+});

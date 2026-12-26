@@ -29,6 +29,8 @@ Verified once on 2026-10-19: `TestPersistentScheduling.test_reminder_completion_
 
 ## TypeScript delegation recovery
 
+Historical through `v0.6.1-full-agent` only. P1 supersedes this and the following delegation reservation guidance. See [retirement boundaries](#retiring-a-producer-and-its-consumers-2026-12-26) before using earlier recovery evidence.
+
 T6 moves delegation outcome and notification creation into `RuntimeLedger.finish` alongside the reply, reward and terminal event. `delegation-execution.test.ts` injects a failure immediately before commit and verifies there is no partial completion. Resuming a verified local readonly checkpoint keeps its original task/turn/run identity and durable tool/time budget. An interrupted settlement can be revised to completed once; an already completed settlement cannot award again. Inbox text is revised under the same identity and any prior Jev judgment becomes stale, without another automatic provider call. Unknown file writes are inspected by source/target SHA-256 and never replayed.
 
 Verified once on 2026-10-21 with seven application-chain tests, an independent 94-test integration snapshot, and native utility restart. This does not provide readonly recovery for mutable remote URLs or reverse external side effects.
@@ -40,3 +42,11 @@ A reserved run is not proof that a task was submitted. A crash between claim and
 Waiting state also needs authoritative invalidation: unstarted manual delegations can expire, and a completion prerequisite can become unavailable. Prefer already committed valid completion events over a parent's later cancellation. Otherwise cancelled, failed or missing prerequisites need a specific review reason; paused parents continue waiting. A queued dispatch can outlive either the status or revision that created it. Acknowledge stale dispatches without executing them or replacing the authoritative reason with a generic error.
 
 Verified once with 27 scheduling/application regressions in `packages/service/src/scheduling.test.ts` and `packages/service/src/delegation-execution.test.ts`, including observed pre-fix failures, old interrupted rows, repeated recovery, mismatched binding evidence and stale dispatches. This does not establish safety after manual database deletion, repair paused/cancelled historical ownership, or permit retries of any submitted task. See `reports/2026-10-22_personal_agent_recovery.md` for exact scope and full-stage evidence.
+
+## Retiring a producer and its consumers (2026-12-26)
+
+P1 removes the delegation tool, RPC handlers, scheduler, recovery and UI together. Schema v11 and its historical validation are unchanged. Keep the frozen contract inputs in their own comparison path. A stored validator grants no wire authority. The [migration entry](../../../migration/README.md#p1-retirement-of-delegated-work-2026-12-26) documents the exact disposition and tests.
+
+A scheduled row or queued dispatch must not resume at startup or wake. Old notification rows must also stay out of leases, display receipts and Jev decisions. During P1 verification a completed delegated turn still appeared in `task.list` after removal of the scheduler. `storage/turns.ts` now filters the archival identifiers before applying the row limit. Conversation history remains readable. Do not rewrite old statuses merely to hide them or re-enable replay for an uncertain outcome.
+
+Verified repeatedly in `packages/service/src/delegation-retirement.test.ts`. Seed the synthetic archive, queue, reminder, completed conversation and a gateway memory. Reopen twice, suspend, resume, trigger a return, run the scheduler and attempt delivery. Compare stored rows and chat content. Explicit background work must still settle once. Inject a pre-commit failure to verify atomic rollback, and check rejection, cancellation and approved copies separately. The test only covers the retired consumer paths. Ordinary unfinished turns still use their interruption guard.

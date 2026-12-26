@@ -14,7 +14,6 @@ import { ImageStore } from '../tools/images.js';
 import { RpcFault } from '../fault.js';
 import { randomUUID } from 'node:crypto';
 import { WorkflowRepository } from '../storage/workflows.js';
-import { DelegationRepository } from '../storage/delegations.js';
 import { WorkflowExecution } from './workflows.js';
 
 type Job = { state: TurnState; guide?:string[]; abort: AbortController; result: Promise<TurnState['status']>;
@@ -36,7 +35,6 @@ export class TaskCoordinator {
   readonly ledger: RuntimeLedger;
   readonly approvals: Approvals;
   readonly workflows: WorkflowRepository;
-  readonly delegations: DelegationRepository;
   readonly workflowExecution: WorkflowExecution;
   private visibleGuide?:string;
   private readonly jobs = new Map<string, Job>();
@@ -53,10 +51,9 @@ export class TaskCoordinator {
   constructor(private readonly options: CoordinatorOptions) {
     this.turns = new TurnRepository(options.store); this.ledger = new RuntimeLedger(options.store, this.turns);
     this.approvals = new Approvals((state, kind, data) => this.emit(state, kind, data));
-    this.workflows = new WorkflowRepository(options.store); this.delegations = new DelegationRepository(options.store);
-    this.workflowExecution = new WorkflowExecution(this.workflows,this.delegations,this.ledger.outcomes);
+    this.workflows = new WorkflowRepository(options.store);
+    this.workflowExecution = new WorkflowExecution(this.workflows,this.ledger.outcomes);
     this.ledger.recover();
-    this.delegations.recover();
     this.workflows.recover();
   }
   get connected(): boolean { return this.engine?.connected ?? false; }
@@ -101,22 +98,15 @@ export class TaskCoordinator {
   private emit(state: TurnState, kind: string, data: ServiceEvent['data']): void {
     const event = this.options.store.transaction(() => this.turns.event(state, kind, data)); this.options.publish(event);
   }
-  async submit(requestId: string, input: TurnSend, runId?: string): Promise<TurnState> {
+  async submit(requestId: string, input: TurnSend): Promise<TurnState> {
     if (this.closed) throw new RpcFault('unavailable');
     const params = TurnSendSchema.parse(input);
     if (!params.text.trim()) throw new RpcFault('invalid_request');
     const version = params.workflow_id ? this.workflows.active(params.workflow_id) : undefined;
-    const run = runId ? this.delegations.run(runId) : undefined;
-    if (run && (!version || run.workflow_version !== version.version_id || !this.delegations.active(run.id))) throw new RpcFault('invalid_request');
     if (params.image_id) await this.options.images.get(params.image_id);
     if (this.closed) throw new RpcFault('unavailable');
     const result = this.turns.submit(requestId, params,state => {
       state.workflow_version = version?.version_id ?? '';
-      if (run) {
-        state.run_id = run.id; state.delegation_id = run.delegation_id;
-        state.project_id = this.delegations.get(run.delegation_id).spec.project_id;
-        this.delegations.bindWithinTransaction(run.id,state.turn_id);
-      }
       if (!version) {
         try { this.workflows.begin(this.workflows.active('assistant-context').version_id,'context:' + state.turn_id); }
         catch { /* Disabled context workflow falls back to complete baseline serialization. */ }
@@ -138,13 +128,6 @@ export class TaskCoordinator {
     }
     return this.enqueue(result.state);
   }
-  resumeReadonly(id: string, authorize: (state: TurnState) => void): TurnState {
-    if (this.closed || this.jobs.has(id)) throw new RpcFault('unavailable');
-    const state = this.turns.get(id);
-    if (!state.run_id || !state.workflow_version || !['cancelled','interrupted','failed'].includes(state.status)) throw new RpcFault('invalid_request');
-    this.options.store.transaction(() => { authorize(state); state.status = 'queued'; state.error = ''; this.turns.save(state); });
-    return this.enqueue(state);
-  }
   private enqueue(state: TurnState): TurnState {
     let complete!: Job['complete'], fail!: Job['fail'];
     const promise = new Promise<TurnState['status']>((resolve, reject) => { complete = resolve; fail = reject; });
@@ -152,7 +135,7 @@ export class TaskCoordinator {
     void promise.catch(() => {});
     let stopped!: () => void;
     const terminal = new Promise<void>(resolve => { stopped = resolve; });
-    const guide = state.workflow_version || state.delegation_id ? undefined : guideTargets(state.input_text);
+    const guide = state.workflow_version ? undefined : guideTargets(state.input_text);
     const job: Job = { state, guide, abort: new AbortController(), result: promise, complete, fail, terminal, stopped, submitted: false, effects: new Set() };
     this.jobs.set(job.state.turn_id, job); this.lanes[job.state.lane].push(job.state.turn_id);
     this.emit(job.state, 'turn.queued', {}); this.processLane(job.state.lane);
@@ -286,10 +269,9 @@ export class TaskCoordinator {
         this.workflows.begin(state.workflow_version,state.turn_id);
         state.status = 'running'; this.turns.save(state);
         const settings = this.options.settings();
-        const active = () => !this.closed && state.status === 'running' && !job.abort.signal.aborted && (!state.run_id || this.delegations.active(state.run_id));
+        const active = () => !this.closed && state.status === 'running' && !job.abort.signal.aborted;
         job.tools = new GovernedTools(state,settings,this.approvals,this.ledger.outcomes,job.abort.signal,active,this.options.applicationRoot,this.options.knowledge,undefined,undefined,this.options.searchCredentials?.());
-        const seconds = this.workflowExecution.startBudget(state.run_id,Math.min(settings.task_timeout,
-          state.run_id ? this.delegations.get(state.delegation_id).spec.timeout_seconds : Infinity));
+        const seconds = settings.task_timeout;
         timer = setTimeout(() => { state.error = '工作流超过设定时限'; job.abort.abort(new RpcFault('timeout')); this.approvals.deny(state.turn_id); },seconds * 1000);
         state.output_text = await this.workflowExecution.execute(state,job.tools,settings,job.abort.signal,active,prompt => this.analyze(prompt,job.abort.signal,1024,undefined,false,'workflow'));
         job.abort.signal.throwIfAborted(); if (!active()) throw Error('执行权已失效');
@@ -340,7 +322,6 @@ export class TaskCoordinator {
       clearTimeout(timer); job.abort.abort(); this.approvals.deny(state.turn_id);
       await Promise.allSettled(job.effects);
       await job.tools?.finish();
-      this.workflowExecution.finishBudget(state.run_id);
       const settled = this.ledger.finish(state);
       if (state.workflow_version) this.workflows.observe(state.workflow_version,state.turn_id,
         state.status === 'cancelled' ? null : state.status === 'completed' && this.ledger.outcomes.get(state.turn_id).verdict === 'verified');
