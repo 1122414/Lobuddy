@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { VisitStage, VisitView, VisitEvent, VisitCommand, VisitHistoryCommand } from './desktop-visit';
 import type { ResultsByMethod } from '@lobuddy/contracts' with { 'resolution-mode': 'import' };
 import type { SourceShare, SourceView, CompanionPreferences, ImageInfo, ParametersByMethod, ServiceEvent } from './desktop-protocol';
 export type { ResultsByMethod };
@@ -9,6 +10,7 @@ export type Focus = ResultsByMethod['focus.get'];
 export interface WindowStatus { shortcuts: Record<string, boolean>; petVisible: boolean }
 export type QuickLayout = 'line' | 'reply' | 'reader';
 export const RoomTargetSchema = z.union([
+  z.strictObject({ page:z.literal('visit'),to:z.int().min(0).max(0x7fffffff) }),
   z.strictObject({ page: z.literal('daily-report'), day: z.iso.date().optional() }),
   z.strictObject({ page: z.enum(['memory', 'appearance', 'visit', 'settings', 'models', 'updates', 'notifications']) }),
 ]);
@@ -56,6 +58,7 @@ export interface PetPresenceState {
 export type PetPresenceHandoff = { kind: 'work'; text:string } | { kind: 'text'; text: string } | { kind: 'image'; base64Data: string };
 export type Keepsake = ResultsByMethod['growth.milestones']['timeline'][number]['kind'];
 export interface PetStageCue {
+  visit?: VisitStage;
   concealed?: boolean;
   listening?: boolean;
   night?: boolean;
@@ -258,6 +261,12 @@ export interface DesktopAPI {
   voicePermission(): Promise<boolean>;
   pickSource(options: Omit<SourceShare, "kind" | "locator" | "text">): Promise<SourceView | null>;
   windowAction(action: WindowAction, handoffToken?: string): Promise<void>;
+  visit(command:VisitCommand):Promise<VisitView>;
+  visitInteract(command:Extract<VisitCommand,{op:'compose'|'send'}>):Promise<void>;
+  onVisitHistoryChanged(listener:()=>void):()=>void;
+  visitHistory(command:VisitHistoryCommand):Promise<ResultsByMethod['visit.history']>;
+  onVisitChanged(listener:(view:VisitView)=>void):()=>void;
+  onVisitGesture(listener:(event:VisitEvent)=>void):()=>void;
   onMilestonesChanged(listener: () => void): () => void;
   onPetStage(listener: (cue: PetStageCue) => void): () => void;
   onQuickOpen(listener: (compact: boolean) => void): () => void;

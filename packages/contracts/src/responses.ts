@@ -1,4 +1,5 @@
 import { TaskSupportSchema } from './desktop-task.js';
+import { VisitHistorySchema } from './visit.cjs';
 import { AlbumSchema } from './courtyard.js';
 import { z } from "zod";
 import * as models from "./models.js";
@@ -36,6 +37,7 @@ export const responseSchemas = {
   "growth.list": GrowthPageSchema,
   "growth.forget": z.strictObject({ forgotten: z.boolean() }),
   "courtyard.album": AlbumSchema,
+  "visit.history": VisitHistorySchema,
   "companion.import_avatar": models.CompanionPreferencesSchema,
   "briefing.preferences.get": BriefingPreferencesSchema,
   "briefing.preferences.configure": BriefingPreferencesSchema,

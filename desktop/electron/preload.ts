@@ -25,6 +25,24 @@ ipcRenderer.on('pet:stage',(_event,cue:PetStageCue)=>{
 });
 
 const api: DesktopAPI = {
+  visit:command=>ipcRenderer.invoke('visit:command',command),
+  visitInteract:command=>ipcRenderer.invoke('pet:interact',command),
+  onVisitHistoryChanged:listener=>{
+    const changed=()=>listener();
+    ipcRenderer.on('visit:historyChanged',changed);
+    return ()=>{ipcRenderer.removeListener('visit:historyChanged',changed);};
+  },
+  visitHistory:command=>ipcRenderer.invoke('visit:history',command),
+  onVisitChanged:listener=>{
+    const changed=(_:Electron.IpcRendererEvent,view:Parameters<typeof listener>[0])=>listener(view);
+    ipcRenderer.on('visit:changed',changed);
+    return ()=>{ipcRenderer.removeListener('visit:changed',changed);};
+  },
+  onVisitGesture:listener=>{
+    const gesture=(_:Electron.IpcRendererEvent,event:Parameters<typeof listener>[0])=>listener(event);
+    ipcRenderer.on('visit:gesture',gesture);
+    return ()=>{ipcRenderer.removeListener('visit:gesture',gesture);};
+  },
   onMilestonesChanged: listener=>{
     const changed=()=>listener();
     ipcRenderer.on('milestones:changed',changed);

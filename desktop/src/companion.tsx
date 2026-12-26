@@ -1,5 +1,6 @@
 import { AppWindow, Keyboard, Move, PanelRight, Pause, Timer } from 'lucide-react';
 import { isDailyReportSeen, markDailyReportSeen, onReportRead } from './reportBookmark';
+import { VisitSeats, useVisitEffects } from './components/VisitSeats';
 import { PetBody, PET_ACTIVITY_LABELS, type PetActivity } from './components/PetBody';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { CompanionNotice, CompanionPreferences, OnboardingView } from '../../shared/desktop-protocol';
@@ -163,7 +164,7 @@ const DEFAULT_TYPING_STATE: PetTypingState = {
 export function PetSurface() {
   const state = useCompanion();
   const presence = usePetPresence();
-  const [{paused,concealed,character,listening,night,keepsakes},setStage]=useState<PetStageCue>({paused:true,character:null});
+  const [{paused,concealed,character,listening,night,keepsakes,visit},setStage]=useState<PetStageCue>({paused:true,character:null});
   useEffect(()=>window.lobuddy?.onPetStage?.(setStage),[]);
   const reserved=character?.manner==='quiet';
   const quietWork = Boolean(presence?.quietWork);
@@ -463,17 +464,22 @@ export function PetSurface() {
   const roamEnabled = state.preferences.roam_enabled ?? true;
   const typingEnabled = state.preferences.typing_companion_enabled ?? true;
   const typingActive = typingEnabled && typingState.enabled && typingState.isTyping && state.activity === 'quiet';
-  const isEdgePeeking = dockEdge !== null && !typingActive;
+  const effects=useVisitEffects(visit);
+  const layout=visit?.layout;
+  const scale=layout?.scale ?? state.preferences.scale ?? 1;
+  const shift=layout?'calc('+layout.direction*layout.soloWidth/2+'px - '+layout.direction*50+'vw)':undefined;
+  const isEdgePeeking = !visit && dockEdge !== null && !typingActive;
   const effectiveRoam: PetRoamState['phase'] =
-    !isEdgePeeking && !perched && !isDragging && !typingActive && roamEnabled && state.activity === 'quiet' && state.focus.state !== 'focusing' ? roamState.phase : 'idle';
+    !visit && !isEdgePeeking && !perched && !isDragging && !typingActive && roamEnabled && state.activity === 'quiet' && state.focus.state !== 'focusing' ? roamState.phase : 'idle';
   const effectiveFacing: 'left' | 'right' =
     isEdgePeeking ? (dockEdge === 'right' ? 'left' : 'right') : roamState.facing;
   const effectiveTypingIntensity: PetTypingIntensity = typingActive ? typingState.intensity : 'idle';
 
   const previousHit = useRef(false);
   useEffect(()=>{
-    if (concealed) { previousHit.current=false; setHovered(false); }
-  },[concealed]);
+    previousHit.current=false;
+    setHovered(false);
+  },[concealed,visit?.members.length ?? 0]);
   const hit = (interactive: boolean) => {
     if (previousHit.current === interactive) return;
     previousHit.current = interactive;
@@ -523,7 +529,7 @@ export function PetSurface() {
   const sleepy=presence?.mood==='sleepy';
   const music=!!listening && !paused && !quietWork && !typingState.isTyping && !isDragging &&
     displayActivity==='quiet' && state.focus.state!=='focusing' && !sleepy;
-  const autonomous=state.ready && !paused && !perched && !music && !night && !bubbleVisible && !isEdgePeeking && !isDragging && !hovered &&
+  const autonomous=!visit && state.ready && !paused && !perched && !music && !night && !bubbleVisible && !isEdgePeeking && !isDragging && !hovered &&
     !quietWork && !typingActive && !sleepy && state.focus.state!=='focusing' && displayActivity==='quiet' &&
     (effectiveRoam==='idle' || effectiveRoam==='musing');
   useEffect(()=>{
@@ -545,7 +551,8 @@ export function PetSurface() {
       data-mood={presence?.mood}
       data-rhythm={presence?.rhythm}
       data-presence-idle={!!presence?.config.proactiveCareEnabled && !typingActive && !isEdgePeeking && !isDragging && displayActivity === 'quiet' && effectiveRoam === 'idle'}
-      style={{'--pet-height':156*(state.preferences.scale ?? 1)+'px'} as CSSProperties}
+      data-visiting={!!visit || undefined}
+      style={{'--pet-height':156*scale+'px','--owner-shift':shift} as CSSProperties}
       data-perched={!!perched}
       data-concealed={concealed}
       data-dock={dockEdge ?? 'none'}
@@ -757,7 +764,8 @@ export function PetSurface() {
           onPointerCancel={() => { drag.current = null; setIsDragging(false); call('drag-end'); }}
           onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') call('whisper'); }}
         >
-          {(state.ready || state.error) && <PetBody preferences={state.preferences} activity={displayActivity}
+          {(state.ready || state.error) && <PetBody preferences={visit?{...state.preferences,scale}:state.preferences}
+            visit={visit} effects={effects} activity={displayActivity}
             roaming={effectiveRoam} facing={effectiveFacing} dragging={isDragging && !isEdgePeeking} peek={isEdgePeeking}
             perched={!!perched && !isDragging} listening={music} night={night} keepsakes={keepsakes}
             sleepy={sleepy} pat={pat} autonomous={autonomous} character={character}
@@ -766,6 +774,7 @@ export function PetSurface() {
           {sleepy && !typingActive && !isEdgePeeking && <span className="pet-sleep-mark" aria-hidden="true">zZ</span>}
         </button>
 
+        {visit && <VisitSeats visit={visit} effects={effects}/>}
         {letter && <div className="pet-post" data-pet-hit>
           <button type="button" title={letter.day+' · 看日报'} aria-label="看日报" className="post-boat"
             onClick={()=>openPage('daily-report',letter)}>

@@ -1,3 +1,4 @@
+import type { VisitLayout } from '../../shared/desktop-visit';
 import type { QuickLayout } from '../../shared/desktop-api';
 
 export interface Rect { x: number; y: number; width: number; height: number }
@@ -53,6 +54,29 @@ export function clampWindow(bounds: Rect, displays: Rect[], anchor?: { x: number
     x: Math.round(Math.max(area.x, Math.min(bounds.x, area.x + area.width - width))),
     y: Math.round(Math.max(area.y, Math.min(bounds.y, area.y + area.height - height))),
   };
+}
+
+// Keep the single-pet rectangle as the durable drag anchor. Derive both
+// the expanded panel and its CSS seat offsets in the same logical points.
+export function visitBounds(anchor:Rect,areas:Rect[],count:number,scale=1,side?:1|-1) {
+  if (!Number.isInteger(count) || count<0 || count>3) throw Error('Invalid seat count');
+  const solo=clampWindow(anchor,areas);
+  const center=solo.x+solo.width/2;
+  const area=areas[pickDisplayIndex({x:center,y:solo.y+solo.height/2},areas)];
+  const direction=side ?? (center>area.x+area.width/2?-1:1);
+  const step=Math.max(1,Math.min(Math.round(scale*184),Math.floor((area.width-24)/(count+1))));
+  const spread=count*step;
+  const width=Math.min(area.width,solo.width+spread);
+  const soloWidth=width-spread;
+  const layout:VisitLayout={direction,step,soloWidth,scale:count?Math.min(scale,step/184):scale};
+  const x=Math.round(center-soloWidth/2)-(direction===-1?spread:0);
+  const target=clampWindow({...solo,x,width},[area]);
+  return {solo,layout,target};
+}
+
+export function visitAnchor(panel:Rect,layout:VisitLayout):Rect {
+  const x=panel.x+(layout.direction===1?0:panel.width-layout.soloWidth);
+  return {...panel,x,width:layout.soloWidth};
 }
 
 /**
@@ -144,7 +168,7 @@ export function chatBounds(pet: Rect, displays: Rect[]): Rect {
 
 /** The pet's transparent window is larger than its body. Anchor to the body,
  * keep the input baseline fixed as a reply appears, and stay on its display. */
-export function quickBounds(pet: Rect, displays: Rect[], layout: QuickLayout, scale = 1): Rect {
+export function quickBounds(pet: Rect, displays: Rect[], layout: QuickLayout, scale = 1, occupiedSide?:1|-1): Rect {
   const center = { x: pet.x + pet.width / 2, y: pet.y + pet.height / 2 };
   const display = displays[pickDisplayIndex(center, displays)]!;
   if (layout === 'reader') return chatBounds(pet, [display]);
@@ -152,7 +176,17 @@ export function quickBounds(pet: Rect, displays: Rect[], layout: QuickLayout, sc
   const gap = Math.round(64 * scale) + 10;
   const left = Math.round(center.x) - gap - width;
   const right = Math.round(center.x) + gap;
-  const x = right + width <= display.x + display.width ||
+  if (occupiedSide) {
+    const outside=occupiedSide===1?left:right;
+    if (outside<display.x || outside+width>display.x+display.width) {
+      // The other side is occupied by a friend. Keep the capsule close
+      // to its owner without blocking the visitor's face or ring.
+      const above=pet.y+pet.height-52-Math.round(156*scale)-height;
+      const y=above>=display.y?above:pet.y+pet.height+4;
+      return clampWindow({x:Math.round(center.x)-width/2,y,width,height},[display]);
+    }
+  }
+  const x = occupiedSide ? (occupiedSide===1?left:right) : right + width <= display.x + display.width ||
     (left < display.x && center.x < display.x + display.width / 2) ? right : left;
   const y = pet.y + pet.height - 21 - Math.round(84 * scale) - height;
   return clampWindow({ x, y, width, height }, [display]);

@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./visit": {
+      "types": "./dist/visit.d.cts",
+      "default": "./dist/visit.cjs"
     }
   },
   "dependencies": {

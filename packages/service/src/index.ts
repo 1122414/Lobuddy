@@ -1,3 +1,4 @@
+export { publicAddress } from './tools/web.js';
 export * from './rpc-client.js';
 export * from './rpc-server.js';
 export * from './transport.js';

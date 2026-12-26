@@ -1,5 +1,8 @@
 # Project troubleshooting experience
 
+- 2026-12-26 P3. [Desktop Visit sessions](patterns/courtyard-participation.md#desktop-visit-sessions-2026-12-26) covers duplex EOF, invitation ownership, private frames, simultaneous notes and local history. [One stage for several seats](patterns/multiwindow-ownership.md#one-stage-for-several-seats-2026-12-26) covers the one-seat anchor, WebGL ownership and hit regions. Repeated isolated native checks, one local workerd run. Public deployment and cross-machine LAN remain unverified.
+- 2026-12-26 P3. [CommonJS consumers of the contract index](patterns/runtime-version-boundary.md#commonjs-consumers-of-the-contract-index-2026-12-26) covers a wildcard export that hid journal schemas only from Electron. Verified with both module loaders, journal tests and a relocated bundle.
+
 - 2026-12-26 P2. [Window geometry, audio and the pet stage](patterns/multiwindow-ownership.md#window-geometry-audio-and-the-pet-stage-2026-12-26) covers same-process AX crashes, coordinates across displays, ownership of the capsule anchor, Core Audio output and repeated keystrokes exceeding the frame budget. Verified repeatedly in isolated Electron, with [limits on foreground activation](unresolved.md#desktop-activation--2026-10-28-automated-foreground-return-was-not-established).
 - 2026-12-26 P2. [Recomputing desk keepsakes](patterns/task-reward-traits.md#recomputing-desk-keepsakes-2026-12-26) separates archived headlines from live counters and surviving focus events. Verified repeatedly through service and native tests for consent, expiry, forgetting and linked reports.
 

@@ -1,0 +1,115 @@
+.visit-room {
+  flex:1; overflow:auto; min-height:0; padding:clamp(18px,4vh,46px) clamp(20px,3vw,52px);
+  font-size:13px; --visit-gap:clamp(18px,2.5vw,36px);
+}
+.visit-book { width:min(100%,910px); margin:auto; }
+.visit-card {
+  background:var(--skadi-glass-raise,var(--glass-bg)); border:1px solid var(--line);
+  border-radius:24px; overflow:hidden; box-shadow:var(--skadi-hilite),0 18px 48px -35px #142b57b0;
+  backdrop-filter:blur(24px) saturate(130%);
+}
+.visit-postcard {
+  position:relative; isolation:isolate; overflow:hidden;
+  min-height:clamp(160px,26vh,245px); display:flex; align-items:center; padding:22px var(--visit-gap);
+}
+.visit-postcard .lake-view { z-index:-2; }
+[data-skadi] .visit-postcard .lake-view { --lake:url('/room/seasons.webp'); --lake-size:201% 201%; --lake-pos:right top; }
+[data-skadi="crimson"] .visit-postcard .lake-view { --lake-pos:left bottom; --crop:62%; }
+[data-skadi="abyss"] .visit-postcard .lake-view { --lake-pos:right bottom; --crop:84%; }
+.visit-postcard .lake-view::before { top:56%; }
+.visit-postcard::before {
+  content:""; position:absolute; inset:0; z-index:-1;
+  background:linear-gradient(100deg,var(--bg-elevated),color-mix(in srgb,var(--bg-elevated) 84%,transparent) 25%,transparent 72%);
+}
+.visit-greeting { max-width:54%; text-shadow:0 0 9px var(--bg); }
+.visit-greeting h2 { margin:11px 0 6px; font:600 clamp(27px,2.6vw,36px)/1.45 "Songti SC",serif; letter-spacing:.04em; }
+.visit-greeting [role="status"] { display:flex; gap:7px; font-weight:550; align-items:center; color:var(--text-secondary); }
+.visit-greeting [data-live="true"] svg { color:var(--accent); }
+.visit-room p { color:var(--text-secondary); margin:0; line-height:1.65; }
+.visit-pair { position:absolute; width:45%; right:1%; inset-block:3% 5%; pointer-events:none; }
+.visit-pair svg { position:absolute; top:0; left:5%; width:78%; max-height:71%; filter:drop-shadow(0 2px 2px #2a3a6c65); }
+.visit-pair span {
+  position:absolute; bottom:0; height:76%; aspect-ratio:144/156;
+  background:url(/pets/skadi-v2.webp) no-repeat 0 0 / 800% 1100%;
+  filter:drop-shadow(0 6px 4px #13203847);
+}
+.visit-pair span:nth-child(2) { right:45%; scale:-1 1; }
+.visit-pair span:last-child { left:47%; height:70%; background-image:url(/pets/skadi.webp); }
+.visit-entrance {
+  display:grid; grid-template-columns:1.08fr 1fr; padding:var(--visit-gap);
+  gap:var(--visit-gap); align-items:stretch;
+}
+.visit-connection,.visit-profile { min-width:0; display:flex; flex-direction:column; gap:14px; }
+.visit-profile { border-left:1px solid var(--line); padding-left:var(--visit-gap); }
+.visit-room h3 { font-size:16px; font-weight:600; margin:0; line-height:32px; }
+.visit-tabs,.visit-modes,.visit-styles,.visit-roster,.visit-controls,.visit-compose,.visit-invitation {
+  display:flex; align-items:center; gap:10px;
+}
+.visit-tabs { border-bottom:1px solid var(--line); gap:24px; }
+.visit-tabs button { padding:4px 2px 9px; border-radius:0; color:var(--text-secondary); font-size:15px; }
+.visit-tabs button[aria-pressed="true"] { color:var(--text); font-weight:600; box-shadow:inset 0 -2px var(--accent); }
+:is(.visit-modes,.visit-styles,.visit-roster) button {
+  position:relative; min-width:0; flex:1; height:43px; padding:5px;
+  border-radius:12px; gap:7px; border:1px solid var(--line); white-space:nowrap;
+}
+:is(.visit-modes,.visit-styles,.visit-roster,.visit-controls) [aria-pressed="true"] {
+  background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); border-color:transparent; font-weight:550;
+}
+.visit-modes + p { min-height:3.3em; font-size:12px; margin-top:-6px; }
+.visit-field {
+  display:flex; gap:8px; align-items:center; height:42px; background:color-mix(in srgb,var(--bg-elevated) 62%,transparent);
+  border:1px solid var(--line-strong); border-radius:11px; padding-inline:12px; min-width:0;
+}
+.visit-field input { flex:1; min-width:0; height:100%; border:0; background:transparent; outline:none; }
+.visit-field:focus-within { border-color:var(--accent); }
+.visit-field small { color:var(--text-secondary); font-size:11px; font-variant-numeric:tabular-nums; }
+.visit-duration,.visit-consent,.visit-privacy,.visit-history div,.visit-controls span {
+  display:flex; align-items:center; gap:7px; color:var(--text-secondary);
+}
+.visit-duration { margin-top:auto; }
+.visit-duration select { margin-left:auto; background:transparent; cursor:pointer; color:var(--text); }
+.visit-submit { height:40px; }
+.visit-styles button { flex-direction:column; height:118px; gap:4px; }
+.visit-styles svg { position:absolute; right:8px; top:8px; color:var(--accent); }
+.visit-room [data-skin] {
+  display:block; height:76px; aspect-ratio:144/156;
+  background:url(/pets/skadi-v2.webp) no-repeat 0 0 / 800% 1100%; filter:drop-shadow(0 3px 2px #192c4829);
+}
+.visit-room [data-skin="classic"] { background-image:url(/pets/skadi.webp); }
+.visit-consent { margin-top:auto; min-height:26px; font-size:12px; cursor:pointer; }
+.visit-consent input { accent-color:var(--accent); }
+.visit-room .visit-privacy,.visit-room .visit-error { font-size:12px; margin:16px 4px; align-items:flex-start; }
+.visit-privacy svg { flex:none; margin-top:2px; }
+.visit-room .visit-error { color:var(--danger); margin:0 var(--visit-gap) 18px; }
+.visit-together { display:grid; gap:20px; padding:var(--visit-gap); }
+.visit-controls { border-bottom:1px solid var(--line); padding-bottom:14px; }
+.visit-controls span,.visit-invitation div { margin-right:auto; }
+.visit-controls button:not(.visit-leave) { background-color:var(--hover); }
+.visit-leave { color:var(--danger); }
+.visit-room .visit-leave:hover { background:var(--danger-soft); }
+.visit-invitation { padding:14px 16px; background:var(--accent-soft); border-radius:14px; }
+.visit-invitation strong { margin-left:10px; font-size:23px; font-variant-numeric:tabular-nums; letter-spacing:.12em; }
+.visit-invitation p { font-size:12px; }
+.visit-invitation button { flex:none; }
+.visit-roster button { height:78px; max-width:240px; gap:12px; padding:7px 16px; }
+.visit-roster button [data-skin] { height:60px; flex:none; }
+.visit-roster button span:last-child { display:grid; gap:3px; text-align:left; min-width:0; }
+.visit-roster bdi { overflow:hidden; text-overflow:ellipsis; }
+.visit-roster small { font-weight:400; color:var(--text-secondary); }
+.visit-compose .visit-field { flex:1; }
+.visit-compose button { height:42px; }
+.visit-more { justify-self:start; color:var(--accent); padding-left:0; }
+.visit-history summary { padding:8px 0; font-weight:550; cursor:pointer; }
+.visit-history div { padding:6px 0; border-top:1px solid var(--line); }
+.visit-history time { margin-right:14px; font-variant-numeric:tabular-nums; }
+.visit-history button { font-size:12px; margin-left:auto; }
+@media (max-width:1010px),(max-height:695px) {
+  .visit-room { --visit-gap:18px; padding:16px 20px; }
+  .visit-postcard { min-height:148px; padding-block:16px; }
+  .visit-connection,.visit-profile { gap:10px; }
+  .visit-modes,.visit-controls,.visit-invitation,.visit-roster { gap:6px; }
+  .visit-modes button,.visit-controls button,.visit-invitation button { gap:5px; padding-inline:7px; }
+  .visit-styles button { height:100px; }
+  .visit-room [data-skin] { height:62px; }
+  .visit-room .visit-privacy { margin-top:12px; }
+}

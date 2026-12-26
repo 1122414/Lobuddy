@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { clampWindow, chatBounds, petWindowSize, quickBounds, resolvePetEdgeDock, dragPet } = require('../dist-electron/desktop/electron/geometry');
+const { visitBounds, visitAnchor, clampWindow, chatBounds, petWindowSize, quickBounds, resolvePetEdgeDock, dragPet } = require('../dist-electron/desktop/electron/geometry');
 
 test('window remains visible on negative-coordinate and removed displays in DIP', () => {
   const areas = [{ x: -1920, y: 0, width: 1920, height: 1080 }, { x: 0, y: 24, width: 1512, height: 900 }];
@@ -105,5 +105,40 @@ test('one-line input stays next to the body and grows upwards on the pet display
     assert.ok(side === 'left' ? line.x > pet.x+pet.width/2+64*scale : line.x+line.width < pet.x+pet.width/2-64*scale);
     for (const bounds of [line,reply,quickBounds(pet,displays,'reader',scale)])
       assert.deepEqual(bounds,clampWindow(bounds,[area]));
+  }
+});
+
+test('visitor expansion uses the inner side, scales to fit and restores one logical anchor without drift',()=>{
+  const areas=[{x:-1600,y:-180,width:1600,height:900},{x:0,y:32,width:900,height:680}];
+  for (const area of areas) for (const scale of [.5,1,2]) for (const side of [-1,1]) {
+    const size=petWindowSize(scale);
+    const anchor={...size,x:area.x+(side===1 ? 0:area.width-size.width),y:area.y+20};
+    for (const n of [1,2,3,2,1,0]) {
+      const {solo,target,layout}=visitBounds(anchor,areas,n,scale);
+      assert.deepEqual(solo,anchor);
+      assert.equal(layout.direction,side);
+      assert.equal(layout.soloWidth+layout.step*n,target.width);
+      assert.ok(target.x>=area.x && target.x+target.width<=area.x+area.width);
+      assert.ok(layout.soloWidth>=174*layout.scale);
+      const owner=visitAnchor(target,layout);
+      assert.equal(owner.x,side===1?target.x:target.x+target.width-owner.width);
+      if (!n) assert.deepEqual(target,anchor);
+    }
+  }
+  assert.throws(()=>visitBounds({x:0,y:0,...petWindowSize()},areas,4));
+});
+
+test('the capsule avoids the visitor at both screen edges and when perched',()=>{
+  const area={x:-1600,y:24,width:1600,height:900};
+  for (const x of [-1600,-300,-1050,-850]) {
+    const {target,layout}=visitBounds({x,y:260,...petWindowSize()},[area],1);
+    const anchor=visitAnchor(target,layout);
+    const friend=anchor.x+anchor.width/2+layout.direction*layout.step;
+    for (const pet of [anchor,{...anchor,y:area.y,height:207}]) for (const kind of ['line','reply']) {
+      const bounds=quickBounds(pet,[area],kind,layout.scale,layout.direction);
+      assert.deepEqual(bounds,clampWindow(bounds,[area]));
+      assert.ok(bounds.x+bounds.width<=friend-72 || bounds.x>=friend+72 ||
+        bounds.y+bounds.height<=pet.y+pet.height-197 || bounds.y>=pet.y+pet.height);
+    }
   }
 });

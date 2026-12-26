@@ -1,0 +1,59 @@
+/* The wide canvas paints across seats. Only separate, body-sized buttons
+   take events, so the transparent distance between visitors stays usable. */
+.pet-surface[data-visiting] :is(.pet-stage,.pet-label) { left:var(--owner-shift); }
+.pet-surface[data-visiting] .pet-bubble-space {
+  translate:var(--owner-shift) 0;
+  justify-content:center;
+}
+.pet-surface[data-visiting] .pet-model { pointer-events:none; }
+.pet-stage:has(.visit-seat:hover, .visit-ring) .pet-quick-strip { visibility:hidden; }
+.pet-surface .visit-seat {
+  position:absolute; bottom:0; translate:-50% 0; pointer-events:none;
+}
+.pet-surface .visit-touch, .pet-surface .visit-touch:hover:not(:disabled) {
+  width:100%; height:100%; display:block; position:relative;
+  border:0; box-shadow:none; border-radius:50%; padding:0;
+  background:transparent; pointer-events:auto; cursor:pointer;
+}
+.visit-atlas {
+  display:block; width:100%; height:100%; pointer-events:none;
+  background:url(/pets/skadi-v2.webp) 0 0 / 800% 1100% no-repeat;
+}
+.visit-atlas[data-preset="classic"] { background-image:url(/pets/skadi.webp); }
+.pet-stage:has([data-visit-model]) .visit-atlas { visibility:hidden; }
+.visit-badge, .visit-note, .pet-surface .visit-ring button {
+  color:#32465a; border:1px solid #fff9;
+  background:linear-gradient(140deg,#fffefaf7,#e3f4fff0);
+  box-shadow:0 2px 9px #153e6229,inset 0 1px 0 white;
+  backdrop-filter:blur(9px);
+}
+.visit-badge {
+  position:absolute; top:calc(100% + 4px); left:50%; translate:-50% 0;
+  display:flex; align-items:center; gap:5px; height:23px; padding:0 9px;
+  font-size:11px; font-weight:550; border-radius:20px; max-width:100%; width:max-content;
+}
+.visit-badge bdi { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+.visit-badge i { flex:none; background:#50ae9e; border-radius:50%; width:6px; height:6px; }
+.visit-seat[data-activity="typing"] i { background:#dc9149; }
+.visit-seat[data-activity="music"] i { background:#9583cf; }
+.visit-ring { position:absolute; z-index:6; inset:0; pointer-events:none; }
+.pet-surface .visit-ring button {
+  position:absolute; padding:0; width:34px; height:34px; border-radius:50%; pointer-events:auto;
+  display:grid; place-items:center;
+}
+.visit-ring button:nth-child(1) { left:-2%; top:9%; color:#855132; }
+.visit-ring button:nth-child(2) { right:-2%; top:9%; color:#2a699b; }
+.visit-ring button:nth-child(3) { left:-2%; bottom:10%; color:#965637; }
+.visit-ring button:nth-child(4) { right:-2%; bottom:10%; color:#415e88; }
+.pet-surface .visit-ring button:hover:not(:disabled) { background:#fff; color:#0e647d; scale:1.08; }
+.visit-note {
+  position:absolute; z-index:5; bottom:calc(100% + 8px); translate:-50% 0;
+  pointer-events:none; width:max-content; padding:7px 12px; border-radius:16px;
+  font-size:13px; line-height:1.45; font-weight:500; overflow-wrap:anywhere;
+}
+.pet-surface[data-perched="true"] .visit-note { top:calc(100% + 34px); bottom:auto; }
+@media (prefers-reduced-motion:no-preference) {
+  .visit-ring button { animation:visit-appear .18s ease-out; transition:scale .12s; }
+  .visit-note { animation:visit-appear .2s ease-out; }
+  @keyframes visit-appear { from { scale:.72; opacity:0; } }
+}

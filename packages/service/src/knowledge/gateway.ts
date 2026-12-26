@@ -1,3 +1,4 @@
+import { VisitDaysSchema, VisitHistoryRequestSchema, type VisitHistoryRequest, type VisitHistory } from '@lobuddy/contracts';
 import { StampsSchema, AlbumRequestSchema, type AlbumRequest, type Album, MemoryItemSchema, ConversationSummarySchema, GrowthReviewSchema, GrowthReferenceSchema, ObservedOutcomeSchema, localTimestamp,
   type MemoryItem, type ConversationSummary, type GrowthReview } from '@lobuddy/contracts';
 import { sanitizeMemory, SECRETS, stableIdentity, privateGrowthText, topicKey, validGrowthTopic } from '@lobuddy/domain';
@@ -55,6 +56,22 @@ export class MemoryWriteGateway {
       store.run("DELETE FROM knowledge_state WHERE name GLOB 'journal:session:*'");
       if (forgetThrough) store.run('INSERT OR REPLACE INTO knowledge_state VALUES(?,?)',
         tasksOnly ? 'journal:tasks-forgotten' : 'journal:forgotten',forgetThrough);
+    });
+  }
+  // Local dates are deliberately absent from FTS, prompts, user profiles and peer messages.
+  visit(request:VisitHistoryRequest,learning:boolean):VisitHistory {
+    const change=VisitHistoryRequestSchema.parse(request);
+    const settings=new Preferences(this.repository.store);
+    const key='visit.history';
+    const read=()=>settings.get(key)===undefined ? [] : VisitDaysSchema.parse(settings.json(key));
+    if (change.op==='read' || change.op==='keep' && !learning) return {learning,days:read()};
+    return this.repository.store.transaction(()=>{
+      const days=read(), {nickname}=change;
+      const day=localTimestamp().slice(0,10);
+      if (change.op==='keep' && days.some(d=>d.nickname===nickname && d.day===day)) return {learning,days};
+      const next=change.op==='forget' ? days.filter(d=>d.nickname!==nickname) : [{nickname,day},...days].slice(0,60);
+      settings.set(key,JSON.stringify(VisitDaysSchema.parse(next)));
+      return {learning,days:next};
     });
   }
   // Per-device souvenirs have no conversation, project, peer identity, FTS or engine association.

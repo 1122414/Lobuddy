@@ -41,6 +41,7 @@ export class GrowthService {
 
   handlers(localManner?:()=>Character['manner']): Handlers {
     return {
+      'visit.history': p => this.relationship.gateway.visit(p,this.enabled),
       'courtyard.album': p => this.relationship.gateway.courtyard(p,this.enabled),
       'growth.character': p => this.portrait(p.session_id,localManner),
       'growth.get': p => this.editor(p.turn_id),

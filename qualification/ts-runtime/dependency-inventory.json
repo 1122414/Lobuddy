@@ -2667,6 +2667,12 @@
       "integrity": "sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg=="
     },
     {
+      "path": "node_modules/@types/ws",
+      "version": "8.18.2",
+      "license": "MIT",
+      "integrity": "sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w=="
+    },
+    {
       "path": "node_modules/@typescript/typescript-aix-ppc64",
       "version": "7.0.2",
       "license": "Apache-2.0",
@@ -4858,9 +4864,9 @@
     },
     {
       "path": "node_modules/ws",
-      "version": "8.22.0",
+      "version": "8.23.4",
       "license": "MIT",
-      "integrity": "sha512-Ydggc987+RO0AnWtZ/7Wq9FtNvcrL1b/RO0ud9mWjUPgDrsAAwQSF51sm2hm1XofbU/4jkpGEsLFsZZxU+1DOg=="
+      "integrity": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw=="
     },
     {
       "path": "node_modules/wsl-utils",

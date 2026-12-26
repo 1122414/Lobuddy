@@ -1,12 +1,17 @@
 import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { createServer, isIPv4, Socket } from 'node:net';
+import type { Duplex } from 'node:stream';
 import { networkInterfaces } from 'node:os';
 import { TicketSchema, type Scope } from '../../shared/courtyard';
 
 const LOOPBACK = '127.0.0.1';
 const FIRST_PORT = 49152;
 const LIMIT = 768;
-const MAGIC = Buffer.from('Lobuddy/courtyard/1');
+const labels={
+  courtyard:Buffer.from('Lobuddy/courtyard/1'),
+  visit:Buffer.from('Lobuddy/desktop-visit/1'),
+  relay:Buffer.from('Lobuddy/desktop-visit/relay/1'),
+};
 const AUTH_SIZE = 64;
 const invalid = () => Error('小院暂时无法连接');
 type Site = {address:string;mask:string};
@@ -29,18 +34,18 @@ export function isNeighbor(site:Site,peer:string):boolean {
 
 export type Link = {send:(message:unknown)=>void;close:()=>void};
 export type Receiver = {message:(value:unknown)=>void;closed:()=>void};
-type Accept = (link:Link)=>Receiver;
+export type Accept = (link:Link)=>Receiver;
 export type Invitation = {code:string;revoke:()=>void};
 
 // The code is a one-use random capability. Both sides prove possession before
 // exchanging scenes. Fresh nonces bind directional keys to this one connection.
-function proof(secret:Buffer,...parts:Buffer[]) {
-  const mac = createHmac('sha256',secret).update(MAGIC);
+function proof(secret:Buffer,label:Buffer,...parts:Buffer[]) {
+  const mac = createHmac('sha256',secret).update(label);
   for (const part of parts) mac.update(part);
   return mac.digest();
 }
-function direction(secret:Buffer,salt:Buffer,role:'host'|'guest') {
-  const key = Buffer.from(hkdfSync('sha256',secret,salt,Buffer.concat([MAGIC,Buffer.from(role)]),32));
+function direction(secret:Buffer,label:Buffer,salt:Buffer,role:'host'|'guest') {
+  const key = Buffer.from(hkdfSync('sha256',secret,salt,Buffer.concat([label,Buffer.from(role)]),32));
   let counter = 0;
   return () => {
     if (++counter>65536) throw invalid();
@@ -50,7 +55,10 @@ function direction(secret:Buffer,salt:Buffer,role:'host'|'guest') {
   };
 }
 
-function channel(socket:Socket,secret:Buffer,hosting:boolean,accept:Accept) {
+// A relay uses the identical authenticated records over a bounded binary
+// WebSocket duplex. The dialing guest sends the first proof in that mode.
+export function channel(socket:Duplex,secret:Buffer,hosting:boolean,accept:Accept,protocol:keyof typeof labels) {
+  const label=labels[protocol];
   const nonce = randomBytes(32);
   let incoming:ReturnType<typeof direction>,outgoing:ReturnType<typeof direction>;
   let receiver:Receiver|undefined;
@@ -70,21 +78,27 @@ function channel(socket:Socket,secret:Buffer,hosting:boolean,accept:Accept) {
   const authenticate = (frame:Buffer) => {
     const other = frame.subarray(0,32), tag = frame.subarray(32);
     const salt = hosting ? Buffer.concat([nonce,other]) : Buffer.concat([other,nonce]);
-    if (!timingSafeEqual(tag,proof(secret,hosting ? salt : other))) throw invalid();
-    if (!hosting) socket.write(Buffer.concat([nonce,proof(secret,salt)]));
-    incoming = direction(secret,salt,hosting ? 'guest' : 'host');
-    outgoing = direction(secret,salt,hosting ? 'host' : 'guest');
-    socket.setTimeout(0);
+    if (!timingSafeEqual(tag,proof(secret,label,hosting ? salt : other))) throw invalid();
+    if (!hosting) socket.write(Buffer.concat([nonce,proof(secret,label,salt)]));
+    incoming = direction(secret,label,salt,hosting ? 'guest' : 'host');
+    outgoing = direction(secret,label,salt,hosting ? 'host' : 'guest');
     receiver = accept({close,send});
   };
   let pending = Buffer.alloc(0), since = Date.now(), count = 0;
-  socket.on('error',close).once('close',()=>receiver?.closed());
-  socket.setNoDelay(true);
-  socket.setKeepAlive(true,15_000);
-  const deadline = setTimeout(close,5000);
+  // A WebSocket Duplex reports remote closure as readable EOF first and
+  // can otherwise keep the writable half and its seat alive indefinitely.
+  socket.on('error',close).once('end',close).once('close',()=>receiver?.closed());
+  if (socket instanceof Socket) {
+    socket.setNoDelay(true);
+    socket.setKeepAlive(true,15_000);
+  }
+  // A waiting relay host has a separate short-lived invitation timer.
+  let deadline = protocol==='relay' && !hosting ? undefined : setTimeout(close,5000);
   socket.once('close',()=>clearTimeout(deadline));
   socket.on('data',chunk=>{
+    if (socket.destroyed) return;
     try {
+      if (!receiver && !deadline) deadline=setTimeout(close,5000);
       if (chunk.length+pending.length>8*LIMIT) throw invalid();
       pending = Buffer.concat([pending,chunk]);
       if (!receiver) {
@@ -109,12 +123,12 @@ function channel(socket:Socket,secret:Buffer,hosting:boolean,accept:Accept) {
       }
     } catch { close(); }
   });
-  if (hosting) socket.write(Buffer.concat([nonce,proof(secret,nonce)]));
+  if (hosting) socket.write(Buffer.concat([nonce,proof(secret,label,nonce)]));
 }
 
 // Bind a single selected address only while an invitation is outstanding.
 // No discovery, DNS, outbound retry or wildcard listeners.
-export async function invite(scope:Scope,signal:AbortSignal,accept:Accept):Promise<Invitation> {
+export async function invite(scope:Scope,signal:AbortSignal,accept:Accept,protocol:'courtyard'|'visit'='courtyard'):Promise<Invitation> {
   const site = localSites(scope)[0];
   if (!site) throw invalid();
   const secret = randomBytes(32), pending = new Set<Socket>();
@@ -128,7 +142,7 @@ export async function invite(scope:Scope,signal:AbortSignal,accept:Accept):Promi
       pending.delete(socket);
       revoke();
       return accept(link);
-    });
+    },protocol);
   });
   server.maxConnections = 6;
   const revoke = () => {
@@ -157,13 +171,14 @@ export async function invite(scope:Scope,signal:AbortSignal,accept:Accept):Promi
     const endpoint = Buffer.alloc(6);
     endpoint.set(site.address.split('.').map(Number));
     endpoint.writeUInt16BE(port,4);
-    return {code:'LBY1.'+Buffer.concat([endpoint,secret]).toString('base64url'),revoke};
+    return {code:(protocol==='visit'?'LBV1.':'LBY1.')+Buffer.concat([endpoint,secret]).toString('base64url'),revoke};
   }
   throw invalid();
 }
 
-export async function join(scope:Scope,code:string,signal:AbortSignal,accept:Accept) {
-  if (signal.aborted || !TicketSchema.safeParse(code).success) throw invalid();
+export async function join(scope:Scope,code:string,signal:AbortSignal,accept:Accept,protocol:'courtyard'|'visit'='courtyard') {
+  const valid=protocol==='visit' ? /^LBV1\.[A-Za-z0-9_-]{51}$/.test(code) : TicketSchema.safeParse(code).success;
+  if (signal.aborted || !valid) throw invalid();
   const payload = Buffer.from(code.slice(5),'base64url');
   if (payload.length!==38 || payload.toString('base64url')!==code.slice(5)) throw invalid();
   const host = payload.subarray(0,4).join('.'), port = payload.readUInt16BE(4);
@@ -182,7 +197,7 @@ export async function join(scope:Scope,code:string,signal:AbortSignal,accept:Acc
       const receiver = accept(link);
       resolve();
       return receiver;
-    });
+    },protocol);
     socket.connect({host,port,family:4,localAddress:site.address});
   });
 }

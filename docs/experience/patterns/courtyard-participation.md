@@ -1,6 +1,17 @@
 # Courtyard participation
 
-## Signals and mechanism
+## Desktop Visit sessions, 2026-12-26
+
+The 2D room and its test command below are historical. P3 reuses the authenticated transport. Current entry points are `desktop/electron/desktop-visit.ts`, `shared/desktop-visit.ts` and `npm run test:visit`.
+
+- A working WebSocket pair left the surviving seat visible on disconnect. With [ws duplex streams](https://github.com/websockets/ws/blob/master/doc/ws.md), remote closure can deliver readable EOF while the writable side remains open. `courtyard-link.ts` closes the duplex on EOF and invalidates membership on close. Treat a spent invitation as final. Test both a lost relay and a new invitation after loss.
+- A six-digit room is a routing hint. Only the native owner receives the random single-use capability. Use separate protocol labels on the shared authenticated channel. Validate every decrypted frame with the direction-specific strict schema. An authenticated client that sent a window title was disconnected. Both peers must trust the host for guest-to-guest routing. Connection metadata remains observable to the relay.
+- Independent senders need independent cooldowns. A single last-event slot erased the earlier bubble during simultaneous replies. Limit delivery per sender, keep a separate six-second timer per note, and bind the draft to the selected seat. Recheck the entire draft for sensitive content before taking the first 15 code points.
+- Store a local date and nickname through `MemoryWriteGateway.visit` only after opt-in and both learning checks. Transient RPC avoids a second copy in the request ledger. `packages/service/src/application.test.ts` checks forgetting, restart, malformed backup rows and exclusion from model context.
+
+Verified repeatedly with loopback TCP and local WebSocket clients, and once with the actual Worker bundle in local workerd. `desktop/tests/desktop-visit.test.cjs` exercises revocation, strict frames, endpoint validation, stale invitations and timeout. `desktop/tests/visit-smoke.cjs` checks two isolated Electron profiles, extra seats, interruption and encrypted relay traffic. No public deployment or two-machine LAN was used. See [relay operation](../../../relay/README.md).
+
+## Historical 2D signals and mechanism
 
 A newly joined guest interrupts a conversation, an observer collects someone else's work or a new arrival shifts the selected stamp. Check three different owners. The host coordinates the scene, each participant chooses locally, and only the local memory gateway can save or remove a keepsake. A temporary seat is never a durable identity.
 

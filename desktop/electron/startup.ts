@@ -42,5 +42,5 @@ export async function desktopStartup() {
   }
   const options:ServiceStartup={kind:'connect',root,speechModels:join(data,'voice-models/onnx-small'),storage:{data,workspace,logs:join(data,'logs'),create:!await exists(join(data,'lobuddy.db'))},credentials,config};
   if(credentials.llm_api_key&&model&&await exists(binary))options.engine={binary,binarySha256,plugin:join(root,'bridge/dsh/dist/index.js'),applicationRoot:root,apiKey:credentials.llm_api_key,baseUrl,model};
-  return {options,vault,data};
+  return {options,vault,data,visitRelay:environment.LOBUDDY_VISIT_RELAY};
 }

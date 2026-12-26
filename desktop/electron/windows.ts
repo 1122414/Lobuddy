@@ -3,7 +3,9 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TaskFocus,TaskResult,TaskSupport,CompanionPreferences } from '../../shared/desktop-protocol';
 import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, PetStageCue, ResultsByMethod, QuickLayout, RoomTarget, WindowAction, WindowStatus } from '../../shared/desktop-api';
-import { clampWindow, dragPet, petWindowSize, quickBounds, resolvePetEdgeDock, type PetDragOrigin, type Rect } from './geometry';
+import type { VisitMotion, VisitView } from '../../shared/desktop-visit';
+import { DesktopVisit } from './desktop-visit';
+import { visitBounds, visitAnchor, clampWindow, dragPet, petWindowSize, quickBounds, resolvePetEdgeDock, type PetDragOrigin, type Rect } from './geometry';
 import type { TaskObserver } from './task-observer';
 import { CompanionPresenceService } from './companion-presence';
 import { macPasteboardObservation, readClipboardSample } from './presence-clipboard';
@@ -46,6 +48,12 @@ export class Windows {
   private dockEdge: PetDockEdge = null;
   private perched=false;
   private concealed=false;
+  readonly visits:DesktopVisit;
+  private group?:ReturnType<typeof visitBounds> & {count:number};
+  private groupMotion?:ReturnType<typeof setTimeout>;
+  private pulse=false;
+  private lastPulse=0;
+  private visitMenu='';
   private motion?:ReturnType<typeof setTimeout>;
   private milestones:ResultsByMethod['growth.milestones']={timeline:[],night:false};
   private night=false;
@@ -59,7 +67,7 @@ export class Windows {
     update:geometry=>{
       const pet=this.windows.get('pet');
       if (pet?.isVisible() && this.mode==='window_top' && !this.drag) {
-        this.land(windowLanding(geometry,pet.getBounds(),screen.getAllDisplays(),this.preferences?.scale));
+        this.land(windowLanding(geometry,this.soloBounds(pet),screen.getAllDisplays(),this.preferences?.scale));
       }
     },
   });
@@ -79,8 +87,21 @@ export class Windows {
   private appIconDataUrl: string | null = null;
   private iconSyncPending?: Promise<void>;
   onCheckUpdates?: () => void;
-  constructor(private service: ServiceClient, private bundle: string, data: string, workspace?: string) {
+  constructor(private service: ServiceClient, private bundle: string, data: string, workspace?: string, relay?:string) {
     this.data = data;
+    this.visits=new DesktopVisit({
+      relay,
+      copy:code=>clipboard.writeText(code),
+      observe:()=>this.visitMotion(),
+      changed:view=>this.visitChanged(view),
+      gesture:event=>{
+        if (this.petVisible) this.windows.get('pet')?.webContents.send('visit:gesture',event);
+      },
+      remember:async nickname=>{
+        await this.service.request('visit.history',{op:'keep',nickname},crypto.randomUUID());
+        this.windows.get('manage')?.webContents.send('visit:historyChanged');
+      },
+    });
     this.stateFile = join(data, 'window-state.json');
     this.typing = new TypingTracker({
       dataDir: data,
@@ -165,7 +186,7 @@ export class Windows {
       },
       setPetPosition: (x, y) => {
         const pet = this.windows.get('pet');
-        if (!pet || pet.isDestroyed() || !pet.isVisible() || this.drag) return;
+        if (!pet || pet.isDestroyed() || !pet.isVisible() || this.drag || this.group) return;
         pet.setPosition(x, y);
       },
       getActiveDisplay: () => {
@@ -191,7 +212,7 @@ export class Windows {
         const pet = this.windows.get('pet');
         const quick = this.windows.get('quick');
         return (
-          Boolean(this.drag) ||
+          Boolean(this.drag || this.group) ||
           this.mode !== 'free' || this.dockEdge !== null ||
           !pet ||
           pet.isDestroyed() ||
@@ -208,6 +229,66 @@ export class Windows {
       },
       onSavePosition: () => this.savePosition(),
     });
+  }
+  private visitMotion():VisitMotion {
+    const state=this.typing.getState();
+    const typing=this.typingEnabled && state.enabled && state.isTyping;
+    // At most one anonymous change per sample, never a counter or key label.
+    this.pulse=typing && (this.lastPulse!==state.pulseId ? !this.pulse : this.pulse);
+    this.lastPulse=state.pulseId;
+    if (!this.petVisible) return {activity:'away',typingTier:0,keyPulse:false};
+    if (typing) return {activity:'typing',typingTier:state.tier,keyPulse:this.pulse};
+    const activity=this.focusState==='focusing'?'focus':this.playing?'music':
+      this.presence.status().mood==='sleepy'?'sleepy':'idle';
+    return {activity,typingTier:0,keyPulse:false};
+  }
+  private visitChanged(view:VisitView) {
+    this.windows.get('manage')?.webContents.send('visit:changed',view);
+    const menu=[view.role,view.stealth,view.muted].join('/');
+    if (menu!==this.visitMenu) {
+      this.visitMenu=menu;
+      if (!this.stopped) this.menu();
+    }
+    const pet=this.windows.get('pet');
+    if (!pet || pet.isDestroyed() || this.stopped) return;
+    if (view.members.length!==(this.group?.count ?? 0)) {
+      this.cancelMotion();
+      if (!this.drag) pet.setIgnoreMouseEvents(true,{forward:true});
+      this.roam.notifyUserInteraction();
+      this.placePet(this.soloBounds(pet),true);
+    } else this.emitPetStage();
+  }
+  // Always save, drag and perch with the single-seat anchor. In particular,
+  // changes during an animation must never rebase on an intermediate width.
+  private soloBounds(pet:BrowserWindow):Rect { return this.group?.solo ?? pet.getBounds(); }
+  private placePet(solo:Rect,smooth=false) {
+    const pet=this.windows.get('pet');
+    if (!pet || pet.isDestroyed()) return;
+    const count=this.visits.view.members.length;
+    if (!count && !this.group) {pet.setBounds(solo);return;}
+    const next=visitBounds(solo,this.areas(),count,this.preferences?.scale,this.drag || !count?this.group?.layout.direction:undefined);
+    if (smooth && this.group?.count===count && JSON.stringify(next.target)===JSON.stringify(this.group.target) &&
+        JSON.stringify(next.layout)===JSON.stringify(this.group.layout)) return;
+    clearTimeout(this.groupMotion);
+    const before=pet.getBounds();
+    this.group={...next,count};
+    this.emitPetStage();
+    const animate=smooth && !this.interrupted && !this.concealed && pet.isVisible() &&
+      !systemPreferences.getAnimationSettings().prefersReducedMotion;
+    const start=performance.now();
+    const step=()=>{
+      this.groupMotion=undefined;
+      if (this.stopped || pet.isDestroyed()) return;
+      const blend=animate?1-(1-Math.min(1,(performance.now()-start)/235))**3:1;
+      const value=(key:keyof Rect)=>Math.round(before[key]+(next.target[key]-before[key])*blend);
+      pet.setBounds({x:value('x'),y:value('y'),width:value('width'),height:value('height')});
+      if (blend<1) this.groupMotion=setTimeout(step,1000/30);
+      else {
+        if (!count) {this.group=undefined;this.emitPetStage();}
+        this.positionQuick();
+      }
+    };
+    step();
   }
   private get mode():DockMode { return this.preferences?.dock_mode ?? 'free'; }
   get interrupted() { return this.interruptions.size>0; }
@@ -233,7 +314,7 @@ export class Windows {
     const pet=this.windows.get('pet');
     if (!pet || pet.isDestroyed() || this.drag) return;
     this.cancelMotion();
-    const before=pet.getBounds();
+    const before=this.soloBounds(pet);
     const changed=this.perched!==perched || this.dockEdge!==edge;
     this.perched=perched;
     this.dockEdge=edge;
@@ -242,7 +323,8 @@ export class Windows {
     const jump=concealed || this.concealed || screen.getDisplayMatching(before).id!==screen.getDisplayMatching(bounds).id ||
       systemPreferences.getAnimationSettings().prefersReducedMotion || !pet.isVisible();
     if (concealed) this.setConcealed(true);
-    if (jump || before.width!==bounds.width || before.height!==bounds.height) {
+    if (this.group) this.placePet(bounds,!jump);
+    else if (jump || before.width!==bounds.width || before.height!==bounds.height) {
       if (before.x!==bounds.x || before.y!==bounds.y || before.width!==bounds.width || before.height!==bounds.height)
         pet.setBounds(bounds);
     } else if (before.x!==bounds.x || before.y!==bounds.y) {
@@ -272,7 +354,7 @@ export class Windows {
       this.perch.stop();
       if (!active) this.cancelMotion();
       else if (this.mode==='edge' && !this.motion && this.dockEdge) {
-        const bounds=pet.getBounds();
+        const bounds=this.soloBounds(pet);
         const target=edgeLanding(bounds,this.areas(),false,this.dockEdge);
         if (bounds.x!==target.bounds.x) this.land(target);
       }
@@ -293,8 +375,8 @@ export class Windows {
     this.media.stop();
   }
   private quickAnchor() {
-    const bounds=this.windows.get('pet')!.getBounds();
-    if (this.perched) bounds.height-=perchLift(bounds.height,this.preferences?.scale ?? 1);
+    const bounds=this.group?visitAnchor(this.group.target,this.group.layout):this.windows.get('pet')!.getBounds();
+    if (this.perched) bounds.height-=perchLift(bounds.height,this.group?.layout.scale ?? this.preferences?.scale ?? 1);
     return bounds;
   }
 
@@ -337,7 +419,7 @@ export class Windows {
     if (!released && this.mode!=='free') return;
     const pet = this.windows.get('pet');
     if (!pet || pet.isDestroyed()) return;
-    const { x, y } = pet.getBounds();
+    const { x, y } = this.soloBounds(pet);
     mkdirSync(dirname(this.stateFile), { recursive: true });
     writeFileSync(this.stateFile + '.tmp', JSON.stringify({ x, y, dockEdge: this.dockEdge }), { mode: 0o600 });
     renameSync(this.stateFile + '.tmp', this.stateFile);
@@ -426,18 +508,24 @@ export class Windows {
     const pet=this.windows.get('pet');
     if (!pet || pet.isDestroyed() || pet.webContents.isDestroyed() || pet.webContents.getURL()!==windowURL('pet')) return;
     const paused=this.interruptions.size>0 || this.concealed || (quickVisible ?? this.quickOpen);
+    const {members,muted,seatId}=this.visits.view;
     const keepsakes=this.milestones.timeline.map(m=>m.kind);
     pet.webContents.send('pet:stage',{paused,character:this.character,
       ...(this.concealed ? {concealed:true} : {}),
       ...(!paused && this.playing && !this.dnd && this.focusState!=='focusing' ? {listening:true} : {}),
       ...(!paused && this.night ? {night:true} : {}),
+      ...(this.group ? {visit:{members,muted,seatId,layout:this.group.layout}} : {}),
       ...(keepsakes.length ? {keepsakes} : {}),
     } satisfies PetStageCue);
+  }
+  private capsuleBounds() {
+    const layout=this.group?.count ? this.group.layout : undefined;
+    return quickBounds(this.quickAnchor(),this.areas(),this.quickLayout,layout?.scale ?? this.preferences?.scale,layout?.direction);
   }
   private positionQuick() {
     const quick = this.windows.get('quick'), pet = this.windows.get('pet');
     if (quick && !quick.isDestroyed() && pet && !pet.isDestroyed()) {
-      quick.setBounds(quickBounds(this.quickAnchor(), this.areas(), this.quickLayout, this.preferences?.scale));
+      quick.setBounds(this.capsuleBounds());
     }
   }
   fitQuick(event: Electron.IpcMainInvokeEvent, layout: unknown) {
@@ -479,7 +567,7 @@ export class Windows {
     }
     const manage = surface === 'manage', pet = surface === 'pet';
     const macVibrancy = manage && process.platform === 'darwin';
-    const geometry = pet ? this.petBounds() : surface === 'quick' ? quickBounds(this.quickAnchor(), this.areas(), this.quickLayout, this.preferences?.scale) : { width: 1200, height: 800 };
+    const geometry = pet ? this.petBounds() : surface === 'quick' ? this.capsuleBounds() : { width: 1200, height: 800 };
     window = new BrowserWindow({
       title: manage ? 'Lobuddy 小屋' : pet ? 'Lobuddy 桌宠' : 'Lobuddy 指令胶囊', ...geometry,
       minWidth: manage ? 900 : undefined, minHeight: manage ? 620 : undefined,
@@ -501,6 +589,8 @@ export class Windows {
     const endVoice = () => { if (surface === 'quick') this.endQuickVoice(owned); };
     const endDelivery = () => {
       if (!pet) return;
+      this.visits.stop('closed');
+      if (owned.isDestroyed()) {clearTimeout(this.groupMotion);this.group=undefined;}
       this.pauseSenses();
       void this.service.request('companionship.visibility',{visible:false},crypto.randomUUID()).catch(() => undefined); };
     window.on('hide',endDelivery);
@@ -574,7 +664,7 @@ export class Windows {
         this.roam.notifyUserInteraction(18_000);
         this.pauseSenses();
         this.drag = {
-          cursor: screen.getCursorScreenPoint(), bounds: this.windows.get('pet')!.getBounds(),
+          cursor: screen.getCursorScreenPoint(), bounds: this.soloBounds(this.windows.get('pet')!),
           edge: this.typing.isActivelyTyping() ? null : this.dockEdge, moved: false,
         };
         break;
@@ -611,7 +701,7 @@ export class Windows {
     const pet = this.windows.get('pet');
     if (!pet || pet.isDestroyed()) return;
     const next = dragPet(start, screen.getCursorScreenPoint(), this.areas(), released);
-    pet.setBounds(next.bounds);
+    this.placePet(next.bounds);
     if (this.dockEdge !== next.edge) {
       this.dockEdge = next.edge;
       this.emitDockState();
@@ -657,7 +747,10 @@ export class Windows {
   }
   status(): WindowStatus { return { shortcuts: this.shortcuts, petVisible: this.windows.get('pet')?.isVisible() ?? false }; }
   interrupt(reason:'sleep'|'lock',active:boolean) {
-    if (active) this.interruptions.add(reason); else this.interruptions.delete(reason);
+    if (active) {
+      this.interruptions.add(reason);
+      this.visits.stop('locked');
+    } else this.interruptions.delete(reason);
     this.presence.interrupt();
     this.syncSenses();
     this.refreshCharacter();
@@ -793,6 +886,15 @@ export class Windows {
     }
     return typingItems;
   }
+  private visitItems():Electron.MenuItemConstructorOptions[] {
+    const {role,stealth,muted}=this.visits.view;
+    if (role==='home') return [];
+    return [
+      {label:stealth?'恢复联机展示':'隐身暂停',click:()=>{void this.visits.command({op:'stealth',enabled:!stealth}).catch(()=>{});}},
+      {label:muted?'恢复轻互动':'静音互动',click:()=>{void this.visits.command({op:'mute',enabled:!muted}).catch(()=>{});}},
+      {label:'离开房间',click:()=>this.visits.stop()},
+    ];
+  }
   private roomItems(): Electron.MenuItemConstructorOptions[] {
     return [
       { label: '指令与语音', click: () => this.show('quick') },
@@ -801,6 +903,7 @@ export class Windows {
       { label: '陪伴记忆', click: () => this.openRoom({ page: 'memory' }) },
       { label: '桌宠与感官', click: () => this.openRoom({ page: 'appearance' }) },
       { label: '桌面联机', click: () => this.openRoom({ page: 'visit' }) },
+      ...this.visitItems(),
       { label: '设置…', click: () => this.openRoom({ page: 'settings' }) },
       { type: 'separator' },
       { label: '写今日手账', click: () => { this.openRoom(); void this.journal.generateReport().catch(() => undefined); } },
@@ -849,7 +952,7 @@ export class Windows {
       });
       if (this.mode!=='window_top') this.setConcealed(false);
       if (!before || changed || resized) {
-        const next={...pet.getBounds(),...petWindowSize(preferences.scale)};
+        const next={...this.soloBounds(pet),...petWindowSize(preferences.scale)};
         if (this.mode==='edge') {
           this.land(edgeLanding(next,this.areas(),false,this.dockEdge));
         } else if (this.mode==='free') {
@@ -858,9 +961,9 @@ export class Windows {
           if (changed) this.dockEdge=null;
           const bounds=this.dockEdge ? resolvePetEdgeDock(saved,this.areas(),{preserveEdge:this.dockEdge}).bounds :
             clampWindow(saved,this.areas());
-          pet.setBounds(bounds);
+          this.placePet(bounds);
           this.emitDockState();
-        } else if (resized) pet.setBounds(clampWindow(next,this.areas()));
+        } else if (resized) this.placePet(clampWindow(next,this.areas()));
         this.positionQuick();
       }
       pet.setAlwaysOnTop(preferences.always_on_top ?? true);
@@ -909,12 +1012,12 @@ export class Windows {
       const pet = this.windows.get('pet');
       if (pet && !pet.isDestroyed()) {
         if (this.dockEdge) {
-          const resolved = resolvePetEdgeDock(pet.getBounds(), this.areas(), { preserveEdge: this.dockEdge });
-          pet.setBounds(resolved.bounds);
+          const resolved = resolvePetEdgeDock(this.soloBounds(pet), this.areas(), { preserveEdge: this.dockEdge });
+          this.placePet(resolved.bounds);
           this.dockEdge = resolved.edge;
           this.emitDockState();
         } else {
-          pet.setBounds(clampWindow(pet.getBounds(), this.areas()));
+          this.placePet(clampWindow(this.soloBounds(pet), this.areas()));
         }
         this.savePosition();
       }
@@ -926,5 +1029,5 @@ export class Windows {
     this.presence.start();
     this.timer = setInterval(() => { void this.refresh(); }, 1000);
   }
-  stop() { this.stopped=true; this.pauseSenses(); this.presence.stop(); this.journal.stop(); this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
+  stop() { this.stopped=true; clearTimeout(this.groupMotion); this.visits.stop(); this.pauseSenses(); this.presence.stop(); this.journal.stop(); this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
 }

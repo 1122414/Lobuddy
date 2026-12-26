@@ -21,3 +21,7 @@ export * from './profile.js';
 export * from './growth-review.js';
 export * from './evolve.js';
 export * from './courtyard.js';
+// A wildcard would forward Node's special 'module.exports' marker and
+// replace the entire contracts namespace for Electron's require() callers.
+export { VisitDaysSchema, VisitHistoryRequestSchema, VisitHistorySchema,
+  type VisitHistoryRequest, type VisitHistory } from './visit.cjs';

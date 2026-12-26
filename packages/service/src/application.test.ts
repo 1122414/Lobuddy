@@ -773,7 +773,8 @@ test('startup retires stale fields left by older card edits and deletions once',
 test('application feeds explicit preferences into the first turn, corrects across sessions and forgets across restart', async () => {
   const f = await fixture();
   try {
-    assert.equal(Object.keys(requestSchemas).length,156);
+    assert.equal(Object.keys(requestSchemas).length,157);
+    assert.ok(Object.hasOwn(requestSchemas,'visit.history'));
     assert.ok(Object.hasOwn(requestSchemas,'growth.milestones'));
     assert.ok(!Object.keys(requestSchemas).some(name => /^(delegation|schedule)\./.test(name)));
     // The one secret-bearing action is owned by Electron, never the business worker.
@@ -1182,6 +1183,36 @@ test('companion character grows across topics and dates and changes its own choi
   } finally { await f.close(); }
 });
 
+test('desktop visits keep only distinct local days behind both learning switches and forget without a prompt trace',async()=>{
+  const f=await fixture();
+  try {
+    const nickname='潮声访客';
+    const keep=()=>f.call('visit.history',{op:'keep',nickname});
+    const today=await keep();
+    assert.equal(today.learning,true);
+    assert.equal(today.days.length,1);
+    assert.ok(today.days[0]);
+    assert.equal(today.days[0].nickname,nickname);
+    assert.deepEqual(Object.keys(today.days[0]).sort(),['day','nickname']);
+    assert.deepEqual(await keep(),today);
+    await f.restart(true);
+    assert.deepEqual(await f.call('visit.history',{op:'read'}),today);
+    const session=await f.call('session.create',{title:'打个招呼'});
+    await f.turn(session.id,'你好呀');
+    assert.doesNotMatch(String(f.engine().turns.at(-1)?.context),/潮声访客|visit\.history/);
+    await f.call('relationship.configure',{enabled:false});
+    assert.deepEqual(await f.call('visit.history',{op:'forget',nickname}),{learning:false,days:[]});
+    assert.deepEqual(await keep(),{learning:false,days:[]});
+    await f.call('relationship.configure',{enabled:true});
+    await f.call('learning.configure',{...(await f.call('learning.get')).policy,enabled:false});
+    assert.deepEqual(await keep(),{learning:false,days:[]});
+    await f.restart();
+    assert.deepEqual(await f.call('visit.history',{op:'read'}),{learning:false,days:[]});
+    f.service().store.run("UPDATE app_settings SET value=? WHERE key='visit.history'",JSON.stringify([{...today.days[0],chat:'private'}]));
+    assert.throws(()=>validateStoredJson(f.service().store.connection),/串门/);
+    await assert.rejects(keep);
+  } finally {await f.close();}
+});
 test('courtyard lasts across years without identifying visitors or changing model context and can be forgotten while disabled', async () => {
   const f = await fixture();
   try {

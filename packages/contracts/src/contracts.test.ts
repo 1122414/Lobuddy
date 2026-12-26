@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { z } from 'zod';
 import { unicodeString } from './values.js';
 import { requestSchemas, responseSchemas, MethodSchema, ToolRequestSchema, ScheduleResolveSchema, EmptySchema, DelegationConfirmSchema, WorkflowDefinitionSchema, RepeatRuleSchema,
@@ -44,8 +45,8 @@ test('988 frozen inputs preserve historical parsing and the wire rejects every r
     id: string; method: string; input: unknown; accepted: boolean; result?: unknown }[];
   assert.equal(new Set(samples.map(sample => sample.method)).size, 110);
   assert.deepEqual(Object.keys(requestSchemas).filter(method => !samples.some(sample => sample.method === method)),
-    ['profile.onboarding.get','profile.onboarding.save','growth.character','growth.milestones','growth.get','growth.save','growth.list','growth.forget','courtyard.album','companion.import_avatar','briefing.preferences.get','briefing.preferences.configure','briefing.preferences.reset','usage.today','config.pricing.get','config.pricing.set','config.locks.get','config.locks.set','evolve.get','evolve.configure','evolve.apply','evolve.rollback','evolve.discard','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','knowledge.archive','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','plugin.mcp.list','plugin.mcp.save','plugin.mcp.delete','plugin.mcp.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept','companion.chatter','butler.daily_narrative','journal.revoke','journal.task_support','session.update','session.delete']);
-  assert.equal(Object.keys(requestSchemas).length, 156);
+    ['profile.onboarding.get','profile.onboarding.save','growth.character','growth.milestones','growth.get','growth.save','growth.list','growth.forget','courtyard.album','visit.history','companion.import_avatar','briefing.preferences.get','briefing.preferences.configure','briefing.preferences.reset','usage.today','config.pricing.get','config.pricing.set','config.locks.get','config.locks.set','evolve.get','evolve.configure','evolve.apply','evolve.rollback','evolve.discard','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','knowledge.archive','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','plugin.mcp.list','plugin.mcp.save','plugin.mcp.delete','plugin.mcp.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept','companion.chatter','butler.daily_narrative','journal.revoke','journal.task_support','session.update','session.delete']);
+  assert.equal(Object.keys(requestSchemas).length, 157);
   assert.equal(retired.size, 12);
   assert.equal(samples.filter(sample => retired.has(sample.method)).length, 148);
   assert.equal(ToolRequestSchema.safeParse({callId:'old',name:'lobuddy_delegation_manage',arguments:{action:'list'}}).success,false);
@@ -173,4 +174,13 @@ test('courtyard only accepts finite keepsakes and a bounded, deduplicated local 
   for (const bad of [stamp, {...item,nickname:'hi'}, {...item,piece:'other'}, {...item,detail:'link'}]) assert.equal(keep(bad),false);
   assert.equal(valid(stamp,stamp),false);
   for (const bad of [{latest:'2026-02-30'},{days:7000},{first:'2027-01-01'},{message:'hi'}]) assert.equal(valid({...stamp,...bad}),false);
+});
+
+test('the Electron CommonJS entry exposes the same contracts as service ESM imports',async()=>{
+  const electron=createRequire(import.meta.url)('@lobuddy/contracts');
+  const service=await import('@lobuddy/contracts');
+  for (const [name,schema] of Object.entries(service)) {
+    assert.equal(electron[name],schema,'Lost contract '+name);
+  }
+  assert.equal(electron.requestSchemas['visit.history'],service.VisitHistoryRequestSchema);
 });

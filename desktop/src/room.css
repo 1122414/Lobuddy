@@ -360,21 +360,11 @@ button:hover .toy { transform:translateY(-2px) rotate(-5deg); }
 }
 .keyboard-tiers [aria-current="step"] { border-color:var(--accent); color:var(--accent); font-weight:600; }
 
-.visit-room { flex:1; display:grid; place-items:center; padding:28px; overflow:auto; }
-.visit-door, .memory-milestones, .journal-interests, .daily-editorial-page .editorial-empty-paper {
+.memory-milestones, .journal-interests, .daily-editorial-page .editorial-empty-paper {
   background:var(--skadi-glass-raise, var(--glass-bg));
   border:1px solid var(--line); box-shadow:var(--skadi-hilite);
   backdrop-filter:blur(22px) saturate(130%); border-radius:18px;
 }
-.visit-door {
-  display:flex; flex-direction:column; align-items:center; padding:54px 28px 32px;
-  text-align:center; width:min(100%,400px); border-radius:110px 110px 26px 26px;
-}
-.visit-door > svg { color:var(--accent); }
-.visit-door h2 { margin:18px 0 8px; font:600 26px/1.5 "Songti SC",serif; }
-.visit-door p { margin:0; color:var(--text-secondary); }
-.visit-door div { display:flex; align-items:center; gap:8px; font-size:13px; margin-top:34px; }
-.visit-door div span { margin-left:4px; padding-left:12px; border-left:1px solid var(--line); color:var(--muted); }
 .memory-milestones { display:flex; align-items:center; gap:20px; padding:12px 18px 12px 12px; }
 .memory-milestones h2, .journal-interests h2 { margin:0; font:600 17px/1.6 "Songti SC",serif; }
 .memory-milestones p, .journal-interests p, .editorial-empty-paper small {

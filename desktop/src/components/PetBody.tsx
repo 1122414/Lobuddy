@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CompanionPreferences } from '../../../shared/desktop-protocol';
 import type { PetRoamState, PetTypingIntensity } from '../../../shared/desktop-api';
 import { KEYBOARD_CENTER, KEYBOARD_KEYS, keyAccent, keyboardPose, type KeyboardInput, type KeyboardKeyDef } from '../petKeyboard';
+import { useVisitView } from '../useVisitView';
 import { usePastime } from '../usePastime';
 import { isCodex8x11Atlas, readModelPreference, readPastimePreference, readPetAtlasConfig, subscribeUiPrefs, type PetAtlasConfig } from '../theme';
 import type { Pose } from '../pet3d/stage';
@@ -534,9 +535,15 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
   const canvas=useRef<HTMLCanvasElement>(null);
   const redraw=useRef<(() => void) | undefined>(undefined);
   const latest=useRef(pose);
-  latest.current={...pose,pastime:frame};
+  // During a visit all 3D work belongs to the transparent pet panel.
+  // The house can still preview the atlas without opening a second context.
+  const preview=autonomous===undefined;
+  const room=useVisitView(preview);
   const classic=preferences.sprite==='skadi';
-  const model=useModel && preferences.sprite!=='custom' && !failed;
+  const owner=useModel && preferences.sprite!=='custom';
+  const spread=pose.visit ? pose.visit.members.length*pose.visit.layout.step : 0;
+  const model=(owner || spread>0) && !failed && (!preview || room?.role==='home' || !window.lobuddy?.visit);
+  latest.current={...pose,pastime:frame,hideOwner:!owner};
   useEffect(()=>subscribeUiPrefs(()=>{
     setPastimes(readPastimePreference());
     const enabled=readModelPreference();
@@ -558,12 +565,13 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
   useLayoutEffect(()=>{
     redraw.current?.();
   },[typing,pulseId,keyDetailAccess,pressedKeys,lastKey,pose.peek,pose.dragging,
-    pose.listening,pose.perched,pose.activity,pose.night,pose.focus,pose.keepsakes]);
+    pose.listening,pose.perched,pose.activity,pose.night,pose.focus,pose.keepsakes,pose.visit,pose.effects,owner]);
   const scale=preferences.scale ?? 1;
-  const active=model && ready;
+  const active=model && ready && owner;
   const interest=pose.character?.interest;
   const working=frame?.scene==='read' && interest;
   return <span className="pet-body" data-interest={interest} data-manner={pose.character?.manner}
+    data-visit-model={!!spread && model && ready || undefined}
     data-perched={pose.perched && !typing || undefined} data-listening={pose.listening || undefined}
     data-night={pose.night || undefined} data-keepsakes={pose.keepsakes?.join(' ')}
     data-pastime={working || frame?.scene} data-renderer={active?'model':failed?'fallback':'atlas'}
@@ -598,7 +606,9 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
     {!!pose.pat && <span aria-hidden="true" key={pose.pat} className="pat-mark">♥</span>}
     {/* The previous costume releases its WebGL context when unmounted. */}
     {model && <canvas key={classic?'skadi':'skadi-v2'} ref={canvas} className="pet-model" role="img" aria-label="浊蒂" aria-hidden={!active}
-      style={{opacity:ready?preferences.opacity ?? 1:0}} />}
+      style={{opacity:ready?preferences.opacity ?? 1:0,
+        width:spread?'calc(121% + '+spread+'px)':undefined,
+        left:spread && pose.visit?.layout.direction===-1?'calc(-10.5% - '+spread+'px)':undefined}} />}
     <PetDeskKeyboard {...pose.keyboard} effectsOnly={active} scale={scale}
       isCustom={preferences.sprite==='custom' && Boolean(preferences.image_id)} accentColor={preferences.accent} />
   </span>;

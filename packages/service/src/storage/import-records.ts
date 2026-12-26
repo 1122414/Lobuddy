@@ -33,6 +33,11 @@ export function validateStoredJson(db: DatabaseSync): void {
     if (!contract.CompanionHandoffSchema.safeParse(row).success) throw new StorageError('资料记录校验失败：companion_handoff');
   }
   if (tables.has('app_settings')) {
+    const visits = db.prepare("SELECT value FROM app_settings WHERE key='visit.history'").get();
+    if (visits) {
+      try { contract.VisitDaysSchema.parse(parseStoredJson(String(visits.value))); }
+      catch { throw new StorageError('串门记录校验失败'); }
+    }
     const album = db.prepare("SELECT value FROM app_settings WHERE key='courtyard.album'").get();
     if (album) {
       try { contract.StampsSchema.parse(parseStoredJson(String(album.value))); }

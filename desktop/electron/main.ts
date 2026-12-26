@@ -4,6 +4,7 @@ import { open } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { RoomTargetSchema, type ComputerUseConfig, type WindowAction } from '../../shared/desktop-api';
+import { VisitCommandSchema } from '../../shared/desktop-visit';
 import { Windows } from './windows';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -52,7 +53,7 @@ app.whenReady().then(async () => {
     }
   }
   const workspace = startup.options.storage?.workspace ?? join(data, 'workspace');
-  windows = new Windows(service, bundle, data, workspace);
+  windows = new Windows(service, bundle, data, workspace, startup.visitRelay);
   windows.blockedApps = () => computerUse?.blockedApps ?? [];
   computerOverlay = new ComputerUseOverlay(() => { computerUse?.stopByUser('用户点击浮条停止接管'); });
   const observer = new TaskObserver({
@@ -62,7 +63,7 @@ app.whenReady().then(async () => {
     tab: name => windows.permittedBrowserTab(name),
   });
   windows.taskMonitor = observer;
-  const { GuideRequestSchema } = await import('@lobuddy/contracts');
+  const { GuideRequestSchema, VisitHistoryRequestSchema } = await import('@lobuddy/contracts');
   const guide = new Guide({
     allowed: () => windows.screenAvailable && Boolean(computerUse?.canGuide),
     esc: () => Boolean(computerUse?.escPressed),
@@ -162,14 +163,45 @@ app.whenReady().then(async () => {
     async () => process.platform !== 'darwin' || systemPreferences.askForMediaAccess('microphone')));
   ipcMain.handle('room:open', (event, target: unknown) => {
     trusted(event);
-    windows.openRoom(RoomTargetSchema.parse(target));
+    const destination=RoomTargetSchema.parse(target);
+    if ('to' in destination) throw Error('请点击朋友的桌宠');
+    windows.openRoom(destination);
+  });
+  ipcMain.handle('visit:command', (event,input:unknown)=>{
+    if (windows.trusted(event)!=='manage') throw Error('请从小屋管理联机');
+    const result=VisitCommandSchema.safeParse(input);
+    if (!result.success || result.data.op==='compose') throw Error('请检查邀请码、昵称或气泡内容，请勿填写敏感信息');
+    const command=result.data;
+    if (command.op!=='read' && command.op!=='leave' && (!windows.senderWindow(event).isVisible() ||
+        !windows.petVisible || !service.connected || powerMonitor.getSystemIdleState(90)==='locked'))
+      throw Error('请先显示桌宠并解锁桌面');
+    return windows.visits.command(command);
+  });
+  ipcMain.handle('pet:interact',async(event,input:unknown)=>{
+    if (windows.trusted(event)!=='pet' || !windows.petVisible) throw Error('请从桌宠发起互动');
+    const result=VisitCommandSchema.safeParse(input);
+    if (!result.success) throw Error('无效互动');
+    const cmd=result.data;
+    const {members,muted,stealth}=windows.visits.view;
+    if (cmd.op==='compose' && !muted && !stealth && members.some(m=>m.seatId===cmd.to)) {
+      windows.openRoom({page:'visit',to:cmd.to});
+    } else if (cmd.op==='send' && cmd.gesture.kind!=='short_note') await windows.visits.command(cmd);
+    else throw Error('无效互动');
+  });
+  ipcMain.handle('visit:history',(event,input:unknown)=>{
+    if (windows.trusted(event)!=='manage') throw Error('请从小屋管理联机印记');
+    const result=VisitHistoryRequestSchema.safeParse(input);
+    if (!result.success || result.data.op==='keep' || windows.interrupted ||
+        result.data.op==='forget' && !windows.senderWindow(event).isVisible()) throw Error('无效的印记操作');
+    return service.request('visit.history',result.data,crypto.randomUUID());
   });
   ipcMain.handle('business:request', (event, method: keyof ParametersByMethod, params: unknown, id: string) => {
     const surface = windows.trusted(event);
+    if (method === 'visit.history') throw Error('请从小屋管理联机印记');
     if (method === 'courtyard.album') throw Error('此归档入口已停用');
     if (method === 'journal.revoke' || method === 'journal.task_support' || method === 'butler.daily_narrative') throw Error('请从日报管理活动记录');
     if (method === 'turn.send' && params && typeof params === 'object' && 'text' in params &&
-      typeof params.text === 'string' && /LBY1\.[A-Za-z0-9_-]{51}/.test(params.text)) throw Error('不能在对话中发送邀请码');
+      typeof params.text === 'string' && /LBY1\.[A-Za-z0-9_-]{51}|LBV1\./.test(params.text)) throw Error('不能在对话中发送邀请码');
     if (typeof method === 'string' && method.startsWith('growth.') && surface !== 'manage') throw Error('Only the main window owns growth reviews');
     if (['voice.start', 'voice.mute', 'voice.frame', 'voice.poll'].includes(method) && (surface !== 'quick' || !windows.canCapture(event.sender))) throw Error('Voice requires an authorized visible capsule');
     if (method === 'approval.resolve' && (surface === 'pet' || !windows.senderWindow(event).isVisible())) {
@@ -369,6 +401,7 @@ app.whenReady().then(async () => {
   service.on('status', connected => {
     guide.stop();
     observer.reset();
+    if (!connected) windows.visits.stop('lost');
     windows.broadcast('business:status', connected);
     windows.refreshCharacter(true);
     windows.syncSenses();

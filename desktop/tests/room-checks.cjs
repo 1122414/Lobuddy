@@ -141,10 +141,16 @@ module.exports=async function checkRoom({app,page,surface,preview}) {
     await page.locator('.room').evaluate(node=>{node.scrollTop=node.scrollHeight;});
     await bounds(true);
     await snap('room-more');
-    stage='visit placeholder, snow and return';
+    stage='visit controls, snow and return';
     await button('桌面联机').click();
     await page.locator('.visit-room').getByText(/未连接/).waitFor();
-    assert.equal(await page.getByRole('button',{name:'邀请朋友'}).count(),0);
+    await page.getByRole('button',{name:'邀请朋友'}).waitFor();
+    await page.getByRole('button',{name:'加入',exact:true}).click();
+    await page.getByRole('button',{name:'加入房间'}).waitFor();
+    const home=await page.evaluate(()=>window.lobuddy.visit({op:'read'}));
+    assert.equal(home.role,'home');
+    assert.equal(home.invitationEnds,0);
+    await page.getByRole('button',{name:'建房',exact:true}).click();
     await snap('room-visit');
     await button('陪伴记忆').click();
     await page.locator('.desk-corner [data-renderer=model]').waitFor();

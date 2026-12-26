@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DoorClosed, Radio } from 'lucide-react';
+import { DesktopVisit } from './components/DesktopVisit';
 import type { RoomTarget } from '../../shared/desktop-api';
 import { useCompanion } from './companion';
 import { ApprovalDialog } from './components/ApprovalDialog';
@@ -45,23 +45,11 @@ const SPACE_TITLES: Record<SpaceId, string> = {
   settings: '设置',
 };
 
-function DesktopVisit() {
-  return (
-    <section className="visit-room" aria-label="桌面串门">
-      <div className="visit-door">
-        <DoorClosed size={36} strokeWidth={1.25} aria-hidden="true" />
-        <h2>桌面串门</h2>
-        <p>以后可以邀请朋友的桌宠来做客。</p>
-        <div role="status"><Radio size={16} />未连接<span>暂未开放</span></div>
-      </div>
-    </section>
-  );
-}
-
 export function App() {
   const state = useDesktop(false);
   const companion = useCompanion();
   const [page, setPage] = useState<Page>('daily-report');
+  const [recipient,setRecipient]=useState<{to:number}>();
   const [bookmark, setBookmark] = useState({ day: '', revision: 0 });
   const [editingOnboarding, setEditingOnboarding] = useState(false);
   const [auditOpen, setAuditOpen] = useState(false);
@@ -70,6 +58,7 @@ export function App() {
   useEffect(() => {
     const open = (target: RoomTarget) => {
       setPage(target.page);
+      setRecipient(target.page==='visit' && 'to' in target ? {to:target.to} : undefined);
       setAuditOpen(false);
       if (target.page === 'daily-report') {
         setBookmark(last => ({ day: target.day ?? '', revision: last.revision + 1 }));
@@ -80,6 +69,7 @@ export function App() {
 
   const navigate = (next: Page) => {
     if (next === 'daily-report') setBookmark(last => ({ day: '', revision: last.revision + 1 }));
+    setRecipient(undefined);
     setPage(next);
   };
   const select = (id: string) => {
@@ -175,7 +165,7 @@ export function App() {
         ) : page === 'projects' ? (
           <ProjectsPanel sessionId={state.selected} />
         ) : page === 'visit' ? (
-          <DesktopVisit />
+          <DesktopVisit recipient={recipient} />
         ) : page === 'companionship' ? (
           <CompanionshipPanel sessionId={state.selected} />
         ) : page === 'focus' ? (

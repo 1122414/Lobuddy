@@ -26,7 +26,7 @@
     "test:pet-senses": "node desktop/tests/pet-senses-smoke.cjs",
     "test:pet-first": "node desktop/tests/journal-smoke.cjs --pet-first",
     "test:journal": "node desktop/tests/journal-smoke.cjs --capacity --scheduled",
-    "test:courtyard": "node --test desktop/tests/courtyard-link.test.cjs desktop/tests/courtyard.test.cjs",
+    "test:visit": "node desktop/tests/visit-smoke.cjs",
     "health": "node scripts/ts/health.mjs",
     "start": "npm run --workspace lobuddy-desktop start",
     "test:soak": "node desktop/tests/runtime-soak.cjs",
