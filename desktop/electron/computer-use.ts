@@ -122,6 +122,8 @@ export interface WindowBounds {
   height: number;
 }
 
+export type AxGeometry = {bounds:WindowBounds; fullScreen:boolean} | {fullScreen:true};
+
 export interface ComputerObservation {
   frontApp: string;
   windowTitle?: string;
@@ -310,6 +312,7 @@ interface NativeMacBridge {
   isEscPressed: () => boolean;
   getMouseLocation: () => { x: number; y: number } | null;
   warpMouse?: (x: number, y: number) => void;
+  inspectGeometry?: (pid:number) => AxGeometry | undefined;
   inspectAxWindow?: (pid: number, readOnly?: boolean) => AxWindow;
   pressAxElement?: (elementId: number) => boolean;
   setAxElementValue?: (elementId: number, value: string) => boolean;
@@ -354,6 +357,7 @@ function loadNativeMacBridge(): NativeMacBridge | null {
     const AXIsProcessTrusted = as.func('AXIsProcessTrusted', 'bool', []);
     const AXUIElementCreateApplication = as.func('AXUIElementCreateApplication', 'void *', ['int32']);
     const AXUIElementCopyAttributeValue = as.func('AXUIElementCopyAttributeValue', 'int32', ['void *', 'void *', '_Out_ void **']);
+    const AXUIElementGetPid = as.func('AXUIElementGetPid','int32',['void *','_Out_ int32 *']);
     const AXUIElementSetMessagingTimeout = as.func('AXUIElementSetMessagingTimeout', 'int32', ['void *', 'float']);
     const AXUIElementPerformAction = as.func('AXUIElementPerformAction', 'int32', ['void *', 'void *']);
     const AXUIElementSetAttributeValue = as.func('AXUIElementSetAttributeValue', 'int32', ['void *', 'void *', 'void *']);
@@ -381,6 +385,8 @@ function loadNativeMacBridge(): NativeMacBridge | null {
     const CFRelease = cf.func('CFRelease', 'void', ['void *']);
 
     const kCFStringEncodingUTF8 = 0x08000100;
+    const elementTypeId = as.func('AXUIElementGetTypeID', 'uint64', [])();
+    const valueTypeId = as.func('AXValueGetTypeID', 'uint64', [])();
     const cfStringTypeId = CFStringGetTypeID();
     const cfArrayTypeId = CFArrayGetTypeID();
     const wantedRoles = new Set([
@@ -426,7 +432,8 @@ function loadNativeMacBridge(): NativeMacBridge | null {
       const sz = { width: 0, height: 0 };
       let ok = false;
       try {
-        ok = Boolean(AXValueGetPoint(posRef, 1, pt)) && Boolean(AXValueGetSize(szRef, 2, sz));
+        ok = CFGetTypeID(posRef) === valueTypeId && CFGetTypeID(szRef) === valueTypeId &&
+          Boolean(AXValueGetPoint(posRef, 1, pt)) && Boolean(AXValueGetSize(szRef, 2, sz));
       } finally {
         CFRelease(posRef);
         CFRelease(szRef);
@@ -438,6 +445,41 @@ function loadNativeMacBridge(): NativeMacBridge | null {
         width: Math.round(sz.width),
         height: Math.round(sz.height),
       };
+    };
+
+    // Perching has a separate allowlist. No titles, descendants, actions,
+    // screen capture, AXManualAccessibility or permission prompts.
+    const booleanType=cf.func('CFBooleanGetTypeID','uint64',[])();
+    const booleanValue=cf.func('CFBooleanGetValue','bool',['void *']);
+    const flag=(el:unknown,name:string)=>{
+      const ref=copyAxAttr(el,name);
+      if (!ref) return false;
+      try { return CFGetTypeID(ref)===booleanType && Boolean(booleanValue(ref)); }
+      finally { CFRelease(ref); }
+    };
+    const inspectGeometry=(pid:number):AxGeometry | undefined=>{
+      const app=AXUIElementCreateApplication(pid);
+      if (!app) return;
+      try {
+        AXUIElementSetMessagingTimeout(app,0.08);
+        const window=copyAxAttr(app,'AXFocusedWindow');
+        if (!window) return;
+        try {
+          // A successful copy can return the AXApplication itself during
+          // activation. Do not treat that sentinel or sheets as windows.
+          const owner=[0];
+          if (CFGetTypeID(window)!==elementTypeId || AXUIElementGetPid(window,owner)!==0 || owner[0]!==pid) return;
+          AXUIElementSetMessagingTimeout(window,0.08);
+          if (readAxString(window,'AXRole')!=='AXWindow') return;
+          const fullScreen=flag(window,'AXFullScreen');
+          const subrole=readAxString(window,'AXSubrole');
+          if ((subrole && subrole!=='AXStandardWindow') || flag(window,'AXMinimized'))
+            return fullScreen ? {fullScreen} : undefined;
+          const bounds=readAxBounds(window);
+          if (bounds) return {bounds,fullScreen};
+          if (fullScreen) return {fullScreen};
+        } finally { CFRelease(window); }
+      } finally { CFRelease(app); }
     };
 
     const retainedAxElements = new Map<number, unknown>();
@@ -645,6 +687,7 @@ function loadNativeMacBridge(): NativeMacBridge | null {
           CGAssociateMouseAndMouseCursorPosition(true);
         } catch { /* ignore */ }
       },
+      inspectGeometry,
       inspectAxWindow,
       pressAxElement,
       setAxElementValue,
@@ -714,6 +757,13 @@ function loadNativeMacBridge(): NativeMacBridge | null {
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+export function readOnlyAxGeometry(pid:number):AxGeometry | undefined {
+  if (!Number.isSafeInteger(pid) || pid<=0 || pid===process.pid) return;
+  const native=loadNativeMacBridge();
+  if (!native?.isAccessibilityTrusted()) return;
+  return native.inspectGeometry?.(pid);
 }
 
 export function readOnlyAxWindow(pid:number):AxWindow | undefined {

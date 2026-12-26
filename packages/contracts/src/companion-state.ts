@@ -52,11 +52,23 @@ export const JournalEvidenceSchema = z.object({
 export type JournalEvidence = z.infer<typeof JournalEvidenceSchema>;
 export const JournalPolicySchema = z.object({
   enabled: z.boolean(), trackApps: z.boolean(), trackWebsites: z.boolean(),
+  trackTyping: z.boolean().optional(),
   learnFromActivity: z.boolean().default(true),
   taskAwareness: z.boolean().optional(),
   ignoreThrough: z.iso.date().optional(),
 });
 export type JournalPolicy = z.infer<typeof JournalPolicySchema>;
+
+// No tool, prompt or peer consumes this local, read-only projection.
+export const MilestoneSchema = z.strictObject({
+  kind:z.enum(['week','month','gold','focus']),
+  day:z.iso.date(),
+});
+export const MilestonesSchema = z.strictObject({
+  timeline:z.array(MilestoneSchema).max(4),
+  night:z.boolean(),
+});
+export type Milestones = z.infer<typeof MilestonesSchema>;
 
 export const ButlerDailyNarrativeRequestSchema = z.strictObject({
   day: z.iso.date(),

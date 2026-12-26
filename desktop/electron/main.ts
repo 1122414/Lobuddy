@@ -53,6 +53,7 @@ app.whenReady().then(async () => {
   }
   const workspace = startup.options.storage?.workspace ?? join(data, 'workspace');
   windows = new Windows(service, bundle, data, workspace);
+  windows.blockedApps = () => computerUse?.blockedApps ?? [];
   computerOverlay = new ComputerUseOverlay(() => { computerUse?.stopByUser('用户点击浮条停止接管'); });
   const observer = new TaskObserver({
     allowed: () => windows.canObserveTasks && Boolean(computerUse?.canReadControls),
@@ -180,18 +181,19 @@ app.whenReady().then(async () => {
     }
     if (['notification.next', 'notification.displayed'].includes(method)) {
       if (surface !== 'pet') throw Error('Only pet owns notification delivery');
-      if (!windows.senderWindow(event).isVisible()) return method === 'notification.next' ? null : { accepted: false };
+      if (!windows.petVisible) return method === 'notification.next' ? null : { accepted: false };
     }
-    if (method === 'companionship.poll') { if (surface !== 'pet') throw Error('Only pet receives proactive invitations'); if (!windows.senderWindow(event).isVisible() || windows.presence.deferringConversation) return null; }
+    if (method === 'companionship.poll') { if (surface !== 'pet') throw Error('Only pet receives proactive invitations'); if (!windows.petVisible || windows.presence.deferringConversation) return null; }
     if (method === 'companion.chatter') { if (surface !== 'pet') throw Error('Only pet requests spontaneous chatter'); }
-    if (method === 'companionship.presented') { if (surface !== 'pet' || !windows.senderWindow(event).isVisible()) return {accepted: false}; }
+    if (method === 'companionship.presented') { if (surface !== 'pet' || !windows.petVisible) return {accepted: false}; }
     if (method === 'companionship.accept' && surface !== 'pet') throw Error('Only pet accepts proactive invitations');
     if (method === 'companionship.activity') {
       if (surface === 'pet' || !params || typeof params !== 'object') throw Error('Invalid activity');
       params = { ...params, client: surface === 'manage' ? 'manage' : 'quick' };
     }
     if (['source.import_file', 'runtime.power', 'companionship.trigger', 'companionship.visibility', 'companion.import', 'companion.import_avatar', 'image.import', 'credential.configure'].includes(method)) throw new Error('Use native configuration entry');
-    if (method === 'turn.send') windows.flushJournal();
+    if (method === 'growth.milestones' && windows.interrupted) return {night:false,timeline:[]};
+    if (method === 'turn.send' || method === 'growth.milestones') windows.flushJournal();
     const result = service.request(method, params, id);
     if (['growth.save','growth.forget','learning.configure','relationship.configure','care.preset','care.update',
          'relationship.forget','relationship.edit','relationship.resolve','session.delete','session.update',
@@ -203,7 +205,7 @@ app.whenReady().then(async () => {
       observer.reset();
       void result.then(()=>windows.refreshRhythmPolicy()).catch(()=>undefined);
     }
-    if (method === 'companion.save' || method === 'config.ui.set' || method === 'companionship.configure') {
+    if (method === 'companion.save' || method === 'config.ui.set' || method === 'companionship.configure' || ['focus.start','focus.pause','focus.stop','focus.resume'].includes(method)) {
       void result.then(() => windows.refreshNow()).catch(() => undefined);
     }
     return result;
@@ -369,6 +371,7 @@ app.whenReady().then(async () => {
     observer.reset();
     windows.broadcast('business:status', connected);
     windows.refreshCharacter(true);
+    windows.syncSenses();
     void windows.refreshRhythmPolicy();
   });
   service.start({

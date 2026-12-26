@@ -44,8 +44,8 @@ test('988 frozen inputs preserve historical parsing and the wire rejects every r
     id: string; method: string; input: unknown; accepted: boolean; result?: unknown }[];
   assert.equal(new Set(samples.map(sample => sample.method)).size, 110);
   assert.deepEqual(Object.keys(requestSchemas).filter(method => !samples.some(sample => sample.method === method)),
-    ['profile.onboarding.get','profile.onboarding.save','growth.character','growth.get','growth.save','growth.list','growth.forget','courtyard.album','companion.import_avatar','briefing.preferences.get','briefing.preferences.configure','briefing.preferences.reset','usage.today','config.pricing.get','config.pricing.set','config.locks.get','config.locks.set','evolve.get','evolve.configure','evolve.apply','evolve.rollback','evolve.discard','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','knowledge.archive','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','plugin.mcp.list','plugin.mcp.save','plugin.mcp.delete','plugin.mcp.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept','companion.chatter','butler.daily_narrative','journal.revoke','journal.task_support','session.update','session.delete']);
-  assert.equal(Object.keys(requestSchemas).length, 155);
+    ['profile.onboarding.get','profile.onboarding.save','growth.character','growth.milestones','growth.get','growth.save','growth.list','growth.forget','courtyard.album','companion.import_avatar','briefing.preferences.get','briefing.preferences.configure','briefing.preferences.reset','usage.today','config.pricing.get','config.pricing.set','config.locks.get','config.locks.set','evolve.get','evolve.configure','evolve.apply','evolve.rollback','evolve.discard','watchlist.list','watchlist.save','watchlist.delete','watchlist.refresh','briefing.feed.list','briefing.feed.feedback','knowledge.archive','activity.review','plugin.media_lens.get','plugin.media_lens.configure','plugin.media_lens.doctor','plugin.mcp.list','plugin.mcp.save','plugin.mcp.delete','plugin.mcp.doctor','config.ui.get','config.ui.set','config.changes.list','config.revert','care.get','care.configure','care.update','care.preset','companionship.presented','companionship.visibility','discovery.get','discovery.configure','discovery.refresh','companionship.accept','companion.chatter','butler.daily_narrative','journal.revoke','journal.task_support','session.update','session.delete']);
+  assert.equal(Object.keys(requestSchemas).length, 156);
   assert.equal(retired.size, 12);
   assert.equal(samples.filter(sample => retired.has(sample.method)).length, 148);
   assert.equal(ToolRequestSchema.safeParse({callId:'old',name:'lobuddy_delegation_manage',arguments:{action:'list'}}).success,false);
@@ -73,6 +73,11 @@ test('growth accepts only bounded user feedback, never supplied scope, decision,
     assert.ok(!requestSchemas['growth.save'].safeParse({...review,...invalid}).success);
   }
   assert.ok(!requestSchemas['growth.forget'].safeParse({turn_id:'turn',revision:0}).success);
+  assert.ok(!requestSchemas['growth.milestones'].safeParse({day:'2026-12-25'}).success);
+  assert.ok(!responseSchemas['growth.milestones'].safeParse({night:false,timeline:[{kind:'gold',day:'2026-02-30'}]}).success);
+  assert.ok(!responseSchemas['growth.milestones'].safeParse({night:true,timeline:[],title:'no raw material'}).success);
+  assert.ok(!requestSchemas['companion.save'].safeParse({dock_mode:'other'}).success);
+  assert.ok(!requestSchemas['companion.save'].safeParse({media_rhythm:'true'}).success);
   assert.ok(!requestSchemas['growth.character'].safeParse({session_id:'',topic:'x'}).success);
   assert.ok(!responseSchemas['growth.character'].safeParse({manner:null,interest:null}).success);
   assert.ok(!responseSchemas['growth.character'].safeParse({manner:'test',interest:null,topic:'unexpected'}).success);

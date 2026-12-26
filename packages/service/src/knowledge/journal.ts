@@ -1,5 +1,6 @@
-import { LiveTaskSchema, type LiveTask, localTimestamp, type TaskFocus, type TaskSupport, type TurnState } from '@lobuddy/contracts';
-import { taskManner, canObserveGrowth, characterIntent, characterPrompt, useGrowthDefault, asksAboutDesktop, describeLiveTask, resultFact, reflectTasks, dayFacts, journalQuestion, localDayDelta, reflectJournal, type ActivityDay, type JournalQuestion } from '@lobuddy/domain';
+import { readCompanionProfile } from './onboarding.js';
+import { MemoryItemSchema, LiveTaskSchema, type LiveTask, localTimestamp, type TaskFocus, type TaskSupport, type TurnState } from '@lobuddy/contracts';
+import { milestoneDays, projectMilestones, stableIdentity, type FocusDay, taskManner, canObserveGrowth, characterIntent, characterPrompt, useGrowthDefault, asksAboutDesktop, describeLiveTask, resultFact, reflectTasks, dayFacts, journalQuestion, localDayDelta, reflectJournal, type ActivityDay, type JournalQuestion } from '@lobuddy/domain';
 import type { ComputerUseDriver } from '../tools/computer-use.js';
 import type { CompanionDialogue } from '../companion/dialogue.js';
 import { dateBefore, JournalSource, type SourcePolicy } from './journal-source.js';
@@ -54,9 +55,9 @@ export class JournalMemory {
   }
 
   private get gateway() { return this.dialogue.relationship.gateway; }
-  private policy():SourcePolicy | undefined {
+  private policy(forDesk=false):SourcePolicy | undefined {
     if (!this.dialogue.learning.enabled() || !this.dialogue.relationship.enabled) return;
-    const source = this.source.policy();
+    const source = this.source.policy(forDesk);
     if (!source) { this.source.clear(); return; }
     const policy = {...source};
     const cutoffs = this.dialogue.store.connection.prepare(
@@ -68,6 +69,36 @@ export class JournalMemory {
       else if (day > (policy.ignoreThrough ?? '')) policy.ignoreThrough = day;
     }
     return policy;
+  }
+
+  milestones(start:number,end:number) {
+    const store=this.dialogue.store;
+    if (!this.dialogue.learning.enabled() || !this.dialogue.relationship.enabled) {
+      this.source.clear();
+      return {timeline:[],night:false};
+    }
+    const now=localTimestamp(), today=now.slice(0,10);
+    const policy=this.policy(true);
+    const activity=policy ? this.source.desk(today,policy) : [];
+    // A manual note with the same name is not a completed session. The receipt
+    // deduplicates app events, but only the live gateway item carries evidence.
+    const rows=store.connection.prepare(`SELECT m.* FROM memory_item m
+      JOIN knowledge_state k ON k.name='focus-experience:' || m.source_message_id AND k.value='recorded'
+      WHERE m.status='active' AND m.source='app_event' AND m.memory_type='episodic_memory'
+      AND m.scope='global' AND m.title='一起专注' AND m.created_at>=? AND m.created_at<=?
+      ORDER BY m.created_at DESC LIMIT 10000`).all(dateBefore(today,milestoneDays-1),now);
+    const focus:FocusDay[]=[];
+    for (const row of rows) {
+      const result=MemoryItemSchema.safeParse(row);
+      if (!result.success) continue;
+      const item=result.data;
+      if (!item.source_message_id || item.id!==stableIdentity('experience:'+item.source_message_id) ||
+          !item.expires_at || !(Date.parse(item.expires_at)>Date.now())) continue;
+      const minutes=Number(/^我们一起完成了 (\d{1,3}) 分钟的专注。$/u.exec(item.content)?.[1]);
+      if (minutes>=1 && minutes<=240) focus.push({day:item.created_at.slice(0,10),minutes});
+    }
+    const rhythm=readCompanionProfile(store).schedule_rhythm;
+    return projectMilestones(today,Number(now.slice(11,13)),{start,end,rhythm},activity,focus);
   }
 
   // Run for both scheduled and manual reports, including the offline fallback.

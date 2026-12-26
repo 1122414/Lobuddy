@@ -3,7 +3,7 @@ import { AlbumSchema } from './courtyard.js';
 import { z } from "zod";
 import * as models from "./models.js";
 import type { Method } from "./requests.js";
-import { ButlerDailyNarrativeResponseSchema, CompanionChatterResponseSchema } from './companion-state.js';
+import { MilestonesSchema, ButlerDailyNarrativeResponseSchema, CompanionChatterResponseSchema } from './companion-state.js';
 import { DiscoveryViewSchema } from './discovery.js';
 import { CarePolicySchema, CareItemSchema, CareViewSchema } from './care.js';
 import { AiConfigLocksSchema, ConfigChangeRecordSchema, ModelPricingViewSchema, UiThemePreferencesSchema, UsageTodaySchema } from './configure.js';
@@ -30,6 +30,7 @@ export const responseSchemas = {
   "profile.onboarding.get": OnboardingViewSchema,
   "profile.onboarding.save": OnboardingViewSchema,
   "growth.character": CharacterSchema.nullable(),
+  "growth.milestones": MilestonesSchema,
   "growth.get": GrowthEditorSchema.nullable(),
   "growth.save": GrowthSaveResultSchema,
   "growth.list": GrowthPageSchema,

@@ -1,8 +1,18 @@
 # Task rewards and personality
 
+## Recomputing desk keepsakes (2026-12-26)
+
+The journal archive can outlive a withdrawal. Keep its maxima and linked headlines in the house, outside the [milestone calculation](../../../packages/domain/src/milestones.ts). A saved report must never re-unlock an item. The service reads only authorized counters through [JournalSource](../../../packages/service/src/knowledge/journal-source.ts). Use separate caches for conversational evidence and stage totals. Include consent flags in cache identity, respect the forgotten-through date and recheck replacement, deletion and links before reuse. The conversational parser continues to strip keystroke counts.
+
+Use the last 90 local dates, consistent with the focus experience lifetime. A date counts with at least 60 active seconds, 30 keystrokes or a verified focus session. The seven and thirty day streaks, 7,000 daily keystrokes and 100 completed focus minutes are product thresholds. Record only the first crossing per kind in the response. The keyboard reaches gold before the next celebration message, so refresh on the change to tier four. Tea and the lamp require current-hour activity, a personal sleep window and a present user. They never reward late work.
+
+A focus receipt prevents duplicate processing. It cannot establish a surviving memory on its own. Join it to the active, unexpired gateway event with the expected identity and content. Recompute on policy changes and forgetting. Invalidate the house even when the last native sample was empty, and reject late replies. Only the house can request dates. The pet receives item kinds and an optional night cue. No new table, learned trait, model prompt or peer data is involved.
+
+Verified repeatedly in [application.test.ts](../../../packages/service/src/application.test.ts) and `npm run test:pet-senses` with synthetic journal dates and gateway events. The integration cases include gaps, consent changes, corrupted counters, replaced links, expiry, deletion and restart. The native check covers viewing the correct day's report, a narrow house, withdrawal while mounted and keeping the archive.
+
 ## Visible habits without a second memory (2026-12-20)
 
-The same projection that guides dialogue can guide the hands. The native owner asks for the unscoped `growth.character`, passes only the nullable manner and interest to the local pet, and discards older reads when the policy, source, lock or service changes. The renderer still cannot call growth methods. Only animation time survives locally. Deriving a hobby from raw app counts or writing inferred interests to local storage would bypass the source's withdrawal path.
+The same projection that guides dialogue can guide the hands. The native owner asks for the unscoped `growth.character`, passes only the nullable manner and interest to the local pet, and discards older reads when the policy, source, lock or service changes. The pet and quick renderers cannot call growth methods. The house may request the bounded timeline. Only animation time survives locally. Deriving a hobby from raw app counts or writing inferred interests to local storage would bypass the source's withdrawal path.
 
 Verified once in isolated native runs. `desktop/tests/growth-smoke.cjs` seeds three dated examples via the memory gateway, checks withdrawal on pause, restoration, and loss of the hobby after forgetting a day. `desktop/tests/journal-smoke.cjs --pet-manner` checks two matching task topics and journal opt-out. `--pet-character` feeds synthetic cues to inspect the four props and the return to a book. These visual checks do not establish that a particular real person shares a preference.
 

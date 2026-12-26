@@ -59,7 +59,7 @@ const { isolatedDesktopArgs, surface, openHouse, openReader, newConversation } =
     store.close();
     writeFileSync(join(data,'presence-config.json'),JSON.stringify({config:{proactiveCareEnabled:true,clipboardAssistEnabled:false}}),{mode:0o600});
     const env = { PATH:process.env.PATH, HOME:root, TMPDIR:tmpdir(), LOBUDDY_DATA_DIR:data,
-      LOBUDDY_WORKSPACE:workspace, LOBUDDY_DISABLE_UPDATE_CHECK:'1',LOBUDDY_DISABLE_DAILY_JOURNAL:'1',LOBUDDY_DISABLE_TYPING:'1' };
+      LOBUDDY_WORKSPACE:workspace, LOBUDDY_DISABLE_UPDATE_CHECK:'1',LOBUDDY_DISABLE_DAILY_JOURNAL:'1',LOBUDDY_DISABLE_ACTIVITY_CAPTURE:'1',LOBUDDY_DISABLE_TYPING:'1' };
     for (const key of SECRET_FIELDS) env[key.toUpperCase()] = 'isolated-no-provider';
     const rendererIssues = [];
     const watch = page => {
@@ -110,6 +110,7 @@ const { isolatedDesktopArgs, surface, openHouse, openReader, newConversation } =
     const quick = await openReader(app, page);
     quick.setDefaultTimeout(12000);
     watch(quick);
+    await assert.rejects(quick.evaluate(()=>window.lobuddy.request('growth.milestones',{},crypto.randomUUID())), /main window/);
     const action = name => quick.getByRole('button',{name,exact:true});
     await quick.getByText('可以先看标题和正文的左边缘，再看留白。',{exact:true}).waitFor();
     assert.equal(await quick.locator('.message.assistant').count(),examples.length);

@@ -14,6 +14,7 @@ export const flesh:Pigment={color:'#ffded4',surface:'skin'};
 
 export function studioPaint() {
   return new T.ShaderMaterial({
+    uniforms:{dayKey:{value:new T.Color(1,1,1)},dayRim:{value:new T.Color(1,1,1)}},
     vertexColors:true,
     side:T.DoubleSide,
     vertexShader:`
@@ -37,6 +38,7 @@ export function studioPaint() {
       varying vec3 n, base, rest, fiber;
       varying vec2 flow;
       flat varying float surface;
+      uniform vec3 dayKey,dayRim;
       const vec3 key=vec3(-.434,.68,.59);
       const vec3 halfKey=vec3(-.245,.381,.891);
       const vec3 halfStrip=vec3(.78,.28,.559);
@@ -193,6 +195,7 @@ export function studioPaint() {
           c+=white*.041*glint;
         }
         c+=lilac*(fresnel*rim+.032*edge);
+        c*=mix(dayKey,dayRim,min(1.,edge+.44*rim));
         vec3 shoulder=max(c-.76,vec3(0.));
         c=min(c,vec3(.76))+.24*(1.-exp(-shoulder*4.2));
         gl_FragColor=vec4(c,1.);

@@ -61,7 +61,8 @@ module.exports=async function checkBookmark({app,page,surface,preview,date}) {
       .some(win=>win.webContents.getURL().endsWith('surface=quick') && win.isVisible())),false);
     const strip=pet.locator('.pet-quick-strip');
     await strip.waitFor();
-    assert.equal(await strip.getByRole('button').count(),7);
+    assert.equal(await strip.getByRole('button').count(),8);
+    assert.equal(await strip.getByRole('button',{name:/切换到/}).count(),1);
     assert.ok(await strip.evaluate(node=>{
       const b=node.getBoundingClientRect();
       return b.x>=0 && b.y>=0 && b.bottom<=innerHeight && b.right<=innerWidth;

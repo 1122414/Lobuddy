@@ -1,22 +1,31 @@
 import { Worker, isMainThread, parentPort } from 'node:worker_threads';
-import { readOnlyAxWindow, type AxWindow } from './computer-use';
+import { readOnlyAxWindow, readOnlyAxGeometry, type AxGeometry, type AxWindow } from './computer-use';
 
 // An unresponsive external app must not stall the main loop, Esc, or voice.
 // The read-only worker owns no element IDs used by the action driver.
 if (!isMainThread) {
-  parentPort?.on('message',(pid:unknown) => {
+  parentPort?.on('message',(request:unknown) => {
+    const geometry=typeof request==='object' && request && 'geometry' in request;
+    const pid=geometry ? request.geometry : request;
     if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0) return;
-    try { parentPort?.postMessage(readOnlyAxWindow(pid)); }
+    try { parentPort?.postMessage(geometry ? readOnlyAxGeometry(pid) : readOnlyAxWindow(pid)); }
     catch { parentPort?.postMessage(undefined); }
   });
 }
 
 export class AxReader {
   private worker?: Worker;
-  private pending?: (result?:AxWindow) => void;
+  private pending?: (result?:AxWindow | AxGeometry) => void;
 
-  async read(pid:number):Promise<AxWindow | undefined> {
-    if (this.pending) return;
+  read(pid:number) { return this.probe(pid,false); }
+  geometry(pid:number) { return this.probe(pid,true); }
+
+  private probe(pid:number,geometry:true):Promise<AxGeometry | undefined>;
+  private probe(pid:number,geometry:false):Promise<AxWindow | undefined>;
+  private async probe(pid:number,geometry:boolean):Promise<AxWindow | AxGeometry | undefined> {
+    // AX resolves our own pid in process, entering AppKit on this worker
+    // instead of the macOS main thread. Reject it before allocating a worker.
+    if (this.pending || !Number.isSafeInteger(pid) || pid<=0 || pid===process.pid) return;
     if (!this.worker) {
       const worker = this.worker = new Worker(__filename);
       worker.unref();
@@ -26,13 +35,13 @@ export class AxReader {
     }
     const worker = this.worker;
     return new Promise(resolve => {
-      const timeout = setTimeout(() => this.close(),1250);
+      const timeout = setTimeout(() => this.close(),geometry ? 650 : 1250);
       this.pending = result => {
         clearTimeout(timeout);
         this.pending = undefined;
         resolve(result);
       };
-      worker.postMessage(pid);
+      worker.postMessage(geometry ? {geometry:pid} : pid);
     });
   }
 

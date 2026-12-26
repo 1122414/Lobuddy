@@ -1,18 +1,21 @@
-import { app, BrowserWindow, clipboard, powerMonitor, globalShortcut, Menu, nativeImage, Notification, screen, shell, Tray } from 'electron';
+import { app, BrowserWindow, clipboard, powerMonitor, globalShortcut, Menu, systemPreferences, nativeImage, Notification, screen, shell, Tray } from 'electron';
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TaskFocus,TaskResult,TaskSupport,CompanionPreferences } from '../../shared/desktop-protocol';
-import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, PetStageCue, QuickLayout, RoomTarget, WindowAction, WindowStatus } from '../../shared/desktop-api';
+import type { DailyJournalConfig, DailyJournalSnapshot, DailyReportDocument, DailyReportEntry, PetAtlasHint, PetDockEdge, PetDockState, PetTypingState, PetStageCue, ResultsByMethod, QuickLayout, RoomTarget, WindowAction, WindowStatus } from '../../shared/desktop-api';
 import { clampWindow, dragPet, petWindowSize, quickBounds, resolvePetEdgeDock, type PetDragOrigin, type Rect } from './geometry';
 import type { TaskObserver } from './task-observer';
 import { CompanionPresenceService } from './companion-presence';
 import { macPasteboardObservation, readClipboardSample } from './presence-clipboard';
 import { DailyJournalService } from './daily-journal';
 import { petIconSignature, renderPetAppIcons, validatePetAtlasHint } from './pet-icon';
+import { MediaRhythm } from './media-rhythm';
+import { edgeLanding, perchLift, windowLanding, WindowPerch, type Landing } from './window-perch';
 import { PetRoamController } from './pet-roam';
 import { ServiceClient } from './service-client';
 import { TypingTracker } from './typing-tracker';
 
+type DockMode=NonNullable<CompanionPreferences['dock_mode']>;
 type Surface = 'manage' | 'quick' | 'pet';
 export const windowURL = (surface: Surface) => 'lobuddy://app/index.html' + (surface === 'manage' ? '' : `?surface=${surface}`);
 
@@ -38,8 +41,28 @@ export class Windows {
   private roamEnabled = true;
   private typingEnabled = true;
   private lastTrayTypingBucket = -1;
+  private goldTier = false;
   private trayKeyAccess = false;
   private dockEdge: PetDockEdge = null;
+  private perched=false;
+  private concealed=false;
+  private motion?:ReturnType<typeof setTimeout>;
+  private milestones:ResultsByMethod['growth.milestones']={timeline:[],night:false};
+  private night=false;
+  private playing=false;
+  private dnd=false;
+  private stopped=false;
+  blockedApps:()=>readonly string[]=()=>[];
+  private readonly media=new MediaRhythm(active=>{this.playing=active;this.emitPetStage();});
+  private readonly perch=new WindowPerch({
+    blocked:()=>this.blockedApps(),
+    update:geometry=>{
+      const pet=this.windows.get('pet');
+      if (pet?.isVisible() && this.mode==='window_top' && !this.drag) {
+        this.land(windowLanding(geometry,pet.getBounds(),screen.getAllDisplays(),this.preferences?.scale));
+      }
+    },
+  });
   private drag?: PetDragOrigin & { moved: boolean };
   private shortcuts: Record<string, boolean> = {};
   private readonly stateFile: string;
@@ -66,6 +89,12 @@ export class Windows {
       },
       onState: state => {
         this.broadcast('pet:typing', state);
+        const gold=state.tier===4;
+        if (gold && !this.goldTier) {
+          this.flushJournal();
+          this.refreshCharacter();
+        }
+        this.goldTier=gold;
         const bucket = state.todayCount === 0 ? 0 : Math.floor(state.todayCount / 50) + 1;
         if (bucket !== this.lastTrayTypingBucket || this.trayKeyAccess !== state.keyDetailAccess) {
           this.lastTrayTypingBucket = bucket;
@@ -110,7 +139,7 @@ export class Windows {
         return { ...this.journal.presenceActivity(), recent:this.taskMonitor?.recentResult(), rhythmAllowed:this.rhythmAllowed && this.journal.trackingApps,
           careLimit:this.careLimit,careInterval:this.careInterval,protectedScreen:this.interruptions.size>0,isTyping: typing.isTyping, kpm: typing.kpm,
           idleSeconds: powerMonitor.getSystemIdleTime(), focusing: this.focusState === 'focusing' || !this.preferences,
-          dragging: !!this.drag, visible: this.petAcceptsOffers && !this.presenceMuted && !!this.windows.get('pet')?.isVisible() };
+          dragging: !!this.drag, visible: this.petAcceptsOffers && !this.presenceMuted && this.petVisible };
       },
       observeClipboard: macPasteboardObservation(),
       browserAllowed: name => this.journal.clipboardBrowserAllowed(name),
@@ -163,7 +192,7 @@ export class Windows {
         const quick = this.windows.get('quick');
         return (
           Boolean(this.drag) ||
-          this.dockEdge !== null ||
+          this.mode !== 'free' || this.dockEdge !== null ||
           !pet ||
           pet.isDestroyed() ||
           !pet.isVisible() ||
@@ -180,6 +209,95 @@ export class Windows {
       onSavePosition: () => this.savePosition(),
     });
   }
+  private get mode():DockMode { return this.preferences?.dock_mode ?? 'free'; }
+  get interrupted() { return this.interruptions.size>0; }
+  get petVisible() {
+    const pet=this.windows.get('pet');
+    return !!pet && !pet.isDestroyed() && pet.isVisible() && !this.concealed && !this.interrupted;
+  }
+  private setConcealed(value:boolean) {
+    if (value===this.concealed) return;
+    this.concealed=value;
+    const pet=this.windows.get('pet');
+    if (!pet || pet.isDestroyed()) return;
+    pet.setIgnoreMouseEvents(true,{forward:true});
+    pet.setOpacity(value ? 0 : 1);
+    if (value) {
+      this.presence.interrupt();
+      void this.service.request('companionship.visibility',{visible:false},crypto.randomUUID()).catch(()=>undefined);
+    }
+    this.syncSenses();
+    this.emitPetStage();
+  }
+  private land({bounds,perched,edge,concealed}:Landing) {
+    const pet=this.windows.get('pet');
+    if (!pet || pet.isDestroyed() || this.drag) return;
+    this.cancelMotion();
+    const before=pet.getBounds();
+    const changed=this.perched!==perched || this.dockEdge!==edge;
+    this.perched=perched;
+    this.dockEdge=edge;
+    if (changed) this.emitDockState();
+    // Never fly through a fullscreen window en route to a different screen.
+    const jump=concealed || this.concealed || screen.getDisplayMatching(before).id!==screen.getDisplayMatching(bounds).id ||
+      systemPreferences.getAnimationSettings().prefersReducedMotion || !pet.isVisible();
+    if (concealed) this.setConcealed(true);
+    if (jump || before.width!==bounds.width || before.height!==bounds.height) {
+      if (before.x!==bounds.x || before.y!==bounds.y || before.width!==bounds.width || before.height!==bounds.height)
+        pet.setBounds(bounds);
+    } else if (before.x!==bounds.x || before.y!==bounds.y) {
+      const start=performance.now();
+      const step=()=>{
+        this.motion=undefined;
+        if (pet.isDestroyed() || !pet.isVisible() || this.drag || this.stopped) return;
+        const blend=1-(1-Math.min(1,(performance.now()-start)/225))**3;
+        pet.setPosition(Math.round(before.x+(bounds.x-before.x)*blend),Math.round(before.y+(bounds.y-before.y)*blend));
+        if (blend<1) this.motion=setTimeout(step,1000/30);
+      };
+      step();
+    }
+    if (!concealed) this.setConcealed(false);
+  }
+  private get quickOpen() {
+    const win=this.windows.get('quick');
+    return !!win && !win.isDestroyed() && (win.isVisible() || win.webContents.isLoadingMainFrame());
+  }
+  syncSenses(quickVisible?:boolean) {
+    const pet=this.windows.get('pet');
+    const quick=quickVisible ?? this.quickOpen;
+    const active=!this.stopped && !!this.preferences && this.service.connected && !this.interruptions.size &&
+      !this.drag && !quick && !!pet && !pet.isDestroyed() && pet.isVisible() && !pet.webContents.isCrashed();
+    if (active && this.mode==='window_top') this.perch.start();
+    else {
+      this.perch.stop();
+      if (!active) this.cancelMotion();
+      else if (this.mode==='edge' && !this.motion && this.dockEdge) {
+        const bounds=pet.getBounds();
+        const target=edgeLanding(bounds,this.areas(),false,this.dockEdge);
+        if (bounds.x!==target.bounds.x) this.land(target);
+      }
+    }
+    if (active && !this.concealed && this.preferences?.media_rhythm!==false && !this.dnd && this.focusState!=='focusing')
+      this.media.start();
+    else this.media.stop();
+    const night=!!(active && !this.concealed && this.milestones.night && this.screenAvailable);
+    if (this.night!==night) { this.night=night; this.emitPetStage(quickVisible); }
+  }
+  private cancelMotion() {
+    clearTimeout(this.motion);
+    this.motion=undefined;
+  }
+  private pauseSenses() {
+    this.cancelMotion();
+    this.perch.stop();
+    this.media.stop();
+  }
+  private quickAnchor() {
+    const bounds=this.windows.get('pet')!.getBounds();
+    if (this.perched) bounds.height-=perchLift(bounds.height,this.preferences?.scale ?? 1);
+    return bounds;
+  }
+
   private areas() { return screen.getAllDisplays().map(display => display.workArea); }
   private petBounds(): Rect {
     const area = screen.getPrimaryDisplay().workArea;
@@ -210,10 +328,13 @@ export class Windows {
   private emitDockState() {
     const pet = this.windows.get('pet');
     if (pet && !pet.isDestroyed()) {
-      pet.webContents.send('pet:dock', { edge: this.dockEdge } satisfies PetDockState);
+      pet.webContents.send('pet:dock',this.petDockStatus());
     }
   }
-  private savePosition() {
+  private savePosition(released=false) {
+    // A followed window is not a drag preference. Only a deliberate release
+    // can replace the saved anchor while the mode change is in flight.
+    if (!released && this.mode!=='free') return;
     const pet = this.windows.get('pet');
     if (!pet || pet.isDestroyed()) return;
     const { x, y } = pet.getBounds();
@@ -272,8 +393,8 @@ export class Windows {
   broadcast(channel: string, value: unknown) {
     for (const window of this.windows.values()) if (!window.isDestroyed()) window.webContents.send(channel, value);
   }
-  // Only the native owner reads the personal projection. No renderer access to
-  // growth records, no durable copy, and a late reply cannot undo a withdrawal.
+  // The pet only receives stage cues. The house can read its own timeline
+  // between native samples, so withdrawals must also invalidate that view.
   refreshCharacter(withdraw = false) {
     const generation = ++this.characterGeneration;
     this.nextCharacterCheck = performance.now() + 60_000;
@@ -283,20 +404,40 @@ export class Windows {
       this.character = value ? {manner:value.manner, interest:value.interest} : null;
       this.emitPetStage();
     };
-    if (withdraw || !this.service.connected || this.interruptions.size) set(null);
+    const update=(value:ResultsByMethod['growth.milestones'],invalidate=false)=>{
+      if (generation!==this.characterGeneration) return;
+      const changed=JSON.stringify(value)!==JSON.stringify(this.milestones);
+      if (changed || invalidate) this.windows.get('manage')?.webContents.send('milestones:changed');
+      if (!changed) return;
+      this.milestones=value;
+      this.syncSenses();
+      this.emitPetStage();
+    };
+    if (withdraw || !this.service.connected || this.interruptions.size) {
+      set(null);
+      update({timeline:[],night:false},true);
+    }
     if (!this.service.connected || this.interruptions.size || !this.windows.has('pet')) return;
     void this.service.request('growth.character',{},crypto.randomUUID()).then(set).catch(()=>set(null));
+    void this.service.request('growth.milestones',{},crypto.randomUUID()).then(update)
+      .catch(()=>update({timeline:[],night:false}));
   }
   private emitPetStage(quickVisible?:boolean) {
-    const pet=this.windows.get('pet'), quick=this.windows.get('quick');
+    const pet=this.windows.get('pet');
     if (!pet || pet.isDestroyed() || pet.webContents.isDestroyed() || pet.webContents.getURL()!==windowURL('pet')) return;
-    const paused=this.interruptions.size>0 || (quickVisible ?? Boolean(quick && !quick.isDestroyed() && quick.isVisible()));
-    pet.webContents.send('pet:stage',{paused,character:this.character} satisfies PetStageCue);
+    const paused=this.interruptions.size>0 || this.concealed || (quickVisible ?? this.quickOpen);
+    const keepsakes=this.milestones.timeline.map(m=>m.kind);
+    pet.webContents.send('pet:stage',{paused,character:this.character,
+      ...(this.concealed ? {concealed:true} : {}),
+      ...(!paused && this.playing && !this.dnd && this.focusState!=='focusing' ? {listening:true} : {}),
+      ...(!paused && this.night ? {night:true} : {}),
+      ...(keepsakes.length ? {keepsakes} : {}),
+    } satisfies PetStageCue);
   }
   private positionQuick() {
     const quick = this.windows.get('quick'), pet = this.windows.get('pet');
     if (quick && !quick.isDestroyed() && pet && !pet.isDestroyed()) {
-      quick.setBounds(quickBounds(pet.getBounds(), this.areas(), this.quickLayout, this.preferences?.scale));
+      quick.setBounds(quickBounds(this.quickAnchor(), this.areas(), this.quickLayout, this.preferences?.scale));
     }
   }
   fitQuick(event: Electron.IpcMainInvokeEvent, layout: unknown) {
@@ -318,10 +459,14 @@ export class Windows {
     if (surface === 'quick') {
       this.quickLayout = compact ? 'line' : 'reader';
       this.show('pet');
+      // Freeze the anchor before navigation. The first line can mount
+      // before ready-to-show while macOS still reports an invisible window.
+      this.syncSenses(true);
+      this.emitPetStage(true);
     }
     let window = this.windows.get(surface);
     if (window) {
-      if (surface === 'pet') window.showInactive();
+      if (surface === 'pet') { window.showInactive(); this.syncSenses(); }
       else {
         if (surface === 'quick') {
           this.positionQuick();
@@ -334,7 +479,7 @@ export class Windows {
     }
     const manage = surface === 'manage', pet = surface === 'pet';
     const macVibrancy = manage && process.platform === 'darwin';
-    const geometry = pet ? this.petBounds() : surface === 'quick' ? quickBounds(this.windows.get('pet')!.getBounds(), this.areas(), this.quickLayout, this.preferences?.scale) : { width: 1200, height: 800 };
+    const geometry = pet ? this.petBounds() : surface === 'quick' ? quickBounds(this.quickAnchor(), this.areas(), this.quickLayout, this.preferences?.scale) : { width: 1200, height: 800 };
     window = new BrowserWindow({
       title: manage ? 'Lobuddy 小屋' : pet ? 'Lobuddy 桌宠' : 'Lobuddy 指令胶囊', ...geometry,
       minWidth: manage ? 900 : undefined, minHeight: manage ? 620 : undefined,
@@ -348,13 +493,16 @@ export class Windows {
       skipTaskbar: !manage, alwaysOnTop: !manage, hasShadow: !pet, show: false,
       webPreferences: { preload: join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, webviewTag: false },
     });
-    if (pet) this.preferences = undefined;
+    if (pet) { this.preferences=undefined; this.perched=this.concealed=false; }
     const owned = window;
     this.windows.set(surface, window);
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', event => event.preventDefault());
     const endVoice = () => { if (surface === 'quick') this.endQuickVoice(owned); };
-    const endDelivery = () => { if (pet) void this.service.request('companionship.visibility',{visible:false},crypto.randomUUID()).catch(() => undefined); };
+    const endDelivery = () => {
+      if (!pet) return;
+      this.pauseSenses();
+      void this.service.request('companionship.visibility',{visible:false},crypto.randomUUID()).catch(() => undefined); };
     window.on('hide',endDelivery);
     window.on('closed',endDelivery);
     window.webContents.on('render-process-gone', () => { if (pet) this.petAcceptsOffers = false; endDelivery(); });
@@ -364,7 +512,7 @@ export class Windows {
     window.webContents.on('did-finish-load', () => {
       loaded = true;
       if (manage) this.deliverRoom(owned);
-      if (pet) { this.emitPetStage(); this.refreshCharacter(); }
+      if (pet) { this.emitDockState(); this.emitPetStage(); this.refreshCharacter(); }
       if (surface === 'quick') owned.webContents.send('quick:open', this.quickLayout !== 'reader');
     });
     window.webContents.on('render-process-gone', () => { void this.service.denyApprovals(); endVoice(); });
@@ -379,29 +527,31 @@ export class Windows {
         if (!this.quickDialogs && owned.isVisible()) this.hide('quick');
       });
       // A native hide callback can run before isVisible() flips on macOS.
-      window.on('show',()=>this.emitPetStage(true));
-      window.on('hide',()=>this.emitPetStage(false));
-      window.on('closed',()=>this.emitPetStage(false));
+      const quickStage=(visible:boolean)=>{this.syncSenses(visible);this.emitPetStage(visible);};
+      window.on('show',()=>quickStage(true));
+      window.on('hide',()=>quickStage(false));
+      window.on('closed',()=>quickStage(false));
     }
     window.once('ready-to-show', () => {
       if (pet) { owned.showInactive(); this.emitDockState(); void this.refresh(); }
       else this.present(owned);
       if (surface==='quick') this.emitPetStage(true);
     });
-    if (pet) { window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true }); window.setIgnoreMouseEvents(true, { forward: true }); }
+    if (pet) { window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen:false,skipTransformProcessType:true }); window.setIgnoreMouseEvents(true, { forward: true }); }
     void window.loadURL(windowURL(surface));
     return window;
   }
   hit(event: Electron.IpcMainInvokeEvent, interactive: unknown) {
     if (this.trusted(event) !== 'pet' || typeof interactive !== 'boolean') throw Error('Invalid hit test');
-    this.windows.get('pet')!.setIgnoreMouseEvents(!interactive, { forward: true });
+    this.windows.get('pet')!.setIgnoreMouseEvents(this.concealed || !interactive, { forward: true });
   }
   private hide(surface: Surface) {
     const window = this.windows.get(surface);
     // macOS may hide this panel without emitting 'hide'. Revoke capture first.
     if (window && surface === 'quick') this.endQuickVoice(window);
     window?.hide();
-    if (surface==='quick') this.emitPetStage(false);
+    if (surface==='quick') { this.syncSenses(false); this.emitPetStage(false); }
+    if (surface==='pet') this.pauseSenses();
   }
   action(event: Electron.IpcMainInvokeEvent, action: WindowAction) {
     const surface = this.trusted(event);
@@ -422,6 +572,7 @@ export class Windows {
       case 'drag-start':
         if (surface !== 'pet') throw Error('Only pet can drag');
         this.roam.notifyUserInteraction(18_000);
+        this.pauseSenses();
         this.drag = {
           cursor: screen.getCursorScreenPoint(), bounds: this.windows.get('pet')!.getBounds(),
           edge: this.typing.isActivelyTyping() ? null : this.dockEdge, moved: false,
@@ -429,14 +580,27 @@ export class Windows {
         break;
       case 'drag-move':
         if (surface !== 'pet' || !this.drag) return;
+        if (this.perched) {
+          this.perched=false;
+          this.drag.bounds.y-=perchLift(this.drag.bounds.height,this.preferences?.scale ?? 1);
+          this.emitDockState();
+        }
         this.drag.moved = true;
         this.movePet(this.drag, false);
         break;
       case 'drag-end':
         if (surface !== 'pet') throw Error('Only pet can drag');
-        if (this.drag?.moved) this.movePet(this.drag, true);
-        this.drag = undefined;
-        this.savePosition();
+        if (this.drag?.moved) {
+          this.movePet(this.drag, true);
+          this.drag=undefined;
+          // A deliberate pull releases tracking, a click never does.
+          if (this.mode==='free' || !this.dockEdge) this.savePosition(true);
+          if (this.mode!=='free') void this.setDockMode(this.dockEdge?'edge':'free');
+          else this.syncSenses();
+        } else {
+          this.drag=undefined;
+          this.syncSenses();
+        }
         this.positionQuick();
         this.roam.notifyUserInteraction(18_000);
         break;
@@ -495,6 +659,7 @@ export class Windows {
   interrupt(reason:'sleep'|'lock',active:boolean) {
     if (active) this.interruptions.add(reason); else this.interruptions.delete(reason);
     this.presence.interrupt();
+    this.syncSenses();
     this.refreshCharacter();
     this.emitPetStage();
   }
@@ -535,7 +700,7 @@ export class Windows {
   }
   setPresenceAvailability(available: boolean) { this.petAcceptsOffers = available; }
   typingStatus(): PetTypingState { return this.typing.getState(); }
-  petDockStatus(): PetDockState { return { edge: this.dockEdge }; }
+  petDockStatus(): PetDockState { return {edge:this.dockEdge,perched:this.perched}; }
   dailyJournalStatus(): DailyJournalSnapshot { return this.journal.getSnapshot(); }
   flushJournal(): void { this.journal.flushDayStats(); }
   async dailyJournalConfigure(patch: Partial<DailyJournalConfig>): Promise<DailyJournalConfig> {
@@ -549,6 +714,9 @@ export class Windows {
       prior.trackApps !== next.trackApps || prior.trackWebsites !== next.trackWebsites)) {
       await this.service.request('journal.revoke',{},crypto.randomUUID()).finally(()=>this.refreshCharacter(true));
       await this.refreshRhythmPolicy();
+    } else if (prior.trackTyping!==next.trackTyping) {
+      // The conversational evidence parser never consumes typing counters.
+      this.refreshCharacter(true);
     }
     return next;
   }
@@ -576,23 +744,35 @@ export class Windows {
     try { await this.service.request(method, method === 'focus.start' ? { minutes: 25 } : {}, crypto.randomUUID()); await this.refresh(); }
     catch { this.openRoom({ page: 'appearance' }); }
   }
+  private async setDockMode(mode:DockMode) {
+    try {
+      const current=await this.service.request('companion.get',{},crypto.randomUUID());
+      const saved=await this.service.request('companion.save',{...current,dock_mode:mode},crypto.randomUUID());
+      this.applyPreferences(saved);
+    } catch { this.syncSenses(); }
+  }
+  private dockItems():Electron.MenuItemConstructorOptions[] {
+    const names={free:'自由停靠',edge:'贴屏幕边缘',window_top:'坐在活动窗口上'};
+    return (Object.keys(names) as DockMode[]).map(mode=>({
+      label:names[mode],type:'radio',checked:this.mode===mode,click:()=>{void this.setDockMode(mode);},
+    }));
+  }
   private async roamToggle() {
     const next = !this.roamEnabled;
     try {
-      const current = this.preferences ?? await this.service.request('companion.get', {}, crypto.randomUUID());
+      const current = await this.service.request('companion.get', {}, crypto.randomUUID());
       const saved = await this.service.request('companion.save', { ...current, roam_enabled: next }, crypto.randomUUID());
-      this.preferences = saved;
       this.roamEnabled = saved.roam_enabled ?? true;
-      this.roam.setEnabled(this.roamEnabled);
+      this.applyPreferences(saved);
       this.menu();
     } catch { this.openRoom({ page: 'appearance' }); }
   }
   private async typingToggle() {
     const next = !this.typingEnabled;
     try {
-      const current = this.preferences ?? await this.service.request('companion.get', {}, crypto.randomUUID());
+      const current = await this.service.request('companion.get', {}, crypto.randomUUID());
       const saved = await this.service.request('companion.save', { ...current, typing_companion_enabled: next }, crypto.randomUUID());
-      this.preferences = saved;
+      this.applyPreferences(saved);
       this.typingEnabled = saved.typing_companion_enabled ?? true;
       this.typing.setEnabled(this.typingEnabled);
       this.menu();
@@ -630,6 +810,7 @@ export class Windows {
     this.tray?.setContextMenu(Menu.buildFromTemplate([
       ...this.roomItems(),
       { label: this.focusState === 'focusing' ? '暂停专注' : this.focusState === 'paused' ? '继续专注' : '开始专注 · 25 分钟', click: () => { void this.focusToggle(); } },
+      ...this.dockItems(),
       { label: '桌面闲逛与好奇', type: 'checkbox', checked: this.roamEnabled, click: () => { void this.roamToggle(); } },
       ...this.typingItems(true),
       { label: '显示桌宠', click: () => this.show('pet') },
@@ -642,13 +823,49 @@ export class Windows {
     const popup = Menu.buildFromTemplate([
       ...this.roomItems(),
       { label: this.focusState === 'focusing' ? '暂停专注' : this.focusState === 'paused' ? '继续专注' : '开始专注 · 25 分钟', click: () => { void this.focusToggle(); } },
+      ...this.dockItems(),
       { label: '桌面闲逛与好奇', type: 'checkbox', checked: this.roamEnabled, click: () => { void this.roamToggle(); } },
       ...this.typingItems(false),
-      { label: '隐藏桌宠', click: () => { this.windows.get('pet')?.hide(); } },
+      { label: '隐藏桌宠', click: () => this.hide('pet') },
       { type: 'separator' },
       { label: '退出 Lobuddy', click: () => app.quit() },
     ]);
     popup.popup({ window: win && !win.isDestroyed() ? win : undefined });
+  }
+  private applyPreferences(preferences:CompanionPreferences) {
+    const before=this.preferences;
+    const changed=before?.dock_mode!==preferences.dock_mode;
+    const resized=(before?.scale ?? 1)!==(preferences.scale ?? 1);
+    if (changed && before && this.mode==='free') this.savePosition();
+    if (changed || resized) this.pauseSenses();
+    this.preferences=preferences;
+    this.roam.setEnabled(this.roamEnabled && this.mode==='free');
+    if (changed) this.menu();
+    void this.syncAppIcons(preferences);
+    const pet=this.windows.get('pet');
+    if (pet && !pet.isDestroyed()) {
+      if (!before || changed) pet.setVisibleOnAllWorkspaces(true,{
+        visibleOnFullScreen:this.mode!=='window_top',skipTransformProcessType:true,
+      });
+      if (this.mode!=='window_top') this.setConcealed(false);
+      if (!before || changed || resized) {
+        const next={...pet.getBounds(),...petWindowSize(preferences.scale)};
+        if (this.mode==='edge') {
+          this.land(edgeLanding(next,this.areas(),false,this.dockEdge));
+        } else if (this.mode==='free') {
+          const saved=changed ? this.petBounds() : next;
+          this.perched=false;
+          if (changed) this.dockEdge=null;
+          const bounds=this.dockEdge ? resolvePetEdgeDock(saved,this.areas(),{preserveEdge:this.dockEdge}).bounds :
+            clampWindow(saved,this.areas());
+          pet.setBounds(bounds);
+          this.emitDockState();
+        } else if (resized) pet.setBounds(clampWindow(next,this.areas()));
+        this.positionQuick();
+      }
+      pet.setAlwaysOnTop(preferences.always_on_top ?? true);
+    }
+    this.syncSenses();
   }
   refreshNow(): void { void this.refresh(); }
   private async refresh() {
@@ -660,33 +877,23 @@ export class Windows {
       const [preferences, focus, policy] = await Promise.all([this.service.request('companion.get', {}, crypto.randomUUID()), this.service.request('focus.get', {}, crypto.randomUUID()), this.service.request('companionship.get', {}, crypto.randomUUID())]);
       this.careLimit = policy.daily_limit;
       this.careInterval = policy.interval_minutes*60_000;
+      this.dnd=!!policy.do_not_disturb;
       this.presenceMuted = !policy.enabled || !!policy.do_not_disturb || policy.daily_limit === 0;
       let menuDirty = false;
-      if (this.focusState !== focus.state) { this.focusState = focus.state; menuDirty = true; }
+      if (this.focusState !== focus.state) {
+        if (this.focusState==='focusing') this.refreshCharacter();
+        this.focusState = focus.state;
+        menuDirty = true;
+      }
       const nextRoam = preferences.roam_enabled ?? true;
       if (this.roamEnabled !== nextRoam) { this.roamEnabled = nextRoam; menuDirty = true; }
-      this.roam.setEnabled(this.roamEnabled);
+      this.roam.setEnabled(this.roamEnabled && this.mode==='free');
       const nextTyping = preferences.typing_companion_enabled ?? true;
       if (this.typingEnabled !== nextTyping) { this.typingEnabled = nextTyping; menuDirty = true; }
       this.typing.setEnabled(this.typingEnabled);
       if (menuDirty) this.menu();
-      const pet = this.windows.get('pet');
-      if (JSON.stringify(preferences) !== JSON.stringify(this.preferences)) {
-        const scaleChanged=(this.preferences?.scale ?? 1)!==(preferences.scale ?? 1);
-        this.preferences = preferences;
-        void this.syncAppIcons(preferences);
-        if (pet) {
-          const nextSize = { ...pet.getBounds(), ...petWindowSize(preferences.scale) };
-          if (this.dockEdge) {
-            const resolved = resolvePetEdgeDock(nextSize, this.areas(), { preserveEdge: this.dockEdge });
-            pet.setBounds(resolved.bounds);
-          } else {
-            pet.setBounds(clampWindow(nextSize, this.areas()));
-          }
-          if (scaleChanged) this.positionQuick();
-          pet.setAlwaysOnTop(preferences.always_on_top ?? true);
-        }
-      }
+      if (JSON.stringify(preferences)!==JSON.stringify(this.preferences)) this.applyPreferences(preferences);
+      else this.syncSenses();
     } catch { /* Renderers expose service errors; never start another runtime. */ }
     finally { this.refreshing = false; }
   }
@@ -698,6 +905,7 @@ export class Windows {
     void this.syncAppIcons(this.preferences);
     for (const [key, action] of Object.entries({ 'CommandOrControl+Alt+Space': () => this.show('quick'), 'CommandOrControl+Alt+L': () => this.openRoom(), 'CommandOrControl+Alt+F': () => { void this.focusToggle(); } })) this.shortcuts[key] = globalShortcut.register(key, action);
     const reposition = () => {
+      this.pauseSenses();
       const pet = this.windows.get('pet');
       if (pet && !pet.isDestroyed()) {
         if (this.dockEdge) {
@@ -711,11 +919,12 @@ export class Windows {
         this.savePosition();
       }
       this.positionQuick();
+      this.syncSenses();
     };
     screen.on('display-added', reposition); screen.on('display-removed', reposition); screen.on('display-metrics-changed', reposition);
     this.journal.start();
     this.presence.start();
     this.timer = setInterval(() => { void this.refresh(); }, 1000);
   }
-  stop() { this.presence.stop(); this.journal.stop(); this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
+  stop() { this.stopped=true; this.pauseSenses(); this.presence.stop(); this.journal.stop(); this.typing.stop(); this.roam.stop(); clearInterval(this.timer); this.savePosition(); globalShortcut.unregisterAll(); this.tray?.destroy(); }
 }

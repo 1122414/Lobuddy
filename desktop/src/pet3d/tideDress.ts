@@ -190,7 +190,8 @@ export function tideBoot(root:T.Group,d:number,{mesh,cord,egg,detail}:Sculptor) 
       return new T.Vector3((7.9+k*.13)*Math.sin(a),-11.75+k*3.79*Math.sin(a)-1.41*v,(9.16+k*.14)*Math.cos(a));
     },true));
   }
-  const white=leather('#e9e5e9'),heel=joint(leg,0,-38,0);
+  const knee=joint(leg,0,-16,0);
+  const white=leather('#e9e5e9'),heel=joint(knee,0,-22,0);
   mesh(heel,white,loft([[21,7.89,9],[18,7.66,8.78],[16.13,7.16,8.62],[12,6.83,8.58,.32],
     [9.69,6.86,9.38,1.5],[8.13,7.27,11.1,2.86],[7.46,7.58,12.33,4],
     [6.11,8.02,12.83,4.31],[3.18,8.18,12.82,4.34],[2.26,8.12,12.71,4.39]],.72));
@@ -228,5 +229,5 @@ export function tideBoot(root:T.Group,d:number,{mesh,cord,egg,detail}:Sculptor) 
     if(detail) cord(heel,'#aaa2b4',[[7.79*k,3.51,10.26],[7.19*k,6.34,11.94],[4.63*k,7.92,13.7],[0,8.02,14.59]],.18);
     egg(heel,pearl,k*3.91,10.3,10.27,.49,.5,.41);
   }
-  return leg;
+  return {leg,knee};
 }

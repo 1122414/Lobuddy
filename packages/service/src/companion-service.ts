@@ -174,6 +174,10 @@ export async function createCompanionServices(store: Store, settings: () => Runt
     }
   };
   const handlers: Handlers = { ...knowledge.handlers(), ...growth.handlers(()=>journal.manner()), ...projectHandlers(projects,tasks),
+    'growth.milestones': () => {
+      const {pet_sleepy_start_hour,pet_sleepy_end_hour}=settings();
+      return journal.milestones(pet_sleepy_start_hour,pet_sleepy_end_hour);
+    },
     'journal.revoke': async () => { await revokeJournal(); return {accepted:true}; },
     'journal.task_support': ({focus:target,guideTurn}) => {
       if (guideTurn) {

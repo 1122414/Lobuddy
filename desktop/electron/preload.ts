@@ -25,6 +25,11 @@ ipcRenderer.on('pet:stage',(_event,cue:PetStageCue)=>{
 });
 
 const api: DesktopAPI = {
+  onMilestonesChanged: listener=>{
+    const changed=()=>listener();
+    ipcRenderer.on('milestones:changed',changed);
+    return ()=>{ ipcRenderer.removeListener('milestones:changed',changed); };
+  },
   onPetStage: listener=>{
     stageListeners.add(listener);
     if(currentStage) listener(currentStage);

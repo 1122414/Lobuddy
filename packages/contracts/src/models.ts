@@ -879,6 +879,8 @@ export const CompanionPreferencesSchema = z.strictObject({
   "image_id": z.union([unicodeString({"pattern":"^[a-f0-9]{64}$"}), z.null()]).default(null),
   "avatar_image_id": z.union([unicodeString({"pattern":"^[a-f0-9]{64}$"}), z.null()]).optional(),
   "roam_enabled": z.boolean().optional(),
+  "dock_mode": z.enum(["free","edge","window_top"]).optional(),
+  "media_rhythm": z.boolean().optional(),
   "typing_companion_enabled": z.boolean().optional(),
   "scale": z.number().min(0.5).max(2).default(1),
   "opacity": z.number().min(0.3).max(1).default(1),

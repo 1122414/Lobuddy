@@ -773,6 +773,22 @@
 
 
 
+/* Keep the hip aligned while leaving room for the entire speech card,
+   even when the transparent part of the panel would cross the menu bar. */
+.pet-surface { position:relative; }
+/* Native opacity alone won't stop the WebGL intersection observer. */
+.pet-surface[data-concealed="true"] { display:none; }
+.pet-surface .pet-stage, .pet-surface .pet-label { position:relative; bottom:0; }
+.pet-surface[data-perched="true"] :is(.pet-stage,.pet-label) {
+  bottom:max(0px, calc(100dvh - 51px - var(--pet-height)));
+}
+.pet-surface[data-perched="true"] .pet-bubble-space {
+  position:absolute; inset:calc(var(--pet-height) + 52px) 10px 4px; align-items:flex-start;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pet-surface .pet-label {transition:bottom 225ms ease-out;}
+}
+
 /* The window never crosses displays. Put the centre of the stage on
    the work-area boundary so the wrists can hold that line at any scale. */
 .pet-surface { overflow: hidden; }
@@ -791,7 +807,7 @@
 .pet-surface[data-dock="right"][data-peeking="true"] .pet-quick-strip { right: calc(50% + 6px); }
 
 @media (prefers-reduced-motion: no-preference) {
-  .pet-surface .pet-stage { transition: translate 230ms cubic-bezier(.25,.8,.4,1); }
+  .pet-surface .pet-stage { transition: translate 230ms cubic-bezier(.25,.8,.4,1), bottom 225ms ease-out; }
 }
 
 .pet-surface[data-presence-idle="true"][data-circadian="morning"] .pet-roam-wrap {

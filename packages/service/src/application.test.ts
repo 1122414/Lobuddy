@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, readFile, mkdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, mkdir, writeFile, symlink, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { requestSchemas, responseSchemas, type Method, type ResultsByMethod, type BridgeEvent } from '@lobuddy/contracts';
+import { nightHour, projectMilestones, stableIdentity } from '@lobuddy/domain';
 import { createApplicationService } from './application-service.js';
 import { createBackup, importBackup } from './storage/backup.js';
 import { validateStoredJson } from './storage/import-records.js';
@@ -772,7 +773,8 @@ test('startup retires stale fields left by older card edits and deletions once',
 test('application feeds explicit preferences into the first turn, corrects across sessions and forgets across restart', async () => {
   const f = await fixture();
   try {
-    assert.equal(Object.keys(requestSchemas).length,155);
+    assert.equal(Object.keys(requestSchemas).length,156);
+    assert.ok(Object.hasOwn(requestSchemas,'growth.milestones'));
     assert.ok(!Object.keys(requestSchemas).some(name => /^(delegation|schedule)\./.test(name)));
     // The one secret-bearing action is owned by Electron, never the business worker.
     assert.deepEqual(Object.keys(f.service().handlers).sort(),Object.keys(requestSchemas).filter(method => method !== 'credential.configure').sort());
@@ -1230,6 +1232,92 @@ async function seedJournal(root: string,offset: number,app = 'Codex', hour = 10)
   }));
   return dir;
 }
+
+test('milestones use local dates, streak gaps, exact crossings and personal night hours', () => {
+  const sleep={start:23,end:6,rhythm:'regular' as const};
+  const at=(hour:number)=>nightHour(hour,sleep);
+  assert.deepEqual([22,23,0,5,6].map(at),[false,true,true,true,false]);
+  assert.equal(nightHour(22,{...sleep,rhythm:'early'}),true);
+  assert.equal(nightHour(23,{...sleep,rhythm:'night_owl'}),false);
+  assert.equal(nightHour(1,{...sleep,start:2,rhythm:'early'}),false);
+  assert.equal(nightHour(5,{...sleep,start:5,end:5}),false);
+  const days=Array.from({length:30},(_,i)=>({day:journalDay(i),activeSeconds:60,totalKeystrokes:i===1?7000:6999,
+    hourlySeconds:Array.from({length:24},(_,h)=>h===23?60:0)}));
+  const project=(rows=days,hour=23)=>projectMilestones(journalDay(0),hour,sleep,rows,
+    [{day:journalDay(3),minutes:75},{day:journalDay(2),minutes:25},{day:journalDay(90),minutes:100}]);
+  assert.deepEqual(project().timeline,[
+    {kind:'month',day:journalDay(0)},{kind:'gold',day:journalDay(1)},
+    {kind:'focus',day:journalDay(2)},{kind:'week',day:journalDay(23)}]);
+  assert.equal(project().night,true);
+  assert.equal(project(days,1).night,false);
+  assert.equal(project(days.slice(1)).night,false);
+  assert.deepEqual(project(days.filter((_,i)=>i!==8 && i!==1)).timeline.map(m=>m.kind),['focus','week']);
+  assert.deepEqual(project([...days,...days]).timeline,project().timeline);
+});
+
+test('milestones recompute from authorized counters and active focus receipts, never reports or stale files',async () => {
+  const f=await fixture();
+  try {
+    const read=()=>f.call('growth.milestones');
+    const day=journalDay(1);
+    for (let i=2;i<=7;i++) await seedJournal(f.root,i);
+    const dir=await seedJournal(f.root,1), file=join(dir,day+'.json');
+    const row=JSON.parse(await readFile(file,'utf8'));
+    await writeFile(file,JSON.stringify({...row,totalKeystrokes:7000}));
+    const config=(patch:object)=>writeFile(join(dir,'config.json'),JSON.stringify({
+      enabled:true,trackApps:false,trackWebsites:false,trackTyping:true,...patch}));
+    await config({});
+    const both=[{kind:'gold',day},{kind:'week',day}];
+    assert.deepEqual(await read(),{timeline:both,night:false});
+    await config({trackTyping:false,trackApps:true});
+    assert.deepEqual((await read()).timeline,[both[1]]);
+    await config({learnFromActivity:false});
+    assert.deepEqual((await read()).timeline,[]);
+    await config({ignoreThrough:journalDay(2)});
+    assert.deepEqual((await read()).timeline,[both[0]]);
+    await config({});
+    await writeFile(file,JSON.stringify({...row,totalKeystrokes:-1}));
+    assert.deepEqual((await read()).timeline,[]);
+    await writeFile(file,JSON.stringify({...row,totalKeystrokes:7000}));
+    assert.deepEqual((await read()).timeline,both);
+    const other=join(dir,'outside.json');
+    await writeFile(other,JSON.stringify({...row,totalKeystrokes:7200}));
+    await rm(file);
+    await symlink(other,file);
+    assert.deepEqual((await read()).timeline,[]);
+    await rm(file);
+    await link(other,file);
+    assert.deepEqual((await read()).timeline,[]);
+    await rm(file);
+    await writeFile(join(dir,'reports-index.json'),JSON.stringify([{day,totalKeystrokes:9999,focusMinutes:999}]));
+    assert.deepEqual((await read()).timeline,[]);
+    const knowledge=f.service().scheduler.companion.care.knowledge;
+    knowledge.recordFocus('first',75);
+    knowledge.recordFocus('first',75);
+    assert.deepEqual((await read()).timeline,[]);
+    knowledge.recordFocus('second',25);
+    const focused=[{kind:'focus',day:journalDay(0)}];
+    assert.deepEqual((await read()).timeline,focused);
+    const count=(table:'memory_item'|'knowledge_state')=>f.service().store.connection.prepare('SELECT COUNT(*) AS n FROM '+table).get()!.n;
+    const before=[count('memory_item'),count('knowledge_state')];
+    await read();
+    assert.deepEqual([count('memory_item'),count('knowledge_state')],before);
+    await f.call('relationship.configure',{enabled:false});
+    assert.deepEqual((await read()).timeline,[]);
+    await f.call('relationship.configure',{enabled:true});
+    assert.deepEqual((await read()).timeline,focused);
+    await f.call('memory.delete',{memory_id:stableIdentity('experience:second')});
+    assert.deepEqual((await read()).timeline,[]);
+    knowledge.recordFocus('expired',25);
+    f.service().store.run("UPDATE memory_item SET expires_at='2020-01-01T00:00:00' WHERE source_message_id='expired'");
+    assert.deepEqual((await read()).timeline,[]);
+    const prefs=await f.call('companion.get');
+    await f.call('companion.save',{...prefs,dock_mode:'window_top',media_rhythm:false});
+    await f.restart();
+    assert.deepEqual(await f.call('companion.get'),{...prefs,dock_mode:'window_top',media_rhythm:false});
+    assert.deepEqual((await read()).timeline,[]);
+  } finally { await f.close(); }
+});
 
 test('a scheduled journal learns without chat or feedback and gives a fresh session a grounded impression',async () => {
   const f = await fixture();

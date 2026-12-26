@@ -1,6 +1,79 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 
+test('local light tints both real lights and the batched shader, including a clock jump',async()=>{
+  const {Color,DirectionalLight}=await import('three');
+  const {localLight}=await import('../src/pet3d/daylight.ts');
+  const key=new DirectionalLight(),rim=new DirectionalLight();
+  const dayKey=new Color(),dayRim=new Color();
+  const update=localLight(key,rim,{uniforms:{dayKey:{value:dayKey},dayRim:{value:dayRim}}});
+  const time=(hour,min=0)=>update(new Date(2026,11,26,hour,min).valueOf());
+  time(12);
+  const midday=key.intensity;
+  assert.equal(dayKey.getHex(),0xffffff);
+  assert.equal(dayRim.getHex(),0xffffff);
+  time(23);
+  const night=key.intensity;
+  assert.ok(night<midday && dayKey.b>dayKey.r && dayRim.b>dayRim.g);
+  time(7);
+  assert.ok(key.intensity>night && dayKey.r>dayKey.b);
+  const morning=dayKey.b;
+  time(18,30);
+  assert.ok(dayKey.b<morning && dayRim.r>dayRim.g);
+  time(0);
+  assert.equal(key.intensity,night);
+});
+
+test('the listening staff clears the seated shelf in depth and in the projected silhouette',async t=>{
+  const T=await import('three');
+  // Resolve Vite's extensionless imports only inside the model module tree.
+  const hooks=require('node:module').registerHooks({
+    resolve(specifier,context,next){
+      if (context.parentURL?.includes('/desktop/src/pet3d/') && /^\.\/\w+$/.test(specifier)) specifier+='.ts';
+      return next(specifier,context);
+    },
+  });
+  t.after(()=>hooks.deregister());
+  const {sculptor,batchPaintedParts}=await import('../src/pet3d/sculpt.ts');
+  const {makeTideStaff,listeningGrip}=await import('../src/pet3d/tideStaff.ts');
+  const {makeKeepsakes}=await import('../src/pet3d/keepsakes.ts');
+  const tools=sculptor(false),wrist=new T.Group(),desk=new T.Group();
+  const staff=makeTideStaff(wrist,tools);
+  batchPaintedParts(wrist);
+  const shelf=makeKeepsakes(desk,tools);
+  const blade=new T.Box3(),point=new T.Vector3(),hand=new T.Vector3();
+  for (const items of [['gold','focus','week','month'],['focus','week'],['focus'],['gold'],['week','month']]) {
+    shelf(true,true,items,1,0);
+    desk.updateMatrixWorld(true);
+    const boxes=[];
+    desk.traverseVisible(part=>{
+      if (part.isMesh && !part.material.transparent) boxes.push(new T.Box3().setFromObject(part,true));
+    });
+    assert.ok(boxes.length>3);
+    const front=Math.min(...boxes.map(box=>box.min.z));
+    const left=boxes.filter(box=>box.max.x<0);
+    assert.ok(left.length>0);
+    for (const lean of [-.19,-.065,.19]) for (let i=0;i<24;i++) {
+      const phase=i*Math.PI/12,beat=Math.sin(phase*2);
+      wrist.position.y=.9*beat-1.08;
+      wrist.rotation.y=lean;
+      staff(listeningGrip(hand,1,beat,Math.sin(phase-.39)),1,.59+.38*Math.sin(phase),true);
+      wrist.updateMatrixWorld(true);
+      assert.ok(blade.setFromObject(wrist,true).max.z+4<front);
+      wrist.traverseVisible(part=>{
+        if (!part.isMesh) return;
+        const pos=part.geometry.attributes.position;
+        for (let k=0;k<pos.count;k++) {
+          point.fromBufferAttribute(pos,k).applyMatrix4(part.matrixWorld);
+          for (const box of left) {
+            if (point.x>=box.min.x && point.x<=box.max.x) assert.ok(point.y>box.max.y);
+          }
+        }
+      });
+    }
+  }
+});
+
 test('the lower cheeks rise on both sides of a round chin at desktop and studio resolution',async()=>{
   const {Mesh,Raycaster,Vector3}=await import('three');
   const {cheeks}=await import('../src/pet3d/surfaces.ts');

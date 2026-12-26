@@ -110,4 +110,5 @@ export function batchPaintedParts(actor:T.Group) {
     joint.remove(...fixed);
     joint.add(new T.Mesh(geometry,material));
   });
+  return material;
 }

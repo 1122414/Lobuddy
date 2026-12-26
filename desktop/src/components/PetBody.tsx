@@ -557,12 +557,15 @@ export function PetBody({preferences,atlasOverride,autonomous,...pose}:BodyProps
   const {active:typing,pulseId,keyDetailAccess,pressedKeys,lastKey}=pose.keyboard;
   useLayoutEffect(()=>{
     redraw.current?.();
-  },[typing,pulseId,keyDetailAccess,pressedKeys,lastKey,pose.peek,pose.dragging]);
+  },[typing,pulseId,keyDetailAccess,pressedKeys,lastKey,pose.peek,pose.dragging,
+    pose.listening,pose.perched,pose.activity,pose.night,pose.focus,pose.keepsakes]);
   const scale=preferences.scale ?? 1;
   const active=model && ready;
   const interest=pose.character?.interest;
   const working=frame?.scene==='read' && interest;
   return <span className="pet-body" data-interest={interest} data-manner={pose.character?.manner}
+    data-perched={pose.perched && !typing || undefined} data-listening={pose.listening || undefined}
+    data-night={pose.night || undefined} data-keepsakes={pose.keepsakes?.join(' ')}
     data-pastime={working || frame?.scene} data-renderer={active?'model':failed?'fallback':'atlas'}
     style={active && pose.inspectDesk ? {width:'100%',height:'100%'} : {width:144*scale,height:156*scale}}>
     {!active && <PetSprite preferences={preferences} activity={pose.activity} facing={pose.facing}

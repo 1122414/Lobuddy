@@ -38,6 +38,12 @@ function tideGlass() {
   });
 }
 
+// Lift the wrist with the seat so the tip clears the hourglass on
+// the title bar, including when she leans toward the pointer.
+export function listeningGrip(hand:T.Vector3,perch:number,beat:number,sway:number) {
+  return hand.set(-45+sway,58.5+13*perch+1.7*beat,34);
+}
+
 export function makeTideStaff(parent:T.Group,{mesh,egg,cord,detail}:Sculptor) {
   const grip=joint(parent);
   grip.visible=false;
@@ -80,13 +86,13 @@ export function makeTideStaff(parent:T.Group,{mesh,egg,cord,detail}:Sculptor) {
   carve([[0,-35.1,2,2,2],[0,-39.85,1.26,4.53,3.71],[0,-44,.51,3.18,2.92],[0,-51,-.51,0,0]]);
   egg(grip,teal,0,-40,4.18,1.91,3.16,1.13);
   egg(grip,'#adfcf6',-.49,-39.54,5.14,.61,1.41,.38);
-  return (hand:T.Vector3,amount:number,pulse:number)=>{
+  return (hand:T.Vector3,amount:number,pulse:number,raised=false)=>{
     grip.visible=amount>.03;
     if(!grip.visible) return;
     grip.position.copy(hand);
     grip.position.z-=1.1;
     grip.scale.setScalar(amount);
-    grip.rotation.set(.01,-.08,-1.01+.035*pulse+.34*(1-amount),'YXZ');
+    grip.rotation.set(.01,-.08,(raised?-2.42:-1.01)+.035*pulse+.34*(1-amount),'YXZ');
     glass.uniforms.pulse.value=pulse;
   };
 }

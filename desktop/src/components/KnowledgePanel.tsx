@@ -3,6 +3,7 @@ import type {
   DailyActivityCategory,
   DailyJournalSnapshot,
   DailyReportEntry,
+  ResultsByMethod,
 } from '../../../shared/desktop-api';
 import type {
   CompanionPreferences,
@@ -15,6 +16,7 @@ import type {
   SkillDetail,
   SkillRecord,
 } from '../../../shared/desktop-protocol';
+import { BookOpen, CalendarCheck, Gem, Sparkles, Timer } from 'lucide-react';
 import { errorText, request } from '../api';
 import { Icon } from './Icon';
 import { DEFAULT_PAGE_SIZE, PaginationBar, usePagination } from './Pagination';
@@ -150,39 +152,81 @@ function buildSparklinePaths(hourlySeconds: number[], hourlyKeystrokes: number[]
   return { line: d, area, peak, peakLabel, hasRealData };
 }
 
+const awards={
+  week:{title:'七日相伴',detail:'连续 7 天相伴',icon:CalendarCheck},
+  month:{title:'满月星辉',detail:'连续 30 天相伴',icon:Sparkles},
+  gold:{title:'香槟金键帽',detail:'单日敲击 7,000 键',icon:Gem},
+  focus:{title:'专注沙漏',detail:'累计专注 100 分钟',icon:Timer},
+};
+
 function Milestones({ name, preferences, sessionId, created }: {
   name: string; preferences: CompanionPreferences; sessionId: string; created?: string;
 }) {
-  const [reports, setReports] = useState<DailyReportEntry[]>([]);
+  type Archive=Pick<DailyReportEntry,'day'|'headline'|'totalKeystrokes'|'focusMinutes'>;
+  const [reports,setReports]=useState<Archive[]>([]);
+  const [timeline,setTimeline]=useState<ResultsByMethod['growth.milestones']['timeline']>([]);
   const [interests, setInterests] = useState<WatchItem[]>([]);
   useEffect(() => {
-    let alive = true;
-    const load = () => {
-      void window.lobuddy?.dailyReportList().then(rows => {
-        if (alive) setReports(rows.filter(entry => entry.focusMinutes !== undefined));
-      }).catch(() => undefined);
+    let alive=true, revision=0;
+    const load=()=>{
+      const id=++revision;
+      if (document.hidden) return;
+      void request('growth.milestones',{}).then(value=>{
+        if (alive && revision===id) setTimeline(value.timeline);
+      }).catch(()=>{if (alive && revision===id) setTimeline([]);});
+      void window.lobuddy?.dailyReportList().then(rows=>{
+        if (alive && revision===id) setReports(rows.map(({day,headline,totalKeystrokes,focusMinutes})=>
+          ({day,headline:headline.slice(0,96),totalKeystrokes,focusMinutes})));
+      }).catch(()=>{if (alive && revision===id) setReports([]);});
     };
     load();
-    const stop = window.lobuddy?.onDailyReportReady(load);
+    const stop=window.lobuddy?.onDailyReportReady(load);
+    const changed=window.lobuddy?.onMilestonesChanged?.(()=>{setTimeline([]);load();});
+    const timer=setInterval(load,60_000);
+    document.addEventListener('visibilitychange',load);
     void request('watchlist.list', {}).then(items => {
       if (alive) setInterests(items.filter(item => item.enabled));
     }).catch(() => undefined);
-    return () => { alive = false; stop?.(); };
+    return () => {
+      alive=false; stop?.(); changed?.(); clearInterval(timer);
+      document.removeEventListener('visibilitychange',load);
+    };
   }, []);
   const start = created ? new Date(created) : undefined;
   const calendarDay = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
   const days = start && Number.isFinite(start.valueOf())
     ? Math.max(1, 1 + (calendarDay(new Date()) - calendarDay(start)) / 86_400_000) : undefined;
-  const typing = reports.reduce((best, row) => Math.max(best, row.totalKeystrokes), 0);
-  const focus = reports.reduce((best, row) => Math.max(best, row.focusMinutes ?? 0), 0);
+  // The archive still shows its own maxima. It cannot restore a revoked
+  // milestone, including when a report survives the original counter.
+  const archive=reports.filter(row=>row.focusMinutes!==undefined);
+  const keys=archive.reduce((best,row)=>Math.max(best,row.totalKeystrokes),0);
+  const focus=archive.reduce((best,row)=>Math.max(best,row.focusMinutes ?? 0),0);
   return (
     <section className="memory-milestones" aria-label="相伴里程碑">
       <DeskCorner sessionId={sessionId} preferences={preferences} name={name} />
       <div>
-        <h2>{days ? '相伴第 ' + days.toLocaleString() + ' 天' : '相处记录'}</h2>
-        <p>{reports.length
-          ? '在 ' + reports.length + ' 份手账中，单日最多敲击 ' + typing.toLocaleString() + ' 键，专注最长 ' + focus + ' 分钟。'
-          : '写下第一份手账后，就能看到敲击和专注记录。'}</p>
+        <h2>{days ? '相伴第 ' + days.toLocaleString() + ' 天' : '相伴里程碑'}</h2>
+        <p>{timeline.length ? '近 90 天 · ' + timeline.length + ' 件桌面纪念物' : '近 90 天里，连续相伴 7 天、单日敲击 7,000 键或累计专注 100 分钟，会留下桌面纪念物。'}</p>
+        {timeline.length>0 && <ol className="memory-timeline" aria-label="纪念物时间轴">
+          {timeline.map(({kind,day})=>{
+            const {icon:Symbol,title,detail}=awards[kind];
+            const headline=reports.find(row=>row.day===day)?.headline;
+            return <li key={kind} data-kind={kind}>
+              <Symbol size={16} aria-hidden="true"/>
+              <time dateTime={day}>{day}</time>
+              <strong>{title}</strong>
+              <span>{detail}</span>
+              {headline!==undefined
+                ? <button type="button" aria-label={'回看 '+day+' 的手账 · '+title}
+                    onClick={()=>void window.lobuddy?.openRoom({page:'daily-report',day})}>
+                    <BookOpen size={14}/>看手账
+                  </button>
+                : <small>暂无手账</small>}
+              {headline && headline!=='每日活动复盘报告' && <q title={headline}>{headline}</q>}
+            </li>;
+          })}
+        </ol>}
+        {archive.length>0 && <p>手账归档 · {archive.length} 份手账中，单日最多敲击 {keys.toLocaleString()} 键，专注最长 {focus} 分钟。</p>}
         <p className="memory-interests"><strong>长期关注</strong>
           {interests.length ? interests.map(item => <span key={item.id}>{item.title}</span>) : '可以在今日手账里添加感兴趣的主题。'}
         </p>

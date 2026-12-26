@@ -54,12 +54,18 @@ export interface PetPresenceState {
   updatedAt: string;
 }
 export type PetPresenceHandoff = { kind: 'work'; text:string } | { kind: 'text'; text: string } | { kind: 'image'; base64Data: string };
+export type Keepsake = ResultsByMethod['growth.milestones']['timeline'][number]['kind'];
 export interface PetStageCue {
+  concealed?: boolean;
+  listening?: boolean;
+  night?: boolean;
+  keepsakes?: Keepsake[];
   paused: boolean;
   /** Only the two optional, validated enums of the personal (non-project) character. */
   character: ResultsByMethod['growth.character'];
 }
 export interface PetDockState {
+  perched?: boolean;
   edge: PetDockEdge;
 }
 export interface PetRoamState {
@@ -252,6 +258,7 @@ export interface DesktopAPI {
   voicePermission(): Promise<boolean>;
   pickSource(options: Omit<SourceShare, "kind" | "locator" | "text">): Promise<SourceView | null>;
   windowAction(action: WindowAction, handoffToken?: string): Promise<void>;
+  onMilestonesChanged(listener: () => void): () => void;
   onPetStage(listener: (cue: PetStageCue) => void): () => void;
   onQuickOpen(listener: (compact: boolean) => void): () => void;
   fitQuick(layout: QuickLayout): Promise<void>;

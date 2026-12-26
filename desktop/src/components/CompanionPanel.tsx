@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Box, Droplet, Expand, Footprints, Keyboard, Layers, Paintbrush, Pin, Sun, SunDim } from 'lucide-react';
+import { Box, Droplet, Expand, Footprints, Keyboard, Music2, Layers, Paintbrush, Pin, Sun, SunDim } from 'lucide-react';
 import { PetStudio, RoomSlider } from './PetStudio';
 import type { AtmosphereId, CompanionPreferences } from '../../../shared/desktop-protocol';
 import type { PetTypingState, WindowStatus } from '../../../shared/desktop-api';
@@ -154,7 +154,7 @@ export function CompanionPanel() {
     }
   };
 
-  const toggle = async (key:'roam_enabled'|'typing_companion_enabled',enabled:boolean) => {
+  const toggle = async <K extends 'roam_enabled'|'typing_companion_enabled'|'dock_mode'|'media_rhythm'>(key:K,enabled:CompanionPreferences[K]) => {
     setBusy(true);
     try {
       const appearance=await request('companion.get',{});
@@ -345,6 +345,15 @@ export function CompanionPanel() {
             </label>
           </section>
           <section className="room-section switches">
+            <div className="room-line room-docking">
+              <span>停靠</span>
+              <div className="room-model" role="group" aria-label="桌宠停靠方式">
+                {(['free','edge','window_top'] as const).map(mode=>
+                  <button key={mode} type="button" disabled={busy} aria-pressed={(draft.dock_mode ?? 'free')===mode}
+                    onClick={()=>void toggle('dock_mode',mode)}>{{free:'自由',edge:'贴边',window_top:'窗口顶栏'}[mode]}</button>)}
+              </div>
+            </div>
+            {draft.dock_mode==='window_top' && <small className="perch-note">只读取当前窗口的位置和大小。缺少辅助功能权限或上方空间不足时会回到屏幕边角。</small>}
             <label><Pin size={16}/>保持置顶
               <input type="checkbox" aria-label="桌宠保持在最前" checked={draft.always_on_top ?? true}
                 onChange={event=>setEdits({...edits,always_on_top:event.target.checked})}/>
@@ -354,7 +363,13 @@ export function CompanionPanel() {
                 try {setPastimePreference(event.target.checked);} catch {setNotice('暂时无法保存小动作设置。');}
               }}/>
             </label>}
+            <label title="仅感知本机播放器和浏览器的音频输出，不读取曲目。专注或勿扰时暂停。">
+              <Music2 size={16}/>听歌律动<small>仅在本机感知播放</small>
+              <input type="checkbox" aria-label="听歌律动" checked={draft.media_rhythm ?? true} disabled={busy}
+                onChange={event=>void toggle('media_rhythm',event.target.checked)}/>
+            </label>
             <label title="打字、对话和专注时会停下来"><Footprints size={16}/>桌面闲逛
+              {draft.dock_mode && draft.dock_mode!=='free' && <small>自由停靠时生效</small>}
               <input type="checkbox" aria-label="桌面闲逛与好奇探索" disabled={busy} checked={draft.roam_enabled ?? true}
                 onChange={event=>void toggle('roam_enabled',event.target.checked)}/>
             </label>

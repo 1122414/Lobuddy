@@ -11,15 +11,17 @@ function shoes(root:T.Group,d:number,tools:Sculptor) {
   mesh(leg,boot,loft([[6,8.6,10],[3,9.1,10.8],[0,9,11],[-3.4,8.78,10.4],
     [-3.8,9.02,10.64],[-5.4,8.98,10.4],[-5.8,8.21,10],[-5.81,7.12,8.7]],.89));
   mesh(leg,flesh,loft([[0,8.2,9.8],[-6,7.9,9.06],[-9.7,7.08,8.71],[-14,6.8,8.1]]));
-  mesh(leg,linen,loft([[-12,6.75,8.16],[-12.2,7.3,8.44],[-13.49,7.3,8.5],[-13.65,7.02,8.3],
+  const knee=joint(leg,0,-13,0);
+  const sock=joint(knee,0,13,0);
+  mesh(sock,linen,loft([[-12,6.75,8.16],[-12.2,7.3,8.44],[-13.49,7.3,8.5],[-13.65,7.02,8.3],
     [-17.3,7.08,8.29],[-21.8,6.73,7.93],[-26.4,6.18,7.34]]));
   for(const t of sides) {
-    mesh(leg,boot,grid(30,2,(u,v)=>{
+    mesh(sock,boot,grid(30,2,(u,v)=>{
       const angle=u*tau;
       return new T.Vector3(7.18*Math.sin(angle),-17.24+3.08*t*Math.sin(angle)-1.5*v,8.59*Math.cos(angle));
     },true));
   }
-  const shoe=joint(leg,0,-33,0);
+  const shoe=joint(knee,0,-20,0);
   mesh(shoe,boot,loft([[10.66,6.8,8.08],[10.24,7.41,8.71,.52],[9.53,7.04,9.57,1.49],
     [8.33,7.36,11.14,2.89],[7.4,7.95,12.45,4.11],[5.97,8.19,12.84,4.51],[3.5,8.3,12.76,4.48]],.72));
   mesh(shoe,red,loft([[4.22,8.09,12.76,4.5],[3.89,8.45,13.09,4.51],[2.94,8.46,13.15,4.52],
@@ -57,7 +59,7 @@ function shoes(root:T.Group,d:number,tools:Sculptor) {
     return [8.51*Math.sign(a)*Math.abs(Math.sin(a))**.7,4.01,4.52+13.04*Math.cos(a)**.7] as Point;
   });
   cord(shoe,'#7b4d56',topline,.155);
-  return leg;
+  return {leg,knee};
 }
 
 function palm(root:T.Group,d:number,tools:Sculptor,classic:boolean) {
@@ -180,5 +182,14 @@ export function makeBody(root:T.Group,tools:Sculptor,colors:Palette) {
   const {chest,cape}=colors.classic?dress(root,tools,colors):tideDress(root,tools);
   const legs=sides.map(d=>colors.classic?shoes(root,d,tools):tideBoot(root,d,tools));
   const arms=sides.map(d=>sleeve(chest,d,tools,colors));
-  return {chest,cape,legs,arms};
+  function poseLeg(i:number,step:number,lift:number,snuggle:number,perched:number,t:number) {
+    const {leg,knee}=legs[i],d=sides[i];
+    // Fold at the hip, then let the boot hang from the knee. Counter-rotation
+    // keeps the toe below the skirt while the two shins swing out of phase.
+    const bend=perched*1.04;
+    leg.rotation.set(step*.69-lift*(.32+.12*d*Math.sin(t*6))-bend,
+      d*.09,d*(.011+.14*lift+.1*snuggle+.075*perched));
+    knee.rotation.x=bend-perched*(.23+d*.2*Math.sin(t*2.36));
+  }
+  return {chest,cape,poseLeg,arms};
 }

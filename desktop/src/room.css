@@ -252,6 +252,9 @@ button:hover .toy { transform:translateY(-2px) rotate(-5deg); }
 }
 .room .pet-studio input[type="range"]:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
 .room .pet-studio input[type="range"]:focus:not(:focus-visible) { box-shadow:none; }
+.room-docking { padding:6px 0 12px; margin:0; border-bottom:1px solid var(--line); }
+.room-docking .room-model button { padding-inline:clamp(8px,1vw,14px); }
+.perch-note { display:block; padding-top:10px; line-height:1.55; }
 .room-section.switches { padding:7px 0 0; }
 .switches label { cursor:pointer; min-height:44px; }
 .switches label + label { border-top:1px solid var(--line); }
@@ -376,6 +379,31 @@ button:hover .toy { transform:translateY(-2px) rotate(-5deg); }
 .memory-milestones h2, .journal-interests h2 { margin:0; font:600 17px/1.6 "Songti SC",serif; }
 .memory-milestones p, .journal-interests p, .editorial-empty-paper small {
   color:var(--text-secondary); margin:5px 0 0; font-size:13px; line-height:1.65;
+}
+.memory-milestones > div { flex:1; min-width:0; }
+.memory-timeline { padding:0; margin:10px 0; list-style:none; }
+.memory-timeline li {
+  position:relative; display:grid; align-items:center; column-gap:9px;
+  grid-template-columns:18px 79px minmax(5em,auto) 1fr auto;
+  padding:6px 0; font-size:12px;
+}
+.memory-timeline li:not(:last-child)::after {
+  content:""; position:absolute; left:7px; top:calc(50% + 11px); height:calc(100% - 22px); border-left:1px solid var(--line-strong);
+}
+.memory-timeline svg { color:var(--accent); }
+.memory-timeline li[data-kind="gold"] > svg { color:#bc8b42; }
+.memory-timeline :is(span,time,small) { color:var(--text-secondary); font-size:12px; font-variant-numeric:tabular-nums; }
+.memory-timeline q {
+  grid-column:3 / -1; margin-top:3px; font-size:12px; color:var(--text-secondary);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.memory-timeline button {
+  display:flex; align-items:center; gap:5px; border-radius:12px; padding:4px 9px;
+  background:var(--accent-soft); color:var(--accent); font-size:12px;
+}
+@media(max-width:1080px) {
+  .memory-timeline li { grid-template-columns:18px 79px 1fr auto; }
+  .memory-timeline li span { grid-area:2 / 3 / auto / -1; }
 }
 .memory-interests { display:flex; flex-wrap:wrap; gap:6px; align-items:baseline; max-height:80px; overflow:auto; }
 .memory-interests span { background:var(--accent-soft); padding:1px 9px; border-radius:12px; overflow-wrap:anywhere; }
